@@ -37,6 +37,7 @@ import { CURRENT_SCHEMA_VERSION, PRE_MIGRATION_BACKUP_KEY, backupRaw } from '../
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { CloudHistoryModal } from './CloudHistoryModal';
 import { scrubExportData } from '../../utils/exportScrubber';
+import { resolveAutoSyncMode } from '../../utils/syncMode';
 import {
   PRE_DEMO_BACKUP_KEY,
   loadPreviewDemoDataIntoStorage,
@@ -72,7 +73,10 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
   hasUnsyncedChanges,
   setShowClearConfirm
 }) => {
-  const syncMode = state.autoSyncMode === 'manual' ? 'manual' : state.autoSyncMode ? 'debounce' : 'manual';
+  // Same resolver the sync loops use. The old expression showed an unset
+  // preference as "Manual" while the loops treated it as automatic, so the
+  // label promised silence that never happened.
+  const syncMode = resolveAutoSyncMode(state) === 'manual' ? 'manual' : 'debounce';
 
   const [showWebdavModal, setShowWebdavModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);

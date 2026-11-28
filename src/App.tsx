@@ -55,6 +55,7 @@ import { UpdateChecker } from './components/common/UpdateChecker';
 import { useHistoryRoute } from './hooks/useHistoryRoute';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { useTimerStore } from './hooks/useTimerStore';
+import { resolveAutoSyncMode } from './utils/syncMode';
 import { renderAvatar } from './components/guild/TeamModule';
 import { WorkstationTimeoutModal, WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
 import { getMaxWorkstationSessionMinutes } from './lib/workstationUtils';
@@ -100,8 +101,17 @@ const readSettingsSectionFromUrl = (): SettingsSection => {
     : 'menu';
 };
 
+/** Settlement day on which the archive comparison was last offered. */
+const ARCHIVE_PROMPT_DAY_KEY = 'scholars_dungeon_archive_prompt_day';
+
+/** How long the start-of-day gate waits for the silent startup sync check. */
+const START_OF_DAY_SYNC_WAIT_MS = 5000;
+
 function App() {
   const [appReady, setAppReady] = useState(false);
+  // Flips once the start-of-day gate has waited long enough for the silent
+  // startup check. A refused or hanging request must not hold the page back.
+  const [startOfDaySyncWaitElapsed, setStartOfDaySyncWaitElapsed] = useState(false);
   const [activeTab, setActiveTab] = useHistoryRoute(
     ['dashboard', 'explore', 'dungeons', 'talents', 'shop', 'stats', 'journal', 'settings', 'vault', 'start-of-day', 'end-of-day'],
     'dashboard'
@@ -483,6 +493,10 @@ function App() {
     return localStorage.getItem('scholars_dungeon_unsynced') === 'true';
   });
 
+  // Resolved once per render: an unset preference must behave like the default
+  // auto-sync mode instead of falling through every branch of the sync loops.
+  const autoSyncMode = resolveAutoSyncMode(state);
+
   const localDirtyAtRef = React.useRef<number>(0);
 
   const syncToCloud = useCallback((forceOverwrite = false, specificState?: AppState, syncMethod: any = 'Manual', options?: any) => {
@@ -647,30 +661,36 @@ function App() {
   };
 
   /**
-   * Guards the archive comparison so it is offered once per launch.
-   * Without it, dismissing the comparison while local changes are still
-   * unsynced would immediately reopen it, and Start of the Day would never
-   * get a chance to appear.
+   * Guards the archive comparison so it is offered once per launch, and at most
+   * once per settlement day.
+   *
+   * The day marker is what actually stops the loop: this prompt returns before
+   * Start of the Day runs, and `lastStartOfDayPrompt` is only written when the
+   * user saves that page — so a single stale unsynced flag made the comparison
+   * reappear on every launch, every day, with no way to opt out.
    */
   const archivePromptOfferedRef = React.useRef(false);
+
+  useEffect(() => {
+    if (!appReady || isInitialSyncCheckDone) return;
+    const timer = setTimeout(() => setStartOfDaySyncWaitElapsed(true), START_OF_DAY_SYNC_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [appReady, isInitialSyncCheckDone]);
 
   // Auto show start of day modal
   useEffect(() => {
     if (!appReady) return;
     if (!state.enableStartOfDayPrompt) return;
 
-    let dueToday = true;
-    if (state.lastStartOfDayPrompt) {
-      let now = new Date();
-      if (state.timezone) {
-        try {
-          const str = now.toLocaleString('en-US', { timeZone: state.timezone });
-          now = new Date(str);
-        } catch (e) {}
-      }
-      const todayStr = getSettlementDay(now, state.timeSettings);
-      dueToday = state.lastStartOfDayPrompt !== todayStr;
+    let now = new Date();
+    if (state.timezone) {
+      try {
+        const str = now.toLocaleString('en-US', { timeZone: state.timezone });
+        now = new Date(str);
+      } catch (e) {}
     }
+    const todayStr = getSettlementDay(now, state.timeSettings);
+    const dueToday = !state.lastStartOfDayPrompt || state.lastStartOfDayPrompt !== todayStr;
     if (!dueToday) return;
 
     // Archive comparison comes first: if this device has changes the cloud has
@@ -681,10 +701,18 @@ function App() {
       state.syncProvider === 'WebDAV' ||
       state.syncProvider === 'Google Drive';
 
-    if (!archivePromptOfferedRef.current && syncConfigured && hasUnsyncedChanges) {
-      archivePromptOfferedRef.current = true;
-      setShowCloudSync(true);
-      return;
+    if (syncConfigured && hasUnsyncedChanges && !archivePromptOfferedRef.current) {
+      // Let the silent startup check settle the flag before interrupting. If it
+      // has not concluded yet, do nothing this render: the effect runs again
+      // when it does, and either the flag is gone or the comparison is real.
+      if (!isInitialSyncCheckDone && !startOfDaySyncWaitElapsed) return;
+
+      if (localStorage.getItem(ARCHIVE_PROMPT_DAY_KEY) !== todayStr) {
+        archivePromptOfferedRef.current = true;
+        localStorage.setItem(ARCHIVE_PROMPT_DAY_KEY, todayStr);
+        setShowCloudSync(true);
+        return;
+      }
     }
 
     openStartOfDayPage();
@@ -699,6 +727,8 @@ function App() {
     state.secretCode,
     state.syncProvider,
     hasUnsyncedChanges,
+    isInitialSyncCheckDone,
+    startOfDaySyncWaitElapsed,
     showCloudSync,
   ]);
 
@@ -740,7 +770,7 @@ function App() {
 
       const isCloudSyncConfigured = !!state.account?.token || !!state.secretCode || state.syncProvider === 'WebDAV' || state.syncProvider === 'Google Drive';
 
-      if (!isCloudSyncConfigured || state.autoSyncMode === 'manual' || !isInitialSyncCheckDone) {
+      if (!isCloudSyncConfigured || autoSyncMode === 'manual' || !isInitialSyncCheckDone) {
         return; // Don't auto-upload yet, but dirty state is saved
       }
 
@@ -757,13 +787,13 @@ function App() {
         }
       };
 
-      if (state.autoSyncMode === 'debounce') {
+      if (autoSyncMode === 'debounce') {
         const delay = (state.autoSyncDebounceSeconds || 10) * 1000;
         syncTimeoutRef.current = setTimeout(() => {
           syncToCloud(false, undefined, 'Immediate', syncOptions);
           lastSyncTimeRef.current = Date.now();
         }, delay);
-      } else if (state.autoSyncMode === 'interval') {
+      } else if (autoSyncMode === 'interval') {
         const interval = (state.autoSyncIntervalMinutes || 1) * 60 * 1000;
         const timeSinceLastSync = Date.now() - lastSyncTimeRef.current;
         const timeToNextSync = Math.max(0, interval - timeSinceLastSync);
@@ -779,7 +809,7 @@ function App() {
   // If initial check completes and we have unsynced changes, run auto-sync
   React.useEffect(() => {
     const isCloudSyncConfigured = !!state.account?.token || !!state.secretCode || state.syncProvider === 'WebDAV' || state.syncProvider === 'Google Drive';
-    if (!isCloudSyncConfigured || !isInitialSyncCheckDone || !hasUnsyncedChanges || state.autoSyncMode === 'manual') {
+    if (!isCloudSyncConfigured || !isInitialSyncCheckDone || !hasUnsyncedChanges || autoSyncMode === 'manual') {
       return;
     }
 
@@ -795,13 +825,13 @@ function App() {
       }
     };
 
-    if (state.autoSyncMode === 'debounce') {
+    if (autoSyncMode === 'debounce') {
       const delay = (state.autoSyncDebounceSeconds || 10) * 1000;
       syncTimeoutRef.current = setTimeout(() => {
         syncToCloud(false, undefined, 'Immediate', syncOptions);
         lastSyncTimeRef.current = Date.now();
       }, delay);
-    } else if (state.autoSyncMode === 'interval') {
+    } else if (autoSyncMode === 'interval') {
       const interval = (state.autoSyncIntervalMinutes || 1) * 60 * 1000;
       const timeSinceLastSync = Date.now() - lastSyncTimeRef.current;
       const timeToNextSync = Math.max(0, interval - timeSinceLastSync);
@@ -817,7 +847,7 @@ function App() {
     const isCloudSyncConfigured = !!state.account?.token || !!state.secretCode || state.syncProvider === 'WebDAV' || state.syncProvider === 'Google Drive';
 
     const handleVisibilityChange = () => {
-      if (document.hidden && hasUnsyncedChanges && isCloudSyncConfigured && state.autoSyncMode !== 'manual') {
+      if (document.hidden && hasUnsyncedChanges && isCloudSyncConfigured && autoSyncMode !== 'manual') {
         if (isInitialSyncCheckDone) {
           syncToCloud(false, undefined, 'Visibility API Active', { 
             localDirtyAt: localDirtyAtRef.current,
@@ -840,7 +870,7 @@ function App() {
     };
 
     const handleBeforeUnload = () => {
-      if (hasUnsyncedChanges && isCloudSyncConfigured && state.autoSyncMode !== 'manual') {
+      if (hasUnsyncedChanges && isCloudSyncConfigured && autoSyncMode !== 'manual') {
         if (isInitialSyncCheckDone) {
           syncToCloud(false, undefined, 'Visibility API Active', { 
             localDirtyAt: localDirtyAtRef.current,
@@ -860,7 +890,7 @@ function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [hasUnsyncedChanges, state.account?.token, state.secretCode, state.syncProvider, syncToCloud, isInitialSyncCheckDone, checkCloudSync]);
+  }, [hasUnsyncedChanges, state.account?.token, state.secretCode, state.syncProvider, syncToCloud, isInitialSyncCheckDone, checkCloudSync, autoSyncMode]);
 
   React.useEffect(() => {
     const activeTheme = state.theme || 'daylight';
@@ -1270,7 +1300,12 @@ function App() {
   useEffect(() => {
     if (appReady) {
       if (state.syncProvider === 'Google Drive' || state.syncProvider === 'WebDAV' || state.account?.token || state.secretCode) {
-        checkCloudSync(false, true);
+        // The unsynced flag is persisted across sessions and the only thing
+        // that used to clear it was a successful upload. When the silent check
+        // finds the cloud copy identical, there is nothing left to upload, so
+        // the flag is stale and has to go — otherwise it survives every launch
+        // and keeps offering the archive comparison forever.
+        checkCloudSync(false, true, () => setHasUnsyncedChanges(false));
       }
     }
     // secretCode is intentionally not a dependency: it changes as a side effect

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.7.5';
-export const LAST_UPDATE_DATE = '2026-10-31';
-export const LAST_UPDATE_TIME = '17:05:00';
+export const APP_VERSION = 'v9.7.6';
+export const LAST_UPDATE_DATE = '2026-11-28';
+export const LAST_UPDATE_TIME = '14:45:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,18 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.7.6',
+    date: '2026-11-28',
+    time: '14:45:00',
+    title: 'Version 9.7.6: The Sync That Never Ran',
+    items: [
+      { category: 'Fix', description: 'Saves written before the auto-sync preference existed carried no value for it. The loops in the app asked whether the mode was "manual", decided it was not, then looked for a debounce or interval branch that a blank value could never match — so nothing was ever scheduled. Settings showed that same blank value as "Manual", which is why the archive only moved when someone pressed Sync Now. An unset preference now resolves to the default automatic mode everywhere, through one shared resolver instead of three copies of the same guess.' },
+      { category: 'Fix', description: 'The unsynced marker is written to local storage and outlived the session that created it, and the only thing that cleared it was a successful upload. The upload fired when the tab closed, where its reply never arrives, so the marker stayed set. A silent check that finds the cloud copy identical now clears it, because a save that matches the archive has nothing left to send.' },
+      { category: 'Fix', description: 'Scholar Passport opened on every launch because of that marker: the start-of-day gate offered the archive comparison before the silent check had a chance to run, then returned before Start of the Day and never recorded that the day had been prompted. The gate now waits for the check, offers the comparison at most once per settlement day, and opens Start of the Day after a short wait if the check hangs or the server refuses to answer.' },
+      { category: 'Fix', description: 'A startup check that failed, was refused for missing credentials, or found no network left its "first check done" gate shut forever, which would have withheld Start of the Day behind it. Every path where a check cannot run or gives up now closes that gate.' }
+    ]
+  },
   {
     version: 'v9.7.5',
     date: '2026-10-31',

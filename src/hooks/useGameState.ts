@@ -18,6 +18,7 @@ import {
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
 import { DEMO_SEEDED_FLAG_KEY, loadPreviewDemoDataIntoStorage } from '../lib/previewDemoData';
+import { DEFAULT_AUTO_SYNC_MODE } from '../utils/syncMode';
 
 const STORAGE_KEY = 'scholars_dungeon_state';
 
@@ -613,6 +614,10 @@ export function useGameState() {
       sagePrompts: DEFAULT_SAGE_PROMPTS,
       workstationLocations: ['Home', 'Lab', 'Library'],
       tags: [],
+      // Without this, every save written before the setting existed had no
+      // value, and the sync loops treated "no value" as "not manual" yet never
+      // matched the debounce branch — so nothing was ever uploaded.
+      autoSyncMode: DEFAULT_AUTO_SYNC_MODE,
       account: null
     };
 
