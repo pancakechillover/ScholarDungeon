@@ -282,7 +282,7 @@ useMemo(() => {
   }, [filteredSessions, dungeons, majorDungeons]);
 
   return (
-    <div id="recent-sessions-anchor" className="w-full space-y-6 mt-12 pb-20">
+    <div className="w-full space-y-6 mt-12 pb-20">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-2">
         <h3 className="text-xl font-bold text-white flex items-center gap-2">
           <History className="text-indigo-400" />

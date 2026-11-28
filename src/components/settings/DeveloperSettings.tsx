@@ -1,10 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
-import { Wrench, Package, Coins, Zap, Trophy, Flame, Sparkles, Bell, RefreshCw, Trash2, Key, Eye, Palette, Clock, CopyX } from 'lucide-react';
+import { Wrench, Package, Coins, Zap, Trophy, Flame, Sparkles, Bell, RefreshCw, Trash2, Key, Eye, Clock, CopyX } from 'lucide-react';
 import { DevResourceControl } from './DevResourceControl';
 import { cn } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
-import { QuestBoardCssDebugger } from './QuestBoardCssDebugger';
 import { DuplicateSessionAudit } from './DuplicateSessionAudit';
 import { resolveDungeonName } from '../../lib/sessionJournalSync';
 
@@ -38,7 +37,6 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
   const [testNotificationTitle, setTestNotificationTitle] = useState('Dungeon Alert!');
   const [testNotificationBody, setTestNotificationBody] = useState('Your focus session has ended.');
   const [isTestingNotification, setIsTestingNotification] = useState(false);
-  const [showCssDebugger, setShowCssDebugger] = useState(false);
   const [modalConfig, setModalConfig] = useState<{ 
 
     isOpen: boolean; 
@@ -777,22 +775,6 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
             )}
           </div>
 
-          {/* Section 4: UI Debugging */}
-          <div className="space-y-6 pt-6 border-t border-slate-800">
-            <div className="flex items-center gap-2.5 text-pink-400 mb-6 pb-2 border-b border-slate-800/50">
-              <Palette size={20} />
-              <h4 className="text-lg font-bold uppercase tracking-widest pr-1">UI Debugging</h4>
-            </div>
-            
-            <button
-              onClick={() => setShowCssDebugger(true)}
-              className="w-full flex items-center justify-center gap-2 bg-pink-500/10 hover:bg-pink-500/20 text-pink-400 border border-pink-500/30 font-bold py-3 rounded-xl transition-all"
-            >
-              <Palette className="w-5 h-5" />
-              Open Quest Board CSS Debugger
-            </button>
-          </div>
-
           {/* Section 5: Session Audit */}
           {onDeleteSessions && (
             <div id="setting-dev-session-audit" className="space-y-6 pt-6 border-t border-slate-800">
@@ -840,10 +822,6 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
         type={modalConfig.type}
         isAlert={modalConfig.isAlert}
       />
-
-      {showCssDebugger && (
-        <QuestBoardCssDebugger onClose={() => setShowCssDebugger(false)} />
-      )}
     </div>
   );
 };

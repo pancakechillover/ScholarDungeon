@@ -907,7 +907,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
         </div>
 
-        <div id="recent-sessions-anchor" className="mt-8 shrink-0 w-full px-4 sm:px-6 lg:px-8">
+        <div id="recent-sessions-anchor" className="mt-8 shrink-0 w-full">
           <RecentSessions 
             history={state.history}
             dungeons={dungeons}
