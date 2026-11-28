@@ -1,29 +1,17 @@
 {
-  "version": "v9.7.6",
+  "version": "v9.7.7",
   "date": "2026-11-28",
   "latestRelease": {
-    "version": "v9.7.6",
+    "version": "v9.7.7",
     "date": "2026-11-28",
-    "time": "14:45:00",
-    "title": "Version 9.7.6: The Sync That Never Ran",
+    "time": "14:52:00",
+    "title": "Version 9.7.7: Readable On Any Screen",
     "items": [
       {
-        "category": "Fix",
-        "description": "Saves written before the auto-sync preference existed carried no value for it. The loops in the app asked whether the mode was \"manual\", decided it was not, then looked for a debounce or interval branch that a blank value could never match — so nothing was ever scheduled. Settings showed that same blank value as \"Manual\", which is why the archive only moved when someone pressed Sync Now. An unset preference now resolves to the default automatic mode everywhere, through one shared resolver instead of three copies of the same guess."
-      },
-      {
-        "category": "Fix",
-        "description": "The unsynced marker is written to local storage and outlived the session that created it, and the only thing that cleared it was a successful upload. The upload fired when the tab closed, where its reply never arrives, so the marker stayed set. A silent check that finds the cloud copy identical now clears it, because a save that matches the archive has nothing left to send."
-      },
-      {
-        "category": "Fix",
-        "description": "Scholar Passport opened on every launch because of that marker: the start-of-day gate offered the archive comparison before the silent check had a chance to run, then returned before Start of the Day and never recorded that the day had been prompted. The gate now waits for the check, offers the comparison at most once per settlement day, and opens Start of the Day after a short wait if the check hangs or the server refuses to answer."
-      },
-      {
-        "category": "Fix",
-        "description": "A startup check that failed, was refused for missing credentials, or found no network left its \"first check done\" gate shut forever, which would have withheld Start of the Day behind it. Every path where a check cannot run or gives up now closes that gate."
+        "category": "UI",
+        "description": "The Update Available panel had no height limit, so a release with long notes grew past the bottom of the window and took the buttons with it — and nothing inside it could scroll, leaving a short screen with a dialog that could be neither read nor dismissed. The panel now stops at the viewport, the header and the buttons stay in place, and only the notes scroll, with a visible scrollbar so it is obvious there is more to read."
       }
     ]
   },
-  "timestamp": 1795847849214
+  "timestamp": 1795848702255
 }

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.7.6';
+export const APP_VERSION = 'v9.7.7';
 export const LAST_UPDATE_DATE = '2026-11-28';
-export const LAST_UPDATE_TIME = '14:45:00';
+export const LAST_UPDATE_TIME = '14:52:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.7.7',
+    date: '2026-11-28',
+    time: '14:52:00',
+    title: 'Version 9.7.7: Readable On Any Screen',
+    items: [
+      { category: 'UI', description: 'The Update Available panel had no height limit, so a release with long notes grew past the bottom of the window and took the buttons with it — and nothing inside it could scroll, leaving a short screen with a dialog that could be neither read nor dismissed. The panel now stops at the viewport, the header and the buttons stay in place, and only the notes scroll, with a visible scrollbar so it is obvious there is more to read.' }
+    ]
+  },
   {
     version: 'v9.7.6',
     date: '2026-11-28',
