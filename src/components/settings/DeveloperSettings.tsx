@@ -1,23 +1,32 @@
-import React, { useState } from 'react';
-import { AppState } from '../../types';
-import { Wrench, Package, Coins, Zap, Trophy, Flame, Sparkles, Bell, RefreshCw, Trash2, Key, Eye, Palette, Clock } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { AppState, Dungeon, MajorDungeon } from '../../types';
+import { Wrench, Package, Coins, Zap, Trophy, Flame, Sparkles, Bell, RefreshCw, Trash2, Key, Eye, Palette, Clock, CopyX } from 'lucide-react';
 import { DevResourceControl } from './DevResourceControl';
 import { cn } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { QuestBoardCssDebugger } from './QuestBoardCssDebugger';
+import { DuplicateSessionAudit } from './DuplicateSessionAudit';
+import { resolveDungeonName } from '../../lib/sessionJournalSync';
 
 interface DeveloperSettingsProps {
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   addXP: (amount: number) => void;
   getNow: () => Date;
+  dungeons?: Dungeon[];
+  majorDungeons?: MajorDungeon[];
+  /** Removes sessions together, so counters are reversed once, not per record. */
+  onDeleteSessions?: (sessionIds: string[]) => void;
 }
 
 export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
   state,
   setState,
   addXP,
-  getNow
+  getNow,
+  dungeons = [],
+  majorDungeons = [],
+  onDeleteSessions
 }) => {
   const [isDevUnlocked, setIsDevUnlocked] = useState(state.devModeEnabled || false);
   const [unlockPassword, setUnlockPassword] = useState('');
@@ -37,6 +46,24 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
     type?: 'danger' | 'warning' | 'info';
     isAlert?: boolean;
   }>({ isOpen: false, title: '', message: '' });
+
+  const dungeonNameOf = useCallback(
+    (dungeonId: string) => resolveDungeonName(dungeonId, dungeons, majorDungeons),
+    [dungeons, majorDungeons]
+  );
+
+  /**
+   * Duplicates are removed in one call even when there is only one of them: the
+   * bulk path reverses dungeon progress and completion rewards in a single pass,
+   * while deleting one at a time recomputes the same dungeon from a stale copy.
+   */
+  const handleDeleteDuplicateSessions = useCallback(
+    (sessionIds: string[]) => {
+      if (!onDeleteSessions || sessionIds.length === 0) return;
+      onDeleteSessions(sessionIds);
+    },
+    [onDeleteSessions]
+  );
 
   const handleTestNotification = async () => {
     // Reminders are keyed by the signed-in account, so the dev unlock alone is
@@ -762,6 +789,22 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
               Open Quest Board CSS Debugger
             </button>
           </div>
+
+          {/* Section 5: Session Audit */}
+          {onDeleteSessions && (
+            <div id="setting-dev-session-audit" className="space-y-6 pt-6 border-t border-slate-800">
+              <div className="flex items-center gap-2.5 text-cyan-400 mb-6 pb-2 border-b border-slate-800/50">
+                <CopyX size={20} />
+                <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Session Audit</h4>
+              </div>
+
+              <DuplicateSessionAudit
+                history={state.history}
+                dungeonNameOf={dungeonNameOf}
+                onDeleteSessions={handleDeleteDuplicateSessions}
+              />
+            </div>
+          )}
 
           {/* Bottom Lock Button */}
           <div className="pt-10 flex justify-center">

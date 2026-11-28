@@ -31,6 +31,7 @@ import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHiera
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
+import { useEditorTypography, getTitleFontSize } from '../../hooks/useEditorTypography';
 
 interface StartOfDayViewProps {
   state: AppState;
@@ -219,6 +220,10 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   // the value through to onSave — the setter has no caller left here.
   const [mood, _setMood] = useState(dailyLog?.mood || '');
   const [title, setTitle] = useState(dailyLog?.title || '');
+
+  // Title follows the entry body size so the heading never ends up smaller.
+  const { fontSize: bodyFontSize } = useEditorTypography();
+  const titleFontSize = getTitleFontSize(bodyFontSize);
 
   const [showNoMedalAlert, setShowNoMedalAlert] = useState(false);
 
@@ -1070,19 +1075,10 @@ useMemo(() => {
                         value={title}
                         onChange={(e) => { setTitle(e.target.value); markDirty(); }}
                         placeholder={format(parseISO(todayStr), 'MMM dd')}
-                        className="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-200 placeholder:text-slate-300 placeholder:font-bold outline-none hover:bg-slate-800/40 focus:bg-slate-800/60 px-2 py-1 rounded-lg border border-transparent focus:border-indigo-500/50 transition-all truncate"
+                        className="w-full bg-transparent font-bold text-slate-200 placeholder:text-slate-300 placeholder:font-bold outline-none hover:bg-slate-800/40 focus:bg-slate-800/60 px-2 py-1 rounded-lg border border-transparent focus:border-indigo-500/50 transition-all truncate"
+                        style={{ fontSize: `${titleFontSize}px` }}
                         title="Journal Title (Click to customize)"
                       />
-                      {title && (
-                        <button
-                          type="button"
-                          onClick={() => { setTitle(''); markDirty(); }}
-                          className="p-1 text-slate-500 hover:text-slate-300 rounded transition-colors shrink-0"
-                          title="Reset to default date title"
-                        >
-                          <X size={12} />
-                        </button>
-                      )}
                     </div>
                   </div>
                   

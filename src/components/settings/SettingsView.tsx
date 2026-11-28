@@ -16,6 +16,10 @@ interface SettingsViewProps {
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
   hasUnsyncedChanges?: boolean;
+  dungeons?: any[];
+  majorDungeons?: any[];
+  /** Used by the Developer panel's duplicate audit. */
+  onDeleteSessions?: (sessionIds: string[]) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -30,7 +34,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenAstralArchives,
   triggerSyncCheck,
   isSyncing,
-  hasUnsyncedChanges
+  hasUnsyncedChanges,
+  dungeons,
+  majorDungeons,
+  onDeleteSessions
 }) => {
   return (
     <motion.div
@@ -59,6 +66,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         triggerSyncCheck={triggerSyncCheck}
         isSyncing={isSyncing}
         hasUnsyncedChanges={hasUnsyncedChanges}
+        dungeons={dungeons}
+        majorDungeons={majorDungeons}
+        onDeleteSessions={onDeleteSessions}
       />
     </motion.div>
   );

@@ -25,30 +25,39 @@ export interface PreviewDemoBundle {
   majorDungeons: MajorDungeon[];
 }
 
+/**
+ * Showcase dataset for the preview build.
+ *
+ * The copy here is deliberately short and plain. It is meant to read like a
+ * real student's own backlog — a thesis, a part-time coding job, running, and
+ * drawing — not like a product brochure. Keep names to a few characters and
+ * descriptions to one clause; anything longer starts to look written by a
+ * machine rather than lived by a person.
+ */
 export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBundle {
   const now = baseDate;
   const todayStr = format(now, 'yyyy-MM-dd');
   const currentWeekStr = format(now, 'yyyy-' + Math.ceil(now.getDate() / 7));
   const currentMonthStr = format(now, 'yyyy-MM');
 
-  // 1. Comprehensive Tags (all 8 TagColor palettes represented)
+  // 1. Tags — six are everyday categories, two keep the remaining palette slots.
   const tags: Tag[] = [
-    { id: 'tag-research', name: 'Deep Research', color: 'indigo' },
-    { id: 'tag-coding', name: 'System Engineering', color: 'sky' },
-    { id: 'tag-fitness', name: 'Physical Training', color: 'teal' },
-    { id: 'tag-reading', name: 'Literature & Papers', color: 'violet' },
-    { id: 'tag-writing', name: 'Academic Writing', color: 'amber' },
-    { id: 'tag-art', name: 'Digital Illustration', color: 'rose' },
-    { id: 'tag-lang', name: 'Language Mastery', color: 'cyan' },
-    { id: 'tag-archived', name: 'Legacy Coursework', color: 'fuchsia', archived: true },
+    { id: 'tag-research', name: '论文', color: 'indigo' },
+    { id: 'tag-coding', name: '代码', color: 'sky' },
+    { id: 'tag-fitness', name: '运动', color: 'teal' },
+    { id: 'tag-reading', name: '文献', color: 'violet' },
+    { id: 'tag-writing', name: '写稿', color: 'amber' },
+    { id: 'tag-art', name: '画画', color: 'rose' },
+    { id: 'tag-lang', name: '英语', color: 'cyan' },
+    { id: 'tag-archived', name: '旧课', color: 'fuchsia', archived: true },
   ];
 
   // 2. Major Goals (Active finalized, Active routine, Active unfinalized, Completed, Archived)
   const majorDungeons: MajorDungeon[] = [
     {
       id: 'm-thesis',
-      name: 'Neural Architecture & Thesis',
-      description: 'Sparse attention kernels, ablation benchmarks, and thesis manuscript chapters',
+      name: '毕设',
+      description: '细胞实验、数据、写稿，六月前交',
       status: 'active',
       isFinalized: true,
       deadline: format(addDays(now, 14), 'yyyy-MM-dd'),
@@ -61,8 +70,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'm-routine',
-      name: 'Daily Scholar Routine',
-      description: 'Core daily and weekly habits for physical energy, reading, and creative practice',
+      name: '每天',
+      description: '跑步、一篇文献、英语、画画',
       status: 'active',
       isRoutine: true,
       routineType: 'daily',
@@ -74,8 +83,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'm-rust',
-      name: 'Full-Stack Systems & Rust Engine',
-      description: 'High-concurrency runtime architecture, memory profiling, and distributed sync',
+      name: '代码',
+      description: 'Admax 的后端，边做边学',
       status: 'active',
       isFinalized: false,
       deadline: format(addDays(now, 21), 'yyyy-MM-dd'),
@@ -83,13 +92,13 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       rewards: [
         { type: 'coins', amount: 400 },
         { type: 'xp', amount: 600 },
-        { type: 'item', amount: 1, itemType: 'talent_shard', itemName: 'Ancient Engine Shard' },
+        { type: 'item', amount: 1, itemType: 'talent_shard', itemName: '天赋碎片' },
       ],
     },
     {
       id: 'm-stat-completed',
-      name: 'Foundations of Statistical Learning',
-      description: 'Convex optimization proofs, variational inference, and kernel methods',
+      name: '生物制药期中',
+      description: '药理、药剂、计算题',
       status: 'completed',
       isFinalized: true,
       completedAt: subDays(now, 5).toISOString(),
@@ -101,8 +110,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'm-seminar-archived',
-      name: 'Spring Semester Colloquium Archive',
-      description: 'Archived keynote slides and reading group notes from previous term',
+      name: '上学期',
+      description: '遗传学、植物学，留着不删',
       status: 'archived',
       isFinalized: true,
       completedAt: subDays(now, 24).toISOString(),
@@ -113,11 +122,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
 
   // 3. Multi-Tier Sub-Dungeons (including 3-level nested hierarchy, routines, open-ended, completed, archived)
   const dungeons: Dungeon[] = [
-    // Under m-thesis: Phase 1 folder + children
+    // Under 毕设: 第一阶段 folder + children
     {
       id: 'd-thesis-p1',
-      name: 'Phase 1: Literature & Baseline',
-      description: 'Establish baseline metrics and complete literature synthesis',
+      name: '第一阶段：摸清方法',
+      description: '先把师姐的流程跟着走一遍',
       totalSessions: 14,
       completedSessions: 11,
       rewardCoins: 0,
@@ -131,8 +140,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p1-1',
-      name: 'Survey 15 Flash & Sparse Attention Papers',
-      description: 'Annotate complexity trade-offs and hardware utilization tables',
+      name: '精读 15 篇文献',
+      description: '读完记三行，攒够写综述',
       totalSessions: 6,
       completedSessions: 6,
       completedAt: subDays(now, 4).toISOString(),
@@ -150,8 +159,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p1-2',
-      name: 'Reproduce Baseline Perplexity Benchmark',
-      description: 'Verify training throughput and validation curves on 4x GPU node',
+      name: '复现师姐的预实验',
+      description: '条件照抄，看能不能重复出来',
       totalSessions: 8,
       completedSessions: 5,
       deadline: format(addDays(now, 3), 'yyyy-MM-dd'),
@@ -167,11 +176,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       parentId: 'd-thesis-p1',
       tags: ['tag-coding'],
     },
-    // Under m-thesis: Phase 2 folder + children
+    // Under 毕设: 第二阶段 folder + children
     {
       id: 'd-thesis-p2',
-      name: 'Phase 2: Kernel Experiments & Ablations',
-      description: 'Custom Triton kernels and long-context memory scaling ablations',
+      name: '第二阶段：正式实验',
+      description: '三个重复，别手抖',
       totalSessions: 16,
       completedSessions: 6,
       rewardCoins: 0,
@@ -185,8 +194,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p2-1',
-      name: 'Implement Block-Sparse Attention Kernel',
-      description: 'Optimize shared-memory tiling and backward pass register pressure',
+      name: '跑第三批细胞',
+      description: '前一天复苏，别忘了',
       totalSessions: 10,
       completedSessions: 4,
       deadline: format(addDays(now, 6), 'yyyy-MM-dd'),
@@ -195,7 +204,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       rewardText: '',
       rewards: [
         { type: 'coins', amount: 180 },
-        { type: 'item', amount: 1, itemType: 'talent_shard', itemName: 'Kernel Mastery Shard' },
+        { type: 'item', amount: 1, itemType: 'talent_shard', itemName: '天赋碎片' },
       ],
       isLongTerm: true,
       status: 'active',
@@ -204,8 +213,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p2-2',
-      name: 'Run 32K Context Window Ablation Suite',
-      description: 'Evaluate needle-in-a-haystack recall across sparsity ratios',
+      name: '整理 WB 条带',
+      description: '灰度值导出来算比值',
       totalSessions: 6,
       completedSessions: 2,
       rewardCoins: 0,
@@ -216,11 +225,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       status: 'active',
       parentId: 'd-thesis-p2',
     },
-    // Direct leaf under m-thesis
+    // Direct leaf under 毕设
     {
       id: 'd-thesis-p3',
-      name: 'Draft Methodology & Architecture Figures',
-      description: 'Write Section 3 formal formulation and TikZ vector diagrams',
+      name: '写方法部分',
+      description: '先照着模板填，写完再改',
       totalSessions: 8,
       completedSessions: 3,
       deadline: format(addDays(now, 9), 'yyyy-MM-dd'),
@@ -237,11 +246,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       tags: ['tag-writing'],
     },
 
-    // Under m-routine: Daily & Weekly Routine Tasks
+    // Under 每天: 日常与每周
     {
       id: 'd-routine-run',
-      name: 'Morning 5km Run & Mobility',
-      description: 'Zone 2 aerobic conditioning + 10m thoracic mobility',
+      name: '早上跑步',
+      description: '五公里，走也算',
       totalSessions: 1,
       completedSessions: 1,
       completedAt: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 15).toISOString(),
@@ -259,8 +268,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-routine-paper',
-      name: 'ArXiv Paper Deep Reading',
-      description: 'Read and summarize 1 frontier ML paper in research vault',
+      name: '读一篇文献',
+      description: '一天一篇，三行笔记',
       totalSessions: 2,
       completedSessions: 2,
       completedAt: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 45).toISOString(),
@@ -281,8 +290,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-routine-lang',
-      name: 'Academic English & Shadowing',
-      description: '25m conference talk shadowing and vocabulary review',
+      name: '背单词',
+      description: '25 分钟，别开手机',
       totalSessions: 2,
       completedSessions: 1,
       rewardCoins: 0,
@@ -299,8 +308,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-routine-art',
-      name: 'Digital Painting & Perspective Study',
-      description: 'Environment lighting thumbnails and color harmony practice',
+      name: '画画练习',
+      description: '人体速写，一周三张',
       totalSessions: 5,
       completedSessions: 3,
       rewardCoins: 0,
@@ -308,7 +317,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       rewardText: '',
       rewards: [
         { type: 'coins', amount: 120 },
-        { type: 'text', amount: 1, rewardText: 'Unlock 30m Artbook Browsing Break' },
+        { type: 'text', amount: 1, rewardText: '解锁 30 分钟翻画册' },
       ],
       isLongTerm: true,
       status: 'active',
@@ -319,11 +328,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       tags: ['tag-art'],
     },
 
-    // Under m-rust: Unfinalized Major Goal
+    // Under 代码: Unfinalized Major Goal
     {
       id: 'd-rust-1',
-      name: 'Custom Arena Allocator & Lifetimes Lab',
-      description: 'Zero-copy parser and slab memory pool benchmarks',
+      name: '搭后端框架',
+      description: '接口能跑通就行',
       totalSessions: 4,
       completedSessions: 4,
       completedAt: subDays(now, 2).toISOString(),
@@ -338,8 +347,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-rust-2',
-      name: 'Async Raft Consensus & WebSocket Engine',
-      description: 'Implement heartbeat election and log replication state machine',
+      name: 'Admax 导出功能',
+      description: 'Excel 导出，卡在格式上',
       totalSessions: 6,
       completedSessions: 3,
       deadline: format(addDays(now, 5), 'yyyy-MM-dd'),
@@ -357,8 +366,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-rust-3',
-      name: 'Open-Ended Flamegraph & Perf Profiling',
-      description: 'Continuous profiling session for lock-free ring buffers',
+      name: '调性能',
+      description: '慢就查，没终点',
       totalSessions: 1,
       completedSessions: 7,
       isOpenEnded: true,
@@ -373,11 +382,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       tags: ['tag-coding'],
     },
 
-    // Under m-stat-completed
+    // Under 生物制药期中
     {
       id: 'd-stat-1',
-      name: 'Convex Optimization & KKT Proofs',
-      description: 'Complete problem sets 1–4 with dual formulation derivations',
+      name: '药理计算题 1-4 章',
+      description: '做完自己对答案',
       totalSessions: 6,
       completedSessions: 6,
       completedAt: subDays(now, 8).toISOString(),
@@ -392,8 +401,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-stat-2',
-      name: 'Variational Autoencoder & MCMC Sampler',
-      description: 'Implement HMC and ELBO diagnostics from scratch',
+      name: '药剂学思维导图',
+      description: '自己画一遍，别抄',
       totalSessions: 6,
       completedSessions: 6,
       completedAt: subDays(now, 5).toISOString(),
@@ -407,11 +416,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       tags: ['tag-coding', 'tag-research'],
     },
 
-    // Under m-seminar-archived
+    // Under 上学期
     {
       id: 'd-arch-1',
-      name: 'Keynote Deck & Speaker Notes',
-      description: 'Departmental presentation on efficient sequence modeling',
+      name: '遗传学课件整理',
+      description: '期末整理的，留着以后翻',
       totalSessions: 4,
       completedSessions: 4,
       completedAt: subDays(now, 24).toISOString(),
@@ -428,8 +437,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     // Standalone Tier (no parent)
     {
       id: 'd-standalone-review',
-      name: 'Weekly Zettelkasten & Inbox Zero',
-      description: 'Organize fleeting notes into permanent literature cards',
+      name: '每周整理笔记',
+      description: '散的东西收一起',
       totalSessions: 2,
       completedSessions: 1,
       rewardCoins: 0,
@@ -455,52 +464,52 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     {
       id: 'd-routine-run',
       tags: ['tag-fitness'],
-      notes: ['Morning 5km tempo run, crisp pace and great energy.', 'Steady aerobic run + ankle & hip mobility.', 'Outdoor track intervals + cooldown stretch.'],
+      notes: ['五公里，最后一公里是靠走完的。', '沿着操场跑，今天风小。', '跑完拉伸十分钟，腿不酸了。'],
     },
     {
       id: 'd-routine-paper',
       tags: ['tag-reading', 'tag-research'],
-      notes: ['Read FlashAttention-3 paper and derived warp specialization notes.', 'Annotated ring-attention communication overlap proofs.', 'Synthesized related work on linear-time state space models.'],
+      notes: ['读了篇自噬的综述，记了三行。', '看到睡着，起来硬着头皮看完。', '把两篇方法部分的差异记下来了。'],
     },
     {
       id: 'd-thesis-p2-1',
       tags: ['tag-coding', 'tag-research'],
-      notes: ['Implemented shared memory swizzling to eliminate bank conflicts.', 'Profiled Triton kernel occupancy across block sizes 64 and 128.', 'Verified numerical parity against FP16 reference implementation.'],
+      notes: ['细胞长得还行，换了次培养液。', '计数又数错一遍。', '传代，这次标记写仔细了。'],
     },
     {
       id: 'd-thesis-p1-2',
       tags: ['tag-coding', 'tag-research'],
-      notes: ['Ran FineWeb-Edu validation perplexity eval at 8k context.', 'Logged gradient norm and throughput curves in W&B.', 'Tuned cosine learning rate warmup schedule.'],
+      notes: ['按原来的条件重跑一遍。', '数据跟师姐的对不上，再看。', '把参数一条条抄进记录本。'],
     },
     {
       id: 'd-rust-2',
       tags: ['tag-coding'],
-      notes: ['Implemented Raft AppendEntries RPC handler with Tokio channels.', 'Added randomized election timeout and snapshot compaction test.', 'Fixed lock contention in concurrent subscriber registry.'],
+      notes: ['导出写了一半，格式还是歪的。', '翻了半天文档，字段对不上。', '把报错贴进搜索框，总算找到原因。'],
     },
     {
       id: 'd-thesis-p3',
       tags: ['tag-writing', 'tag-research'],
-      notes: ['Drafted Section 3.2 on hardware-aware sparsity patterns.', 'Polished LaTeX tables and caption formatting.', 'Created architecture diagram for multi-stage pipeline.'],
+      notes: ['方法部分写了两段，删了一段。', '把图注改短了。', '照着模板把材料那节填完。'],
     },
     {
       id: 'd-routine-art',
       tags: ['tag-art'],
-      notes: ['Painted 3 atmospheric perspective studies in Procreate.', 'Practiced rim-lighting and subsurface scattering on foliage.', 'Sketched architectural silhouettes and composition grids.'],
+      notes: ['画了三张手，还是画不好。', '临了一张人体速写。', '调了半天色，颜色还是脏。'],
     },
     {
       id: 'd-routine-lang',
       tags: ['tag-lang'],
-      notes: ['Shadowed ICML oral presentation and reviewed 25 academic idioms.', 'Practiced impromptu 3-minute research pitch recording.', 'Completed active recall deck for technical collocations.'],
+      notes: ['背了 40 个，忘了 15 个。', '听力放两遍才对一半。', '把这周生词过了一遍。'],
     },
   ];
 
   const rewardCardNames = [
-    { name: 'Study Gem', icon: 'Gem' },
-    { name: 'Tiny Scroll', icon: 'Scroll' },
-    { name: 'Copper Bag', icon: 'Coins' },
-    { name: 'Small Wallet', icon: 'Wallet' },
-    { name: 'Coffee Bean', icon: 'Coffee' },
-    { name: 'Lucky Penny', icon: 'Coins' },
+    { name: '学习宝石', icon: 'Gem' },
+    { name: '小卷轴', icon: 'Scroll' },
+    { name: '铜板袋', icon: 'Coins' },
+    { name: '小钱包', icon: 'Wallet' },
+    { name: '咖啡豆', icon: 'Coffee' },
+    { name: '幸运硬币', icon: 'Coins' },
   ];
 
   for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
@@ -583,9 +592,9 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
   // Sort history newest-first
   history.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-  // 5. Workstation Check-in Logs (past 14 days across Lab, Library, Home)
+  // 5. Workstation Check-in Logs (past 14 days across 实验室 / 图书馆 / 家)
   const workstationLogs: Record<string, WorkstationInterval[]> = {};
-  const locations = ['Lab', 'Library', 'Home'];
+  const locations = ['实验室', '图书馆', '家'];
   for (let daysAgo = 13; daysAgo >= 0; daysAgo--) {
     const d = subDays(now, daysAgo);
     const dateStr = format(d, 'yyyy-MM-dd');
@@ -605,7 +614,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         endTime: morningEnd.toISOString(),
         durationMinutes: 225,
         location: loc1,
-        note: `Morning deep work block at ${loc1}: kernel implementation & literature review`,
+        note: `上午在${loc1}，做实验和看文献`,
       },
       {
         id: `ws-${daysAgo}-pm`,
@@ -614,7 +623,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         endTime: afternoonEnd.toISOString(),
         durationMinutes: 260,
         location: loc2,
-        note: `Afternoon experiments & writing session at ${loc2}`,
+        note: `下午在${loc2}写东西`,
       },
     ];
   }
@@ -623,13 +632,21 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
   const dailyLogs: Record<string, DailyLog> = {};
   const moodPool = ['focused', 'productive', 'great', 'inspired', 'good'];
   const journalTitles = [
-    'Breakthrough on Block-Sparse Kernel Tiling',
-    'Steady Flow State & Clean Benchmark Curves',
-    'Deep Literature Synthesis & Architecture Diagrams',
-    'High-Focus Lab Session & Raft Consensus Progress',
-    'Balanced Study Rhythm & Evening Perspective Sketching',
-    'Zero-Distraction Morning & Methodology Draft',
-    ' Strong Momentum on Distributed Ablations',
+    '跑完步状态好一截',
+    '数据能看',
+    '读文献读到困',
+    '导出跑通了',
+    '画了一晚上',
+    '方法部分写完了',
+    '今天有点摆',
+  ];
+  // Short, uneven, first-person. Real journals are not four tidy sections.
+  const reflectionPool = [
+    '早上五公里，回来洗个澡就开始干活，一上午是这周状态最好的。\n\n下午计数又数错一次，重来。烦，但也就那样。\n\n明天先把条带整理完。',
+    '读文献读到犯困，趴桌上睡了二十分钟才缓过来。\n\n晚上导出写了一半，格式还是歪的。',
+    '今天基本没学习。下午画了三个小时，还是画不好，但挺开心。\n\n明天补回来。',
+    '在实验室待了一整天，数据比预想的好。\n\n晚上跟室友出去吃了顿饭，回来倒头就睡。',
+    '早起失败，九点才起来。效率一般，但至少把方法那节填完了。',
   ];
 
   for (let daysAgo = 13; daysAgo >= 0; daysAgo--) {
@@ -645,18 +662,22 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     const sleepTime = `${String(sleepH).padStart(2, '0')}:${String(sleepM).padStart(2, '0')}`;
     const wakeTime = `${String(wakeH).padStart(2, '0')}:${String(wakeM).padStart(2, '0')}`;
     const mood = moodPool[daysAgo % moodPool.length];
-    const rating = 82 + ((daysAgo * 5) % 15);
+    // The app stores efficiency as a 0-5 rating; the percentage is only a
+    // presentation of it (rating / 5 * 100). Writing 82 here made every seeded
+    // day render as "1640%", so the scale is converted before it is stored.
+    const ratingPct = 82 + ((daysAgo * 5) % 15);
+    const rating = Math.round(ratingPct / 2) / 10;
     const title = journalTitles[daysAgo % journalTitles.length].trim();
 
     dailyLogs[dateStr] = {
       title,
       rating,
       mood,
-      moodScore: rating >= 90 ? 5 : 4,
+      moodScore: ratingPct >= 90 ? 5 : 4,
       sleepTime,
       wakeTime,
       sleepDurationMin: sleepMin,
-      reflection: `### 🎯 Accomplishments & Deep Work\n- Completed **${4 + (daysAgo % 3)} focus sessions** across *Neural Architecture & Thesis* and *Daily Scholar Routine*.\n- Verified shared-memory tiling efficiency and updated benchmark plots.\n\n### 🧠 Focus Quality & Distractions\n- Maintained **${rating}% efficiency** with phone in another room during morning Lab blocks.\n- Logged fleeting thoughts in Zettelkasten instead of switching browser tabs.\n\n### 💡 Key Insights & Adjustments\n- Starting with a 5km aerobic run before opening the terminal consistently boosts morning concentration.\n\n### 🚀 Top Priority for Tomorrow\n- Advance *Block-Sparse Attention Kernel* and complete daily ArXiv reading.`,
+      reflection: reflectionPool[daysAgo % reflectionPool.length],
     };
   }
 
@@ -670,7 +691,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
   const todayTodos: TodayTodo[] = [
     {
       id: 'todo-1',
-      title: 'Morning 5km Run & Mobility',
+      title: '早上跑步',
       dungeonId: 'd-routine-run',
       completed: true,
       durationMinutes: 30,
@@ -680,7 +701,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'todo-2',
-      title: 'ArXiv Paper Deep Reading (FlashAttention-3)',
+      title: '读一篇文献',
       dungeonId: 'd-routine-paper',
       completed: true,
       durationMinutes: 60,
@@ -690,7 +711,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'todo-3',
-      title: 'Implement Block-Sparse Attention Kernel',
+      title: '跑第三批细胞',
       dungeonId: 'd-thesis-p2-1',
       completed: true,
       durationMinutes: 50,
@@ -700,7 +721,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'todo-4',
-      title: 'Reproduce Baseline Perplexity Benchmark',
+      title: '复现师姐的预实验',
       dungeonId: 'd-thesis-p1-2',
       completed: false,
       durationMinutes: 50,
@@ -710,7 +731,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'todo-5',
-      title: 'Draft Section 3.2 Architecture Diagram',
+      title: '写方法部分',
       dungeonId: 'd-thesis-p3',
       completed: false,
       durationMinutes: 30,
@@ -801,65 +822,65 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
   const rewardHistory: RewardHistoryItem[] = [
     {
       id: 'rh-1',
-      name: 'Five-Minute Scroll',
+      name: '五分钟摸鱼卡',
       rarity: 'epic',
       source: 'Explore',
       timestamp: new Date(now.getTime() - 1.5 * 3600 * 1000).toISOString(),
       type: 'text',
-      rewardText: 'Take a timed 5-minute scroll break, then return to your next task',
+      rewardText: '刷五分钟手机，然后回去干活',
       redeemed: false,
-      note: 'Implement Block-Sparse Attention Kernel',
+      note: '跑第三批细胞',
       sessionGoal: 50,
       sessionDuration: 50,
     },
     {
       id: 'rh-2',
-      name: 'Fancy Dinner / Movie Night / Dessert',
+      name: '火锅 / 电影 / 甜品',
       rarity: 'SR',
       color: 'purple',
       source: 'Gacha',
       timestamp: subDays(now, 1).toISOString(),
       type: 'text',
-      rewardText: 'Fancy Dinner / Movie Night / Dessert',
+      rewardText: '火锅 / 电影 / 甜品',
       redeemed: false,
     },
     {
       id: 'rh-3',
-      name: 'One Song Pass',
+      name: '一首歌',
       rarity: 'common',
       source: 'Explore',
       timestamp: subDays(now, 1).toISOString(),
       type: 'text',
-      rewardText: 'Listen to one song as a short reward before your next task',
+      rewardText: '听完一首歌再继续',
       redeemed: false,
-      note: 'ArXiv Paper Deep Reading',
+      note: '读一篇文献',
       sessionGoal: 25,
       sessionDuration: 25,
     },
     {
       id: 'rh-4',
-      name: 'Specialty Pour-Over Coffee & Pastry',
+      name: '手冲咖啡 + 可颂',
       rarity: 'rare',
       source: 'Shop',
       timestamp: subDays(now, 2).toISOString(),
       type: 'text',
-      rewardText: 'Treat yourself to an artisan pour-over coffee & croissant',
+      rewardText: '下楼买杯手冲，配个可颂',
       redeemed: false,
     },
     {
       id: 'rh-5',
-      name: 'B Prize: Luxury Cushion / Desk Mat',
+      name: 'B 赏：靠垫 / 桌垫',
       rarity: 'B Prize',
       color: 'purple',
       source: 'Gacha',
       timestamp: subDays(now, 3).toISOString(),
       type: 'text',
-      rewardText: 'Luxury Cushion / Desk Mat',
+      rewardText: '靠垫 / 桌垫',
       redeemed: true,
     },
     {
       id: 'rh-6',
-      name: 'Talent Shard',
+      name: '天赋碎片',
       rarity: 'legendary',
       source: 'Explore',
       timestamp: subDays(now, 4).toISOString(),
@@ -867,11 +888,11 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       itemType: 'talent_shard',
       amount: 1,
       redeemed: true,
-      note: 'Survey 15 Flash & Sparse Attention Papers',
+      note: '精读 15 篇文献',
     },
     {
       id: 'rh-7',
-      name: 'Death Defying Medal',
+      name: '免死金牌',
       rarity: 'legendary',
       source: 'Explore',
       timestamp: subDays(now, 6).toISOString(),
@@ -882,12 +903,12 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'rh-8',
-      name: 'Watch a Movie',
+      name: '看场电影',
       rarity: 'common',
       source: 'Shop',
       timestamp: subDays(now, 7).toISOString(),
       type: 'text',
-      rewardText: 'Treat yourself to a cinema experience',
+      rewardText: '一整晚不想论文',
       redeemed: true,
     },
   ];
@@ -899,42 +920,42 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       timestamp: new Date(now.getTime() - 45 * 60 * 1000).toISOString(),
       type: 'coins',
       amount: 28,
-      reason: 'Focus Session Completed',
+      reason: '专注结束',
     },
     {
       id: 'tx-2',
       timestamp: new Date(now.getTime() - 45 * 60 * 1000).toISOString(),
       type: 'xp',
       amount: 95,
-      reason: 'Focus Session Completed',
+      reason: '专注结束',
     },
     {
       id: 'tx-3',
       timestamp: new Date(now.getTime() - 3 * 3600 * 1000).toISOString(),
       type: 'coins',
       amount: 60,
-      reason: 'Dungeon Completed: ArXiv Paper Deep Reading',
+      reason: '完成：读一篇文献',
     },
     {
       id: 'tx-4',
       timestamp: subDays(now, 1).toISOString(),
       type: 'coins',
       amount: -100,
-      reason: 'Gacha Pull: Standard Gacha',
+      reason: '抽卡：常规',
     },
     {
       id: 'tx-5',
       timestamp: subDays(now, 2).toISOString(),
       type: 'coins',
       amount: -180,
-      reason: 'Purchased: Specialty Pour-Over Coffee & Pastry',
+      reason: '购买：手冲咖啡 + 可颂',
     },
     {
       id: 'tx-6',
       timestamp: subDays(now, 4).toISOString(),
       type: 'coins',
       amount: 100,
-      reason: 'Dungeon Completed: Survey 15 Flash & Sparse Attention Papers',
+      reason: '完成：精读 15 篇文献',
     },
   ];
 
@@ -956,7 +977,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     team: {
       id: 'GUILD-ASTRAL-01',
       name: 'Astral Vanguard',
-      description: 'Graduate researchers & systems engineers building deep focus habits together.',
+      description: '一起打卡的研究生和打工人。',
       createdAt: subDays(now, 30).getTime(),
       myUserId: 'demo-scholar-aria',
       config: {
@@ -964,7 +985,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         targetType: 'weekly_time',
         targetValue: 3600, // 60 hours weekly team goal
         rewardType: 'text',
-        rewardContent: 'Weekend Hotpot & Board Game Night!',
+        rewardContent: '周末火锅 + 桌游',
         joinRule: 'direct',
         resetTime: '04:00',
       },
@@ -975,7 +996,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           name: 'Archmage Aria',
           avatar: 'wizard',
           title: 'Grand Chronomancer',
-          bio: 'Sparse attention kernels & daily 5km runs.',
+          bio: '毕设 + 每天五公里。',
           level: 42,
           joinedAt: subDays(now, 30).getTime(),
           totalFocusTime: 4280,
@@ -990,7 +1011,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           name: 'Sir Kaelen',
           avatar: 'knight',
           title: 'Iron Vanguard',
-          bio: 'Distributed systems & Rust compiler internals.',
+          bio: '写后端的，周末打游戏。',
           level: 38,
           joinedAt: subDays(now, 28).getTime(),
           totalFocusTime: 3890,
@@ -1005,7 +1026,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           name: 'Lyra the Scribe',
           avatar: 'sage',
           title: 'Lorekeeper',
-          bio: 'Computational neuroscience & digital illustration.',
+          bio: '神经科学 + 画画。',
           level: 35,
           joinedAt: subDays(now, 25).getTime(),
           totalFocusTime: 3420,
@@ -1020,7 +1041,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           name: 'Orion Vance',
           avatar: 'alchemist',
           title: 'Arcane Alchemist',
-          bio: 'Bayesian optimization & espresso calibration.',
+          bio: '统计 + 手冲咖啡。',
           level: 31,
           joinedAt: subDays(now, 19).getTime(),
           totalFocusTime: 2760,
@@ -1037,7 +1058,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         userId: 'demo-scholar-kaelen',
         name: 'Sir Kaelen',
         avatar: 'knight',
-        content: 'Just finished 3 pomodoros on the Raft state machine! How is the kernel benchmark looking?',
+        content: '刚做完三个番茄，导出终于跑通了。你那边呢？',
         timestamp: now.getTime() - 2 * 3600 * 1000,
       },
       {
@@ -1045,7 +1066,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         userId: 'demo-scholar-aria',
         name: 'Archmage Aria',
         avatar: 'wizard',
-        content: 'Shared-memory tiling boosted throughput by 1.4x! Pushing the ablation plots this afternoon.',
+        content: '今天数据对上了，下午去实验室补一组。',
         timestamp: now.getTime() - 95 * 60 * 1000,
       },
       {
@@ -1053,7 +1074,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         userId: 'demo-scholar-lyra',
         name: 'Lyra the Scribe',
         avatar: 'sage',
-        content: 'We are already at 59h / 60h for our weekly Fellowship target—one more session and we unlock the reward!',
+        content: '周目标还差 40 分钟，谁来最后一棒。',
         timestamp: now.getTime() - 40 * 60 * 1000,
       },
     ],
@@ -1061,19 +1082,19 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       {
         id: 'te-1',
         type: 'focus',
-        content: 'Archmage Aria completed a 50m focus session (+50m to Fellowship goal)',
+        content: 'Archmage Aria 完成 50 分钟专注（本周 +50）',
         timestamp: now.getTime() - 45 * 60 * 1000,
       },
       {
         id: 'te-2',
         type: 'focus',
-        content: 'Sir Kaelen completed a 25m focus session (+25m to Fellowship goal)',
+        content: 'Sir Kaelen 完成 25 分钟专注（本周 +25）',
         timestamp: now.getTime() - 110 * 60 * 1000,
       },
       {
         id: 'te-3',
         type: 'focus',
-        content: 'Lyra the Scribe completed a 50m focus session (+50m to Fellowship goal)',
+        content: 'Lyra the Scribe 完成 50 分钟专注（本周 +50）',
         timestamp: now.getTime() - 3 * 3600 * 1000,
       },
     ],
@@ -1083,18 +1104,18 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
   const sageConversations = [
     {
       id: 'sage-conv-1',
-      title: 'Structuring Thesis Chapter 3 & Kernel Ablations',
+      title: '这周怎么排',
       updatedAt: now.getTime() - 3 * 3600 * 1000,
       messages: [
         {
           role: 'user' as const,
-          content: 'How should I balance finishing the Triton kernel ablations with drafting Chapter 3 of my thesis this week?',
+          content: '这周要交方法部分，还想再补一组实验，怎么排比较好？',
           timestamp: now.getTime() - 3.2 * 3600 * 1000,
         },
         {
           role: 'assistant' as const,
           content:
-            'A dual-block rhythm works best here:\n\n1. **Morning High-Cognition Block (08:30–12:00 at Lab)**: Dedicate 2–3 sessions to *Implement Block-Sparse Attention Kernel* and launch long-running ablation jobs before lunch.\n2. **Afternoon Synthesis Block (14:00–17:30 at Library)**: While GPU jobs run, switch to *Draft Methodology & Architecture Figures* so your writing captures fresh experimental details without context-switching overhead.',
+            '上午给实验，下午给稿子，别反着来。\n\n- 8:30–11:30 实验室。细胞掐着时间点，中间别跑远。\n- 14:00–16:00 写方法。从材料那节开始，不用等数据齐。\n- 晚上不要安排写稿，你晚上写不出来。',
           timestamp: now.getTime() - 3.1 * 3600 * 1000,
         },
       ],
@@ -1132,7 +1153,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     userName: 'Archmage Aria',
     userUniqueId: 'ID-ARIA7',
     userTitle: 'Grand Chronomancer',
-    userBio: 'Exploring sparse neural architectures, systems programming, and daily creative mastery.',
+    userBio: '毕设、跑步、画画。',
     userAvatar: 'wizard',
     todayTodos,
     quests,
@@ -1182,21 +1203,19 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     reflectionTemplates: [
       {
         id: 'preset-1',
-        name: 'Standard Review',
-        content:
-          '### 🎯 Accomplishments & Deep Work\n- \n\n### 🧠 Focus Quality & Distractions\n- \n\n### 💡 Key Insights & Adjustments\n- \n\n### 🚀 Top Priority for Tomorrow\n- ',
+        name: '常规复盘',
+        content: '### 今天做了什么\n- \n\n### 哪里不行\n- \n\n### 明天\n- ',
       },
       {
         id: 'preset-2',
-        name: '3-2-1 Summary',
+        name: '3-2-1',
         content:
-          '### 3 Completed Quests / Tasks\n1. \n2. \n3. \n\n### 2 Insights & Lessons Learned\n1. \n2. \n\n### 1 Main Goal for Tomorrow\n1. ',
+          '### 做完的 3 件事\n1. \n2. \n3. \n\n### 2 个发现\n1. \n2. \n\n### 明天最想干的 1 件\n1. ',
       },
       {
         id: 'preset-3',
-        name: 'KISS Retrospective',
-        content:
-          '### 🟢 Keep (What worked well and should continue)\n- \n\n### 🟡 Improve (What could be done better)\n- \n\n### 🔴 Stop (What caused distractions or friction)\n- \n\n### 🔵 Start (What new habit or strategy to try)\n- ',
+        name: 'KISS 复盘',
+        content: '### 保持\n- \n\n### 改进\n- \n\n### 停止\n- \n\n### 开始\n- ',
       },
     ],
     autoLoadTemplateId: 'preset-1',
@@ -1207,39 +1226,39 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     shopItems: [
       {
         id: 'shop-1',
-        name: 'Specialty Pour-Over Coffee & Pastry',
+        name: '手冲咖啡 + 可颂',
         price: 180,
-        description: 'Visit a favorite cafe for an artisan pour-over and croissant',
+        description: '下楼买一杯，配个可颂',
       },
       {
         id: 'shop-2',
-        name: 'Watch a Movie / Anime Marathon',
+        name: '看场电影 / 追番',
         price: 500,
-        description: 'Treat yourself to a guilt-free cinema night or 3-episode marathon',
+        description: '一整晚不想论文',
       },
       {
         id: 'shop-3',
-        name: 'New Hardcover Book or Artbook',
+        name: '买本实体书 / 画册',
         price: 1200,
-        description: 'Pick up a book from your wishlist',
+        description: '从收藏夹里挑一本',
       },
       {
         id: 'shop-4',
-        name: 'Mechanical Keyboard Artisan Keycap',
+        name: '换套键帽 / 轴',
         price: 2500,
-        description: 'Upgrade your workstation desk setup',
+        description: '给键盘换个手感',
       },
       {
         id: 'shop-5',
-        name: 'Weekend Getaway Trip',
+        name: '周末出去玩两天',
         price: 8000,
-        description: 'A well-deserved weekend excursion and nature recharge',
+        description: '不带电脑',
       },
     ],
     gachaPools: [
       {
         id: 'standard_gacha',
-        name: 'Astral Sanctum Gacha',
+        name: '常规抽卡',
         type: 'gacha',
         cost: 100,
         rarities: [
@@ -1248,22 +1267,22 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           { id: 'R', name: 'R', color: 'blue', weight: 80, rarityValue: 3 },
         ],
         items: [
-          { rarity: 'SSR', name: 'Big Lego Set / New Gadget / Weekend Trip', rarityValue: 5 },
-          { rarity: 'SR', name: 'Fancy Dinner / Movie Night / Dessert', rarityValue: 4 },
-          { rarity: 'R', name: '1 Hour Gaming / 15m Nap / Favorite Snack', rarityValue: 3 },
+          { rarity: 'SSR', name: '乐高 / 新设备 / 周末旅行', rarityValue: 5 },
+          { rarity: 'SR', name: '火锅 / 电影 / 甜品', rarityValue: 4 },
+          { rarity: 'R', name: '一小时游戏 / 十五分钟午睡 / 零食', rarityValue: 3 },
         ],
       },
       {
         id: 'ichiban_1',
-        name: 'Scholar Ichiban Kuji',
+        name: '一番赏',
         type: 'ichiban',
         cost: 50,
         items: [
-          { rarity: 'A Prize', name: 'Premium Figure / Collector Artbook', count: 1, initialCount: 1, color: 'amber', rarityValue: 5 },
-          { rarity: 'B Prize', name: 'Luxury Ergonomic Cushion / Desk Mat', count: 1, initialCount: 2, color: 'purple', rarityValue: 4 },
-          { rarity: 'C Prize', name: 'Specialty Tea Tin / Acrylic Stand', count: 4, initialCount: 5, color: 'blue', rarityValue: 3 },
-          { rarity: 'D Prize', name: '30m Guilt-Free Gaming Ticket', count: 9, initialCount: 12, color: 'emerald', rarityValue: 2 },
-          { rarity: 'LastOne', name: 'Golden Scholar Trophy / Noise-Cancelling Headphones', count: 1, initialCount: 1, color: 'rose', rarityValue: 6 },
+          { rarity: 'A Prize', name: '手办 / 画集', count: 1, initialCount: 1, color: 'amber', rarityValue: 5 },
+          { rarity: 'B Prize', name: '靠垫 / 桌垫', count: 1, initialCount: 2, color: 'purple', rarityValue: 4 },
+          { rarity: 'C Prize', name: '茶叶罐 / 立牌', count: 4, initialCount: 5, color: 'blue', rarityValue: 3 },
+          { rarity: 'D Prize', name: '30 分钟游戏券', count: 9, initialCount: 12, color: 'emerald', rarityValue: 2 },
+          { rarity: 'LastOne', name: '奖杯 / 降噪耳机', count: 1, initialCount: 1, color: 'rose', rarityValue: 6 },
         ],
       },
     ],
@@ -1272,7 +1291,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     sagePrompts: DEFAULT_SAGE_PROMPTS,
     sageConversations,
     activeSageConversationId: 'sage-conv-1',
-    workstationLocations: ['Lab', 'Library', 'Home'],
+    workstationLocations: ['实验室', '图书馆', '家'],
     workstationLogs,
     dailyProgressGoal: 6,
     useSameDailyProgressGoalEveryDay: true,

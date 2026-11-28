@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { AppState, Dungeon, StudySession, RewardCard, MajorDungeon, RewardHistoryItem, DungeonReward, Quest } from '../types';
+import { AppState, Dungeon, StudySession, RewardCard, MajorDungeon, RewardHistoryItem, DungeonReward, Quest, DailyLog } from '../types';
 import { TALENTS, INITIAL_REWARD_POOL, DEFAULT_QUESTS, DEFAULT_SAGE_PROMPTS } from '../constants';
 import { format, parseISO, differenceInDays, subDays } from 'date-fns';
 import { computeGachaPull } from '../lib/gacha';
 import { debounce } from '../lib/timing';
 
-import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes } from '../lib/utils';
+import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes, isInCurrentRoutinePeriod } from '../lib/utils';
 import { calculateUserTotalFocus, calculateUserCycleFocus, getCycleKey } from '../lib/teamUtils';
+import { findSessionRecordedAround } from '../lib/sessionDedupe';
 import { useTimerStore } from './useTimerStore';
 
 import {
@@ -17,10 +18,34 @@ import {
   parseSave,
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
+import {
+  keyForSession,
+  removeNoteLine,
+  resolveDungeonName,
+  reconcileDayNotes,
+  upsertNoteLine,
+} from '../lib/sessionJournalSync';
 import { DEMO_SEEDED_FLAG_KEY, loadPreviewDemoDataIntoStorage } from '../lib/previewDemoData';
 import { DEFAULT_AUTO_SYNC_MODE } from '../utils/syncMode';
 
 const STORAGE_KEY = 'scholars_dungeon_state';
+
+/**
+ * The timer's note box and the note of the session it writes to are one text.
+ * Typing in the box already writes through to the session; this is the other
+ * way round. Editing that note from the session row, the journal or the reward
+ * screen used to leave the box holding a stale draft, so the two looked out of
+ * sync until the box happened to be retyped.
+ *
+ * Only the session the box is bound to is mirrored — any other session's note
+ * has nothing to do with what the box shows.
+ */
+const mirrorNoteToTimerBox = (sessionId: string, note: string | undefined) => {
+  const store = useTimerStore.getState();
+  if (store.lastCompletedSession?.id !== sessionId) return;
+  const next = (note || '').trim();
+  if ((store.studyNote || '').trim() !== next) store.setStudyNote(next);
+};
 
 /**
  * The reward log grows by one entry per pull, per quest and per level up, and it
@@ -1228,9 +1253,21 @@ useCallback((amount: number) => {
   const lastCompletedSessionRef = useRef<{ time: number; key: string } | null>(null);
 
   const completeSession = useCallback((dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }, assignedDateStr?: string) => {
-    // Deduplication safeguard for active live sessions (prevents concurrent double trigger in multi-window/portal states)
+    const absoluteNow = customTimestamp ? new Date(customTimestamp) : getNow();
+
+    // One run of the timer is one session, however many times it reports
+    // finishing. See findSessionRecordedAround for why it reports more than
+    // once and why the old fingerprint missed it.
     if (!customTimestamp) {
-      const sessionKey = `${dungeonId || 'free_study'}_${duration}_${focusDuration || 0}_${restDuration || 0}_${distractions?.internal || 0}_${distractions?.external || 0}_${distractions?.unavoidable || 0}`;
+      const twin = findSessionRecordedAround(state.history, dungeonId, duration, focusDuration, absoluteNow.getTime());
+      if (twin) {
+        console.warn('[completeSession] This run is already recorded as session', twin.id, '- ignoring the repeat.');
+        return null;
+      }
+
+      // Two calls can also arrive in the same tick, before either has been
+      // committed, so the history above cannot see the first one yet.
+      const sessionKey = `${dungeonId || 'free_study'}_${duration}_${focusDuration ?? ''}_${restDuration ?? ''}`;
       const nowMs = Date.now();
       if (lastCompletedSessionRef.current && lastCompletedSessionRef.current.key === sessionKey && (nowMs - lastCompletedSessionRef.current.time) < 2000) {
         console.warn('[completeSession] Duplicate live session completion detected and prevented within 2s cooldown window.');
@@ -1239,7 +1276,6 @@ useCallback((amount: number) => {
       lastCompletedSessionRef.current = { time: nowMs, key: sessionKey };
     }
 
-    const absoluteNow = customTimestamp ? new Date(customTimestamp) : getNow();
     let localTimeRecord = new Date(absoluteNow);
     if (state.timezone) {
       try {
@@ -1630,7 +1666,7 @@ useCallback((amount: number) => {
     return session;
   }, [
     dungeons, majorDungeons, setState, addXP, addCoins, getNow,
-    state.activeTalents, state.dailySessions, state.streak, state.inventory, state.rewardPool,
+    state.history, state.activeTalents, state.dailySessions, state.streak, state.inventory, state.rewardPool,
     state.devModeEnabled, state.devBaseXP, state.devXpMode, state.devMinXP, state.devMaxXP, 
     state.devCoinMode, state.devBaseCoins, state.devMinCoins, state.devMaxCoins,
     state.devCritChance, state.devCritMultiplier, state.timezone, state.timeSettings,
@@ -1952,77 +1988,134 @@ useCallback((amount: number) => {
     setState(prev => ({ ...prev, quests }));
   }, []);
 
+  /**
+   * Editing a session keeps three ledgers in step: the session itself, the
+   * dungeon counters it feeds, and the journal bullet that mirrors its note.
+   *
+   * The dungeon half is computed here, in the handler, and handed to setDungeons
+   * as absolute targets. It used to be a delta applied from inside the state
+   * updater below, and React runs an updater twice under StrictMode — so the
+   * delta landed twice: shortening one session took two blocks off its dungeon,
+   * and redating a routine session out of today emptied the counter instead of
+   * stepping it back by one. An absolute target is idempotent, so a second run
+   * changes nothing.
+   */
   const updateSession = useCallback((sessionId: string, updates: Partial<StudySession>) => {
-    setState(prev => {
-      const session = prev.history.find(s => s.id === sessionId);
-      if (!session) return prev;
+    const session = state.history.find(s => s.id === sessionId);
+    if (!session) return;
 
-      const updatedSession = { ...session, ...updates };
+    const updatedSession: StudySession = { ...session, ...updates };
+
+    /**
+     * Every day-based view — the routine tracker, the heatmap, the journal —
+     * reads a session's day from `assignedDateStr`, which completeSession pins
+     * when the session is finished. Redating a session therefore used to move
+     * nothing: the routine grid kept its check mark on the old day while the
+     * session claimed a new one. Re-pin it when the edit crosses a day
+     * boundary, and only then — a session deliberately assigned to yesterday
+     * and worked on today must survive a change of its hour.
+     */
+    const oldSessionDay = getSettlementDay(new Date(session.timestamp), state.timeSettings);
+    const newSessionDay = getSettlementDay(new Date(updatedSession.timestamp), state.timeSettings);
+    if (updates.timestamp !== undefined && oldSessionDay !== newSessionDay) {
+      updatedSession.assignedDateStr = newSessionDay;
+    }
+
+    const getProgress = (sess: StudySession) =>
+      getAddedProgress(state.includeRestTimeInTasks, sess.focusDuration || sess.duration, sess.restDuration, state.standardSessionMinutes, state.standardRestMinutes);
+    const getActualDuration = (sess: StudySession) =>
+      getSessionEffectiveMinutes(sess, !!state.includeRestTimeInTasks);
+
+    const oldProgress = getProgress(session);
+    const newProgress = getProgress(updatedSession);
+    const progressDiff = newProgress - oldProgress;
+    const oldDuration = getActualDuration(session);
+    const newDuration = getActualDuration(updatedSession);
+
+    const now = getNow();
+    const todayStr = getSettlementDay(now, state.timeSettings);
+    const resetHour = state.timeSettings?.night.end || 0;
+
+    // Update dungeons
+    if (session.dungeonId !== 'free_study' || updatedSession.dungeonId !== 'free_study') {
+      const targets = new Map<string, Dungeon>();
+      // Typing a note runs this on every keystroke, and most edits move no
+      // counter at all — keep the array untouched unless a number really moved,
+      // or the whole dungeon list is re-serialized per key.
+      const commit = (next: Dungeon) => {
+        const before = dungeons.find(x => x.id === next.id);
+        if (!before) return;
+        if (before.completedSessions !== next.completedSessions
+          || (before.totalFocusTime || 0) !== (next.totalFocusTime || 0)
+          || before.status !== next.status) {
+          targets.set(next.id, next);
+        }
+      };
+
+      dungeons.forEach(d => {
+        const wasInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, session.timestamp, resetHour);
+        const nowInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, updatedSession.timestamp, resetHour);
+        // A routine's counter covers one period and is zeroed at the boundary,
+        // so a session that leaves the period has to leave the counter with it.
+        // A change of length is already carried by `progressDiff`.
+        const periodDiff = wasInPeriod === nowInPeriod ? 0 : (wasInPeriod ? -oldProgress : newProgress);
+
+        if (session.dungeonId === updatedSession.dungeonId && d.id === session.dungeonId) {
+          // Same dungeon, but progress or duration might have changed
+          const newCount = Math.max(0, d.completedSessions + progressDiff + periodDiff);
+          const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + (newDuration - oldDuration));
+          const isCompleted = newCount >= d.totalSessions;
+
+          // Edits to history only affect derived statistics (Total Time, Dungeon Progress).
+          // Edits DO NOT re-issue or withdraw rewards (coins, items, levels) to prevent exploits or complex state rollbacks on minor edits.
+          commit({ ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : (d.status === 'completed' && !d.isOpenEnded && newCount < d.totalSessions ? 'active' : d.status), completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt });
+        } else if (session.dungeonId !== updatedSession.dungeonId) {
+          if (d.id === session.dungeonId) {
+            const leaving = wasInPeriod ? oldProgress : 0;
+            const newCount = Math.max(0, d.completedSessions - leaving);
+            const newFocusTime = Math.max(0, (d.totalFocusTime || 0) - oldDuration);
+            let newStatus = d.status;
+            if (d.status === 'completed' && !d.isOpenEnded && newCount < d.totalSessions) {
+              newStatus = 'active';
+            }
+            commit({ ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: newStatus });
+          } else if (d.id === updatedSession.dungeonId) {
+            const arriving = nowInPeriod ? newProgress : 0;
+            const newCount = d.completedSessions + arriving;
+            const newFocusTime = (d.totalFocusTime || 0) + newDuration;
+            const isCompleted = newCount >= d.totalSessions;
+            commit({ ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : d.status, completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt });
+          }
+        }
+      });
+
+      if (targets.size > 0) {
+        setDungeons(prevDungeons => prevDungeons.map(d => targets.get(d.id) || d));
+      }
+    }
+
+    // Does this edit change the note? Decided here rather than inside the
+    // updater below, because the timer's box is brought along afterwards — and
+    // a side effect must never run inside an updater (StrictMode runs it twice).
+    const noteChanged = 'note' in updates
+      && (updates.note || '').trim() !== (session.note || '').trim();
+
+    setState(prev => {
       const newHistory = prev.history.map(s => s.id === sessionId ? updatedSession : s);
       let newState = { ...prev, history: newHistory };
-      
-      const getProgress = (sess: StudySession) => {
-        return getAddedProgress(prev.includeRestTimeInTasks, sess.focusDuration || sess.duration, sess.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
-      };
-      
-      const getActualDuration = (sess: StudySession) => {
-        return getSessionEffectiveMinutes(sess, !!prev.includeRestTimeInTasks);
-      };
-      
-      const oldProgress = getProgress(session);
-      const newProgress = getProgress(updatedSession);
-      const progressDiff = newProgress - oldProgress;
-
-      const oldDuration = getActualDuration(session);
-      const newDuration = getActualDuration(updatedSession);
-      
-      // Update dungeons
-      if (session.dungeonId !== 'free_study' || updatedSession.dungeonId !== 'free_study') {
-        setDungeons(prevDungeons => {
-          return prevDungeons.map(d => {
-            if (session.dungeonId === updatedSession.dungeonId && d.id === session.dungeonId) {
-               // Same dungeon, but progress or duration might have changed
-               const newCount = Math.max(0, d.completedSessions + progressDiff);
-               const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + (newDuration - oldDuration));
-               const isCompleted = newCount >= d.totalSessions;
-               
-               // Edits to history only affect derived statistics (Total Time, Dungeon Progress).
-               // Edits DO NOT re-issue or withdraw rewards (coins, items, levels) to prevent exploits or complex state rollbacks on minor edits.
-               return { ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : (d.status === 'completed' && !d.isOpenEnded && newCount < d.totalSessions ? 'active' : d.status), completedAt: isCompleted && d.status !== 'completed' ? getNow().toISOString() : d.completedAt };
-            } else if (session.dungeonId !== updatedSession.dungeonId) {
-               if (d.id === session.dungeonId) {
-                 const newCount = Math.max(0, d.completedSessions - oldProgress);
-                 const newFocusTime = Math.max(0, (d.totalFocusTime || 0) - oldDuration);
-                 let newStatus = d.status;
-                 if (d.status === 'completed' && !d.isOpenEnded && newCount < d.totalSessions) {
-                     newStatus = 'active';
-                 }
-                 return { ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: newStatus };
-               }
-               if (d.id === updatedSession.dungeonId) {
-                 const newCount = d.completedSessions + newProgress;
-                 const newFocusTime = (d.totalFocusTime || 0) + newDuration;
-                 const isCompleted = newCount >= d.totalSessions;
-                 return { ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : d.status, completedAt: isCompleted && d.status !== 'completed' ? getNow().toISOString() : d.completedAt };
-               }
-            }
-            return d;
-          });
-        });
-      }
 
       // We explicitly DO NOT recalculate or reimburse coins/XP automatically here 
       // if it was manually driven by the duration edit, to prevent exploit loops.
       // E.g., user edits session to 500 minutes -> gets 1M coins -> sets it back.
       // Edits ONLY repair historical charts, streaks, and objective/dungeon tracking counters.
-      
+
       if (updates.coinsEarned !== undefined && updates.coinsEarned !== session.coinsEarned) {
         // If the user manually edits the coin string in an advanced UI somewhere, allow it directly
         const diff = updates.coinsEarned - session.coinsEarned;
         newState = processTransaction(newState, 'coins', diff, `Edited Session: ${updatedSession.dungeonId}`);
         newState.coins = Math.max(0, newState.coins + diff);
       }
-      
+
       if (updates.xpEarned !== undefined && updates.xpEarned !== session.xpEarned) {
         const diff = updates.xpEarned - session.xpEarned;
         newState = processTransaction(newState, 'xp', diff, `Edited Session: ${updatedSession.dungeonId}`);
@@ -2030,11 +2123,6 @@ useCallback((amount: number) => {
       }
 
       // Handle dailySessions updates
-      const now = getNow();
-      const todayStr = getSettlementDay(now, prev.timeSettings);
-      const oldSessionDay = getSettlementDay(new Date(session.timestamp), prev.timeSettings);
-      const newSessionDay = getSettlementDay(new Date(updatedSession.timestamp), prev.timeSettings);
-
       let dailySessionsDiff = 0;
       if (oldSessionDay === todayStr && newSessionDay === todayStr) {
         dailySessionsDiff = progressDiff;
@@ -2043,7 +2131,7 @@ useCallback((amount: number) => {
       } else if (oldSessionDay !== todayStr && newSessionDay === todayStr) {
         dailySessionsDiff = newProgress;
       }
-      
+
       if (dailySessionsDiff !== 0) {
          newState.dailySessions = Math.max(0, newState.dailySessions + dailySessionsDiff);
       }
@@ -2053,50 +2141,109 @@ useCallback((amount: number) => {
       newState.lastStudyDate = lastStudyDate;
 
       newState = recalculateQuestProgressFromHistory(newState, now);
+
+      /**
+       * A session's note and its journal bullet are one piece of text. Edit
+       * Session used to write only `session.note`, so the journal kept showing
+       * the old wording and the edit looked like it had been lost. Whenever the
+       * note, the start time, the length or the dungeon changes, the bullet is
+       * moved along with it (see lib/sessionJournalSync.ts for the format).
+       */
+      const noteTouched = noteChanged;
+      const lineKeyedBy = updatedSession.timestamp !== session.timestamp
+        || updatedSession.duration !== session.duration
+        || updatedSession.dungeonId !== session.dungeonId;
+
+      if (noteTouched || lineKeyedBy) {
+        const nameOf = (dungeonId: string) => resolveDungeonName(dungeonId, dungeons, majorDungeons);
+        const beforeKey = keyForSession(session, nameOf);
+        const afterKey = keyForSession(updatedSession, nameOf);
+        const beforeDay = oldSessionDay;
+        const afterDay = newSessionDay;
+        const lineMoved = beforeDay !== afterDay
+          || beforeKey.timeStr !== afterKey.timeStr
+          || beforeKey.durationMin !== afterKey.durationMin
+          || beforeKey.dungeonName !== afterKey.dungeonName;
+
+        const logs: Record<string, DailyLog> = { ...(newState.dailyLogs || {}) };
+
+        if (lineMoved && logs[beforeDay]) {
+          const oldReflection = logs[beforeDay].reflection || '';
+          const stripped = removeNoteLine(oldReflection, beforeKey);
+          if (stripped !== oldReflection) {
+            logs[beforeDay] = { ...logs[beforeDay], reflection: stripped };
+          }
+        }
+
+        const targetReflection = logs[afterDay]?.reflection || '';
+        const nextReflection = upsertNoteLine(targetReflection, afterKey, updatedSession.note || '');
+        if (nextReflection !== targetReflection) {
+          logs[afterDay] = {
+            rating: 3,
+            ...(logs[afterDay] || {}),
+            reflection: nextReflection,
+          };
+        }
+
+        newState = { ...newState, dailyLogs: logs };
+      }
+
       return newState;
     });
-  }, [setDungeons, getNow]);
+
+    if (noteChanged) mirrorNoteToTimerBox(sessionId, updatedSession.note);
+  }, [state, dungeons, majorDungeons, setDungeons, getNow]);
 
   const deleteSession = useCallback((sessionId: string) => {
+    /**
+     * The dungeon side of the reversal is computed here, in the handler, and
+     * handed to setDungeons as an absolute value. It used to run inside the
+     * setState updater below, and React invokes an updater twice under
+     * StrictMode — so deleting one session took two blocks off the counter and
+     * reversed the dungeon completion twice in dev.
+     */
+    const session = state.history.find(s => s.id === sessionId);
+    if (!session) return;
+
+    let xpToReverse = session.xpEarned || 0;
+    let coinsToReverse = session.coinsEarned || 0;
+    let talentPointsToReverse = 0;
+    let dungeonTarget: Dungeon | null = null;
+
+    if (session.dungeonId !== 'free_study') {
+      const dungeon = dungeons.find(d => d.id === session.dungeonId);
+      if (dungeon) {
+        const addedProgress = getAddedProgress(state.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, state.standardSessionMinutes, state.standardRestMinutes);
+        const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+        const newCompleted = Math.max(0, dungeon.completedSessions - addedProgress);
+        const newTotalFocusTime = Math.max(0, (dungeon.totalFocusTime || 0) - actualDuration);
+        let newStatus = dungeon.status;
+
+        if (dungeon.status === 'completed' && !dungeon.isOpenEnded && newCompleted < dungeon.totalSessions) {
+          newStatus = 'active';
+          if (dungeon.rewardXP > 0) xpToReverse += dungeon.rewardXP;
+          if (dungeon.rewardCoins > 0) coinsToReverse += dungeon.rewardCoins;
+          (dungeon.rewards || []).forEach(r => {
+            if (!r) return; // a blank row left behind by the dungeon editor
+            if (r.type === 'xp') xpToReverse += (r.amount || 0);
+            if (r.type === 'coins') coinsToReverse += (r.amount || 0);
+            if (r.type === 'talentPoint') talentPointsToReverse += (r.amount || 0);
+          });
+        }
+
+        dungeonTarget = { ...dungeon, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime, status: newStatus };
+      }
+    }
+
+    if (dungeonTarget) {
+      const target = dungeonTarget;
+      setDungeons(prevDungeons => prevDungeons.map(d => (d.id === target.id ? target : d)));
+    }
+
     setState(prev => {
-      const session = prev.history.find(s => s.id === sessionId);
-      if (!session) return prev;
+      if (!prev.history.some(s => s.id === sessionId)) return prev;
 
       const newHistory = prev.history.filter(s => s.id !== sessionId);
-      let xpToReverse = session.xpEarned || 0;
-      let coinsToReverse = session.coinsEarned || 0;
-      let talentPointsToReverse = 0;
-
-      if (session.dungeonId !== 'free_study') {
-         setDungeons(prevDungeons => {
-            const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
-            const actualDuration = getSessionEffectiveMinutes(session, !!prev.includeRestTimeInTasks);
-
-            return prevDungeons.map(d => {
-               if (d.id === session.dungeonId) {
-                  const newCompleted = Math.max(0, d.completedSessions - addedProgress);
-                  const newTotalFocusTime = Math.max(0, (d.totalFocusTime || 0) - actualDuration);
-                  let newStatus = d.status;
-
-                  if (d.status === 'completed' && !d.isOpenEnded && newCompleted < d.totalSessions) {
-                     newStatus = 'active';
-                     if (d.rewardXP > 0) xpToReverse += d.rewardXP;
-                     if (d.rewardCoins > 0) coinsToReverse += d.rewardCoins;
-                     if (d.rewards) {
-                       d.rewards.forEach(r => {
-                         if (r.type === 'xp') xpToReverse += (r.amount || 0);
-                         if (r.type === 'coins') coinsToReverse += (r.amount || 0);
-                         if (r.type === 'talentPoint') talentPointsToReverse += (r.amount || 0);
-                       });
-                     }
-                  }
-
-                  return { ...d, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime, status: newStatus };
-               }
-               return d;
-            });
-         });
-      }
 
       let newState = { ...prev, history: newHistory };
 
@@ -2123,6 +2270,7 @@ useCallback((amount: number) => {
               ? customReward.rewards
               : [{ type: customReward.type, amount: customReward.amount }];
             for (const reward of subRewards) {
+              if (!reward) continue; // a blank row left behind by the level editor
               if (reward.type === 'talentPoint') newTalentPoints -= (reward.amount || 0);
               else if (reward.type === 'coins') {
                 const coinDeduct = reward.amount || 0;
@@ -2131,9 +2279,14 @@ useCallback((amount: number) => {
               }
             }
           } else {
+            // Not every level pays a default reward: getDefaultRewardForLevel
+            // returns null for all the levels that grant no talent scroll.
+            // Reading `.type` off that null is what took the whole app down
+            // when deleting a session rolled the level back —
+            // "Cannot read properties of null (reading 'type')".
             const defaultReward = getDefaultRewardForLevel(newLevel + 1);
-            if (defaultReward.type === 'talentPoint') newTalentPoints -= defaultReward.amount;
-            else if (defaultReward.type === 'coins') {
+            if (defaultReward?.type === 'talentPoint') newTalentPoints -= defaultReward.amount;
+            else if (defaultReward?.type === 'coins') {
                newCoins = Math.max(0, newCoins - defaultReward.amount);
                newState = processTransaction(newState, 'coins', -defaultReward.amount, `Level ${newLevel + 1} Rollback`);
             }
@@ -2176,7 +2329,7 @@ useCallback((amount: number) => {
       newState = recalculateQuestProgressFromHistory(newState, now);
       return newState;
     });
-  }, [setDungeons, getNow]);
+  }, [state, dungeons, setDungeons, getNow]);
 
   const claimDailyTalentReward = useCallback((talentId: string) => {
     setState(prev => {
@@ -2303,10 +2456,35 @@ useCallback((amount: number) => {
   }, []);
 
   const saveDailyLog = useCallback((date: string, rating: number, reflection: string, mood?: string, title?: string) => {
+    /**
+     * Journal → sessions. The bullets in the reflection are the editable copy
+     * of each session's note, so whatever the user typed there is read back into
+     * the matching sessions here. This is what makes editing the note in the
+     * journal equivalent to editing it in Edit Session.
+     *
+     * Done before setState, not inside it: the timer's note box has to follow
+     * the same sessions, and a side effect inside an updater runs twice under
+     * StrictMode.
+     */
+    const daySessions = state.history.filter(
+      s => s.timestamp && getSettlementDay(new Date(s.timestamp), state.timeSettings) === date
+    );
+    const reconciled = reconcileDayNotes(
+      daySessions,
+      reflection,
+      (dungeonId) => resolveDungeonName(dungeonId, dungeons, majorDungeons)
+    );
+    const noteById = new Map(reconciled?.map(s => [s.id, s.note]) || []);
+    if (reconciled) reconciled.forEach(s => mirrorNoteToTimerBox(s.id, s.note));
+
     setState(prev => {
       const existing = prev.dailyLogs?.[date] || {};
+
       return {
         ...prev,
+        ...(noteById.size > 0
+          ? { history: prev.history.map(s => (noteById.has(s.id) ? { ...s, note: noteById.get(s.id) } : s)) }
+          : {}),
         dailyLogs: {
           ...(prev.dailyLogs || {}),
           [date]: { 
@@ -2319,7 +2497,7 @@ useCallback((amount: number) => {
         }
       };
     });
-  }, []);
+  }, [state.history, state.timeSettings, dungeons, majorDungeons]);
 
   const resetLootPool = useCallback(() => {
     setState(prev => ({
@@ -2574,77 +2752,89 @@ useCallback((amount: number) => {
   }, [getNow, dungeons, majorDungeons]);
 
   const bulkDeleteSessions = useCallback((data: { startTime?: string; endTime?: string; sessionIds?: string[] }) => {
-    setState(prev => {
-      let newState = { ...prev };
-      
-      let sessionsToDelete: StudySession[] = [];
-      if (data.sessionIds && data.sessionIds.length > 0) {
-        const idSet = new Set(data.sessionIds);
-        sessionsToDelete = prev.history.filter(s => idSet.has(s.id));
-      } else if (data.startTime && data.endTime) {
-        const start = new Date(data.startTime).getTime();
-        const end = new Date(data.endTime).getTime();
-        sessionsToDelete = prev.history.filter(s => {
-          const ts = new Date(s.timestamp).getTime();
-          return ts >= start && ts <= end;
+    /**
+     * All the arithmetic happens here, before any setter is called, and the
+     * dungeon side is handed over as absolute values.
+     *
+     * It used to run inside the setState updater below, which went wrong twice:
+     * React invokes an updater twice under StrictMode, so the counters were
+     * decremented twice in dev, and the dungeon half also landed *after* the
+     * state half had been computed — so a dungeon that had been completed by
+     * one of the deleted sessions never gave its completion reward back.
+     */
+    let sessionsToDelete: StudySession[] = [];
+    if (data.sessionIds && data.sessionIds.length > 0) {
+      const idSet = new Set(data.sessionIds);
+      sessionsToDelete = state.history.filter((s) => idSet.has(s.id));
+    } else if (data.startTime && data.endTime) {
+      const start = new Date(data.startTime).getTime();
+      const end = new Date(data.endTime).getTime();
+      sessionsToDelete = state.history.filter((s) => {
+        const ts = new Date(s.timestamp).getTime();
+        return ts >= start && ts <= end;
+      });
+    }
+
+    if (sessionsToDelete.length === 0) return;
+
+    const sessionIdsToDelete = new Set(sessionsToDelete.map((s) => s.id));
+
+    let totalXpToReverse = 0;
+    let totalCoinsToReverse = 0;
+    let totalTalentPointsToReverse = 0;
+
+    const dungeonProgressToReverse: Record<string, number> = {};
+    const dungeonTimeToReverse: Record<string, number> = {};
+
+    sessionsToDelete.forEach((session) => {
+      if (session.xpEarned > 0) totalXpToReverse += session.xpEarned;
+      if (session.coinsEarned > 0) totalCoinsToReverse += session.coinsEarned;
+
+      if (session.dungeonId && session.dungeonId !== 'free_study') {
+        const addedProgress = getAddedProgress(state.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, state.standardSessionMinutes, state.standardRestMinutes);
+        const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+
+        dungeonProgressToReverse[session.dungeonId] = (dungeonProgressToReverse[session.dungeonId] || 0) + addedProgress;
+        dungeonTimeToReverse[session.dungeonId] = (dungeonTimeToReverse[session.dungeonId] || 0) + actualDuration;
+      }
+    });
+
+    const dungeonTargets = new Map<string, Dungeon>();
+    dungeons.forEach((d) => {
+      const progress = dungeonProgressToReverse[d.id];
+      if (!progress) return;
+
+      const newCompleted = Math.max(0, d.completedSessions - progress);
+      const newTotalFocusTime = Math.max(0, (d.totalFocusTime || 0) - (dungeonTimeToReverse[d.id] || 0));
+      let newStatus = d.status;
+
+      if (d.status === 'completed' && !d.isOpenEnded && newCompleted < d.totalSessions) {
+        newStatus = 'active';
+        if (d.rewardXP > 0) totalXpToReverse += d.rewardXP;
+        if (d.rewardCoins > 0) totalCoinsToReverse += d.rewardCoins;
+        (d.rewards || []).forEach(r => {
+          if (!r) return; // a blank row left behind by the dungeon editor
+          if (r.type === 'xp') totalXpToReverse += (r.amount || 0);
+          if (r.type === 'coins') totalCoinsToReverse += (r.amount || 0);
+          if (r.type === 'talentPoint') totalTalentPointsToReverse += (r.amount || 0);
         });
       }
-      
-      if (sessionsToDelete.length === 0) return prev;
-      
-      const sessionIdsToDelete = new Set(sessionsToDelete.map(s => s.id));
-      
+
+      dungeonTargets.set(d.id, { ...d, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime, status: newStatus });
+    });
+
+    if (dungeonTargets.size > 0) {
+      setDungeons(prevDungeons => prevDungeons.map(d => dungeonTargets.get(d.id) || d));
+    }
+
+    setState(prev => {
+      let newState = { ...prev };
+
+      if (!prev.history.some(s => sessionIdsToDelete.has(s.id))) return prev;
+
       // Filter out history
       newState.history = prev.history.filter(s => !sessionIdsToDelete.has(s.id));
-      
-      let totalXpToReverse = 0;
-      let totalCoinsToReverse = 0;
-      let totalTalentPointsToReverse = 0;
 
-      let dungeonProgressToReverse: Record<string, number> = {};
-      let dungeonTimeToReverse: Record<string, number> = {};
-      
-      sessionsToDelete.forEach(session => {
-        if (session.xpEarned > 0) totalXpToReverse += session.xpEarned;
-        if (session.coinsEarned > 0) totalCoinsToReverse += session.coinsEarned;
-        
-        if (session.dungeonId && session.dungeonId !== 'free_study') {
-           const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
-           const actualDuration = getSessionEffectiveMinutes(session, !!prev.includeRestTimeInTasks);
-
-           dungeonProgressToReverse[session.dungeonId] = (dungeonProgressToReverse[session.dungeonId] || 0) + addedProgress;
-           dungeonTimeToReverse[session.dungeonId] = (dungeonTimeToReverse[session.dungeonId] || 0) + actualDuration;
-        }
-      });
-      
-      if (Object.keys(dungeonProgressToReverse).length > 0) {
-        setDungeons(prevDungeons => 
-           prevDungeons.map(d => {
-              if (dungeonProgressToReverse[d.id]) {
-                 const newCompleted = Math.max(0, d.completedSessions - dungeonProgressToReverse[d.id]);
-                 const newTotalFocusTime = Math.max(0, (d.totalFocusTime || 0) - (dungeonTimeToReverse[d.id] || 0));
-                 let newStatus = d.status;
-
-                 if (d.status === 'completed' && !d.isOpenEnded && newCompleted < d.totalSessions) {
-                    newStatus = 'active';
-                    if (d.rewardXP > 0) totalXpToReverse += d.rewardXP;
-                    if (d.rewardCoins > 0) totalCoinsToReverse += d.rewardCoins;
-                    if (d.rewards) {
-                      d.rewards.forEach(r => {
-                        if (r.type === 'xp') totalXpToReverse += (r.amount || 0);
-                        if (r.type === 'coins') totalCoinsToReverse += (r.amount || 0);
-                        if (r.type === 'talentPoint') totalTalentPointsToReverse += (r.amount || 0);
-                      });
-                    }
-                 }
-
-                 return { ...d, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime, status: newStatus };
-              }
-              return d;
-           })
-        );
-      }
-      
       if (totalCoinsToReverse > 0) {
         newState = processTransaction(newState, 'coins', -totalCoinsToReverse, `Bulk Deleted Sessions`);
         newState.coins = Math.max(0, newState.coins - totalCoinsToReverse);
@@ -2668,6 +2858,7 @@ useCallback((amount: number) => {
               ? customReward.rewards
               : [{ type: customReward.type, amount: customReward.amount }];
             for (const reward of subRewards) {
+              if (!reward) continue; // a blank row left behind by the level editor
               if (reward.type === 'talentPoint') newTalentPoints -= (reward.amount || 0);
               else if (reward.type === 'coins') {
                 const coinDeduct = reward.amount || 0;
@@ -2676,9 +2867,14 @@ useCallback((amount: number) => {
               }
             }
           } else {
+            // Not every level pays a default reward: getDefaultRewardForLevel
+            // returns null for all the levels that grant no talent scroll.
+            // Reading `.type` off that null is what took the whole app down
+            // when deleting a session rolled the level back —
+            // "Cannot read properties of null (reading 'type')".
             const defaultReward = getDefaultRewardForLevel(newLevel + 1);
-            if (defaultReward.type === 'talentPoint') newTalentPoints -= defaultReward.amount;
-            else if (defaultReward.type === 'coins') {
+            if (defaultReward?.type === 'talentPoint') newTalentPoints -= defaultReward.amount;
+            else if (defaultReward?.type === 'coins') {
                newCoins = Math.max(0, newCoins - defaultReward.amount);
                newState = processTransaction(newState, 'coins', -defaultReward.amount, `Level ${newLevel + 1} Rollback`);
             }
@@ -2703,13 +2899,17 @@ useCallback((amount: number) => {
       const todayStr = getSettlementDay(now, prev.timeSettings);
       let todaySessionsProgressToReverse = 0;
 
-      sessionsToDelete.forEach(session => {
-         const sessionDay = getSettlementDay(new Date(session.timestamp), prev.timeSettings);
-         if (sessionDay === todayStr) {
+      // Taken from the committed history rather than the list captured above,
+      // so an update that arrived in between cannot be counted twice.
+      prev.history
+        .filter(session => sessionIdsToDelete.has(session.id))
+        .forEach(session => {
+          const sessionDay = getSettlementDay(new Date(session.timestamp), prev.timeSettings);
+          if (sessionDay === todayStr) {
             const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
             todaySessionsProgressToReverse += addedProgress;
-         }
-      });
+          }
+        });
 
       if (todaySessionsProgressToReverse > 0) {
          newState.dailySessions = Math.max(0, newState.dailySessions - todaySessionsProgressToReverse);
@@ -2723,7 +2923,7 @@ useCallback((amount: number) => {
       
       return newState;
     });
-  }, [setDungeons, getNow]);
+  }, [state, dungeons, setDungeons, getNow]);
 
   const bulkUpdateSessions = useCallback((sessionIds: string[], updates: Partial<StudySession> | ((session: StudySession) => Partial<StudySession>)) => {
     setState(prev => {

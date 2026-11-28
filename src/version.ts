@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.7.8';
+export const APP_VERSION = 'v9.7.21';
 export const LAST_UPDATE_DATE = '2026-11-28';
-export const LAST_UPDATE_TIME = '16:05:00';
+export const LAST_UPDATE_TIME = '21:00:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,142 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.7.21',
+    date: '2026-11-28',
+    time: '21:00:00',
+    title: 'Version 9.7.21',
+    items: []
+  },
+  {
+    version: 'v9.7.20',
+    date: '2026-11-28',
+    time: '20:56:00',
+    title: 'Version 9.7.20: A Tool For The Doubles',
+    items: [
+      { category: 'New', description: 'Settings → Developer → Session Audit. It reads the whole history and lists every group of records that are the same run of the timer written twice: same dungeon, same study block, seconds apart, each with its own random coins and its own reward. Each group shows which copy is kept — the oldest — and what the extras earned, so the list can be checked before anything is touched. Remove one group, or all of them at once; both ask first.' },
+      { category: 'Change', description: 'The audit keeps the oldest copy of each group and deletes the rest, which is the only order that makes sense: the first report is the session that happened, the ones after it are the timer talking twice. About thirty seconds counts as the same run — wide enough for the second report to arrive after a remount, far too narrow to catch honest back-to-back sessions. A rest that got counted differently (28 minutes logged for a 25 minute block) is still the same run; a different dungeon or a different study length never is.' },
+      { category: 'Expedition', description: 'Deletion goes through the bulk path even for a single record, because that is the one that reverses dungeon progress and completion rewards in the same pass. Deleting one at a time recomputes the same dungeon from a copy that is already stale, and the counter drifts. Eleven tests pin the grouping: pairs, triples, another dungeon, another length, the window anchored on the first copy rather than the previous one, unsorted input, unusable timestamps.' },
+      { category: 'Fix', description: 'This is the cleanup half of 9.7.19. That release stopped the timer from recording a run twice; it could not do anything about the doubles already in the save. Running the audit on an 866 session history finds 37 groups and 42 extra records, and removing them leaves the save consistent: XP, gold, dungeon counters and the streak all go back with the records.' }
+    ]
+  },
+  {
+    version: 'v9.7.19',
+    date: '2026-11-28',
+    time: '20:28:00',
+    title: 'Version 9.7.19: One Run, One Session',
+    items: [
+      { category: 'Fix', description: 'The same focus session was being recorded twice, seconds apart, with identical dungeon and length but different random coins — the duplicate rows in Recent Sessions that nobody could reproduce. A session ends when the countdown reaches zero, and the timer can reach zero more than once for one run: its countdown effect is rebuilt whenever the completion callback changes identity, and the fullscreen portal unmounts and remounts the timer entirely. Each of those paths reported finishing again. The guard that was supposed to catch it fingerprinted the call and included the distraction counters, which the first completion zeroes — so the second call always looked like a different session and went straight through.' },
+      { category: 'Expedition', description: 'Completion now asks the history instead: is there already a session for this dungeon, this length, within five seconds of now? If there is, the repeat is dropped before it can award XP, coins, a chest or a reward. Distractions are deliberately not part of that comparison; they are the one thing that changes between the two reports of the same run. Nine tests pin what counts as a duplicate and what does not — another dungeon, another length, the same length twenty minutes later, a missing focus length, free study, an unusable timestamp.' },
+      { category: 'Fix', description: 'Deleting a record could take the whole app down with "Cannot read properties of null (reading \'type\')". Deleting reverses XP, and when the reversal pushes the level back, the rollback asks getDefaultRewardForLevel what that level paid — a function that returns null for every level that grants no talent scroll, which is most of them. The null was read without a check, so the error boundary caught it and replaced the entire page. It needs a session worth more XP than the level currently holds, which is why it looked random; both the single and the bulk path are guarded now, along with blank reward rows left behind by the dungeon and level editors.' },
+      { category: 'Fix', description: 'Deleting also undid things twice, and in the bulk path it undid the wrong amount. The dungeon half of the reversal was being written from inside the state updater — which React runs twice under StrictMode, and which also lands after the state half has already been calculated, so a dungeon completed by the deleted session never gave its completion reward back. Both paths now work the numbers out first and hand over finished values, the same way the session editor does.' },
+      { category: 'Change', description: 'The error screen opens its diagnostics by default and the "Inspect" affordance is gone — it was a second click to see the only part of that card worth reading. The panel now shows the real stack as well as the component stack, so the next report names a file and a line instead of just "something broke".' }
+    ]
+  },
+  {
+    version: 'v9.7.18',
+    date: '2026-11-28',
+    time: '20:03:00',
+    title: 'Version 9.7.18: The Newest Is Not The Last',
+    items: [
+      { category: 'Fix', description: 'The note box under the timer was writing to the last row of the session list, on the assumption that the last row is the newest session. It is not. The list is kept in the order sessions were added, so a session that was finished earlier and edited later sits behind one that was never edited at all — the note typed into the timer landed on a session from two days ago while the one just finished stayed empty. Both note boxes now ask for the newest session by timestamp, and prefer the session the timer actually stamped when it finished if that one is not older.' },
+      { category: 'Fix', description: 'The other half of the same pair: editing a note in Edit Session updated the session and the journal, but never the note box, which went on showing whatever draft was in it from before. The box is now written back whenever the session it belongs to is edited, from the session editor and from a day save alike, and only when the text actually differs — an untouched box is not disturbed mid-sentence.' },
+      { category: 'Change', description: 'The order was checked against a real save rather than assumed: 866 sessions, first row older than the last, which is exactly the case the old assumption breaks on. Seventeen tests cover the note contract now, four of them on which session a note box should write to — unsorted rows, a missing finish stamp, a check-in created after the session it refers to, and an empty history.' }
+    ]
+  },
+  {
+    version: 'v9.7.17',
+    date: '2026-11-28',
+    time: '18:57:00',
+    title: 'Version 9.7.17: A Date Is Not A Number',
+    items: [
+      { category: 'Fix', description: 'Edit Session could change a session\'s start time, but only the time moved. Every day-based view reads a session\'s day from `assignedDateStr`, a stamp pinned when the session is finished, and the editor never touched it — so redating a session to yesterday left the routine grid with a check mark on today and nothing on yesterday. The stamp is re-pinned whenever an edit crosses a day boundary, and only then: a session deliberately assigned to yesterday and worked on today keeps its assignment when its hour changes.' },
+      { category: 'Expedition', description: 'A routine\'s progress is a counter that gets zeroed at the boundary, not a lifetime total, so a session leaving today has to leave the counter with it. Redating a routine session to yesterday used to leave the routine reading as done today — the counter took the change as zero because the dungeon had not changed. It now steps back by the session\'s weight when the session leaves the current period, and forward when one arrives, on the same boundary hour the reset sweep uses. Weekly and monthly routines work off their own anchors.' },
+      { category: 'Fix', description: 'The dungeon counters were being updated from inside a state updater, and React runs an updater twice under StrictMode. Every edit therefore landed twice: changing a 25 minute session to 50 added 1.67 blocks instead of 0.83, and the redate above emptied a counter of 2 instead of stepping it to 1. The counters are now computed once in the handler and handed over as absolute targets, which cannot be applied twice.' },
+      { category: 'Record', description: 'A session moved to another dungeon now also only counts against the two dungeons involved when it was actually inside the receiving or leaving period, so carrying an old session into a routine no longer inflates the counter that was already reset. Eight tests pin the period arithmetic: the boundary hour, the "a reset before the boundary belongs to the day that is ending" shift, and the weekly and monthly anchors.' }
+    ]
+  },
+  {
+    version: 'v9.7.16',
+    date: '2026-11-28',
+    time: '18:44:00',
+    title: 'Version 9.7.16: One Note, Kept In Two Places',
+    items: [
+      { category: 'Fix', description: 'Editing a session\'s study note changed the session and nothing else. The journal was a separate copy that happened to be written once, when the session finished, so re-typing the note in Edit Session looked like it had been thrown away: the WYSIWYG text on the record card and in the journal still showed the old words. The note and its "- 17:15 - 30m - Admax 导出功能 - ..." bullet are now the same text in both directions, and the bullet travels with the session — retime it, lengthen it or move it to another dungeon and the old line is replaced instead of a second one appearing beside it.' },
+      { category: 'Fix', description: 'The line parser only understood 14:35 and 02:35 PM. The app spells the clock with toLocaleTimeString, which under a Chinese locale is 下午02:35, so on this machine not one bullet matched and every sync attempt silently did nothing. The day period before the digits and AM/PM after them are both accepted now, and the two are compared after whitespace normalisation.' },
+      { category: 'Journal', description: 'The other direction: saving a day reads its bullets back into the sessions they belong to, so typing straight into the journal is an equal way to edit a note. A bullet that was deleted is deliberately not read as "clear this note" — deleting a line is one keystroke away and losing the note with it was not what anybody asked for. Two sessions that start in the same minute keep their own text; the clock alone is only trusted when it is unambiguous.' },
+      { category: 'Change', description: 'The bullet format used to be built in three places — the timer\'s note box, the explore page\'s note box, and the session editor — and the third one forgot. There is one module now (lib/sessionJournalSync.ts) and the two note boxes no longer touch dailyLogs at all: they write the note to the session and the session mirrors it. Thirteen tests pin the format and both directions.' }
+    ]
+  },
+  {
+    version: 'v9.7.15',
+    date: '2026-11-28',
+    time: '18:18:00',
+    title: 'Version 9.7.15: The Second Half Of A Fix',
+    items: [
+      { category: 'Fix', description: 'The Efficiency caption sat two pixels to the right of every other left edge on the daily record card. The padding behind it was removed once already, but the card renders that caption twice — once as a label in the summary, once as the heading of the editor — and the earlier edit matched only the first, indented copy. The editor copy kept its padding, which is the one users see while editing. Both are flush now, together with the Feelings caption, the mood chips and the title icon: same left edge, no padding, no border.' }
+    ]
+  },
+  {
+    version: 'v9.7.14',
+    date: '2026-11-28',
+    time: '18:08:00',
+    title: 'Version 9.7.14: Selection Without Clipping',
+    items: [
+      { category: 'Fix', description: 'The selected mood chip was enlarged by five percent, and its row scrolls horizontally — a scroll container clips the other axis too, so the top of the chip was sliced flat. The selection is drawn as an inset outline two pixels inside the button now, in the mood\'s own colour: nothing leaves the button box, so nothing can be cut, and the chip keeps its full rounded corner.' },
+      { category: 'Change', description: 'The Saving… / Saved readout next to the Back button is gone. The entry saves on its own and does not need a status line to say so.' }
+    ]
+  },
+  {
+    version: 'v9.7.13',
+    date: '2026-11-28',
+    time: '17:34:00',
+    title: 'Version 9.7.13: The Heading Outranks The Entry',
+    items: [
+      { category: 'Fix', description: 'Journal titles were pinned at 12px while the entry body defaulted to 14px and could be raised to 18, so on the record card the entry was larger than its own heading. The heading is now derived from the body size instead of hard-coded — two points above it, floor 13, ceiling 20 — which means 16/14 at the default and 20/18 at the largest body. Applied to the record card, the fullscreen journal, the daily summary and the start of day page, and to the read-only title on the card as well.' },
+      { category: 'Fix', description: 'A larger heading left less room in the record card, where the title shares one row with the template and export buttons. The row now wraps: the title takes the full width and the controls move to a second, right-aligned row instead of the title being cut off with an ellipsis.' }
+    ]
+  },
+  {
+    version: 'v9.7.12',
+    date: '2026-11-28',
+    time: '17:18:00',
+    title: 'Version 9.7.12: The Demo Speaks Like A Student',
+    items: [
+      { category: 'Change', description: 'The preview dataset was written in the voice of a conference bio — "Evaluate needle-in-a-haystack recall across sparsity ratios", "Fixed lock contention in concurrent subscriber registry". Every name and description is rewritten short and plain, in Chinese, around a biology student finishing a thesis: 跑第三批细胞 / 前一天复苏，别忘了, 整理 WB 条带 / 灰度值导出来算比值, 背单词 / 25 分钟，别开手机. Tags followed — 论文, 代码, 运动, 文献, 写稿, 画画, 英语, 旧课.' },
+      { category: 'Change', description: 'The seeded journals were four tidy markdown sections per day with emoji headings. They are now five uneven first-person entries, reused across the fortnight: "早上五公里，回来洗个澡就开始干活，一上午是这周状态最好的。下午计数又数错一次，重来。烦，但也就那样。" Session notes, reward vouchers, shop items, the gacha pools, the fellowship chat and the Sage conversation follow the same rule — one clause, no adjectives.' },
+      { category: 'Change', description: 'Workstation locations are 实验室 / 图书馆 / 家, and the saved reflection templates are 常规复盘 / 3-2-1 / KISS 复盘 so the journal template picker matches the language of the entries it fills.' }
+    ]
+  },
+  {
+    version: 'v9.7.11',
+    date: '2026-11-28',
+    time: '16:51:00',
+    title: 'Version 9.7.11: Demo Data On The Right Scale',
+    items: [
+      { category: 'Fix', description: 'The preview dataset wrote its daily efficiency as a percentage — 82, 87, 92 — into a field the app stores on a five-point scale, so every seeded day rendered as a number between 1640% and 1840% and the journal panel showed it at headline size. The seed now converts before storing, and keeps the percentage only for the sentence inside the reflection, which reads "Maintained 82% efficiency" either way.' }
+    ]
+  },
+  {
+    version: 'v9.7.10',
+    date: '2026-11-28',
+    time: '16:47:00',
+    title: 'Version 9.7.10: One Less Cross',
+    items: [
+      { category: 'Change', description: 'The small X that sat between the journal title and the Templates button is gone. It cleared the title so the date placeholder came back, but an emptied title already reads as the date, and the button crowded the one row where the title, the templates and the export controls meet. Removed from all four places that draw a journal title: the fullscreen journal, the daily record card, the daily summary and the start of day page.' }
+    ]
+  },
+  {
+    version: 'v9.7.9',
+    date: '2026-11-28',
+    time: '16:26:00',
+    title: 'Version 9.7.9: Nothing To Confirm',
+    items: [
+      { category: 'Fix', description: 'The daily record card was the last editor in the app that still demanded a Save click — the journal page and the daily summary had been writing on their own for months. Every star, mood chip, title and reflection keystroke now schedules its own write half a second later, Cancel and Save are gone, and a single Back button leaves the card. Its label turns to "Saving…" and then "Saved" so it is visible that the text is already stored.' },
+      { category: 'Fix', description: 'Leaving the card without touching anything no longer creates an empty log entry, and opening the fullscreen journal flushes a pending edit instead of dropping it.' },
+      { category: 'Fix', description: 'The Efficiency caption carried two pixels of left padding that the Feelings caption, the mood chips and the date row did not, so the first label of the card sat slightly to the right of every other left edge.' }
+    ]
+  },
   {
     version: 'v9.7.8',
     date: '2026-11-28',

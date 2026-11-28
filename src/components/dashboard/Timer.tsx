@@ -11,6 +11,7 @@ import { useBackgroundKeepAlive } from '../../lib/keepAlive';
 import { generateRewardChoicesForSession } from '../../lib/rewardLogic';
 import { playSound } from '../../lib/sound';
 import { useTimerStore } from '../../hooks/useTimerStore';
+import { resolveNoteTargetSession } from '../../lib/sessionJournalSync';
 import { useDistractionButton } from '../../hooks/useLongPress';
 
 interface TimerProps {
@@ -245,19 +246,17 @@ export const Timer = React.memo<TimerProps>(({
       return;
     }
 
-    const target = useTimerStore.getState().lastCompletedSession;
-    if (target) {
-      onSaveNote(target.id, target.timestamp, target.duration, target.dungeonName, newNote);
-    } else if (__history && __history.length > 0) {
-      const latest = __history[__history.length - 1];
-      onSaveNote(
-        latest.id,
-        new Date(latest.timestamp).getTime(),
-        latest.duration,
-        currentDungeon?.name || 'Free Study',
-        newNote
-      );
-    }
+    // The box belongs to the session it is writing, i.e. the one at the top of
+    // Recent Sessions — resolved by time, not by array position.
+    const target = resolveNoteTargetSession(__history || [], useTimerStore.getState().lastCompletedSession?.id);
+    if (!target) return;
+    onSaveNote(
+      target.id,
+      new Date(target.timestamp).getTime(),
+      target.duration,
+      currentDungeon?.name || 'Free Study',
+      newNote
+    );
   }, [setStudyNote, onSaveNote, currentDungeon?.name, __history]);
 
   const submitStudyNote = useCallback((session: StudySession) => {

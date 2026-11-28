@@ -23,6 +23,7 @@ import { BatchExportModal } from '../modals/BatchExportModal';
 import { MoodSelector } from '../common/MoodSelector';
 import { StarRating } from '../common/StarRating';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
+import { useEditorTypography, getTitleFontSize } from '../../hooks/useEditorTypography';
 
 import { playSound } from '../../lib/sound';
 
@@ -69,6 +70,10 @@ export const JournalView: React.FC<JournalViewProps> = ({
     }
   }, [initialDate]);
   const selectedDateStr = format(selectedDate, 'yyyy-MM-dd');
+
+  // The heading scales with the entry body, never below it.
+  const { fontSize: bodyFontSize } = useEditorTypography();
+  const titleFontSize = getTitleFontSize(bodyFontSize);
   const [pageFlipDirection, setPageFlipDirection] = useState<'left' | 'right'>('right');
 
   // Logs state
@@ -898,19 +903,10 @@ export const JournalView: React.FC<JournalViewProps> = ({
                                   value={title}
                                   onChange={(e) => handleTitleChange(e.target.value)}
                                   placeholder={format(selectedDate, 'MMM dd')}
-                                  className="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-200 placeholder:text-slate-300 placeholder:font-bold outline-none hover:bg-slate-800/40 focus:bg-slate-800/60 px-2 py-1 rounded-lg border border-transparent focus:border-indigo-500/50 transition-all truncate"
+                                  className="w-full bg-transparent font-bold text-slate-200 placeholder:text-slate-300 placeholder:font-bold outline-none hover:bg-slate-800/40 focus:bg-slate-800/60 px-2 py-1 rounded-lg border border-transparent focus:border-indigo-500/50 transition-all truncate"
+                                  style={{ fontSize: `${titleFontSize}px` }}
                                   title="Journal Title (Click to customize)"
                                 />
-                                {title && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTitleChange('')}
-                                    className="p-1 text-slate-500 hover:text-slate-300 rounded transition-colors shrink-0"
-                                    title="Reset to default date title"
-                                  >
-                                    <X size={12} />
-                                  </button>
-                                )}
                               </div>
                             </div>
 

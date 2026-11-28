@@ -223,6 +223,10 @@ export interface SettingsProps {
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
   hasUnsyncedChanges?: boolean;
+  dungeons?: any[];
+  majorDungeons?: any[];
+  /** Used by the Developer panel's duplicate audit. */
+  onDeleteSessions?: (sessionIds: string[]) => void;
 }
 
 export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () => void }>(({
@@ -243,7 +247,10 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   onOpenAstralArchives,
   triggerSyncCheck,
   isSyncing,
-  hasUnsyncedChanges
+  hasUnsyncedChanges,
+  dungeons,
+  majorDungeons,
+  onDeleteSessions
 }) => {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -712,7 +719,15 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 <SageSettingsSection state={state} setState={setState} />
               )}
               {effectiveTab === 'dev' && (
-                <DeveloperSettings state={state} setState={setState} addXP={addXP} getNow={getNow} />
+                <DeveloperSettings
+                  state={state}
+                  setState={setState}
+                  addXP={addXP}
+                  getNow={getNow}
+                  dungeons={dungeons || []}
+                  majorDungeons={majorDungeons || []}
+                  onDeleteSessions={onDeleteSessions}
+                />
               )}
               {effectiveTab === 'about' && (
                 <div className="space-y-8 py-4">

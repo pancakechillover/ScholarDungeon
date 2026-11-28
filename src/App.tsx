@@ -1484,53 +1484,15 @@ function App() {
     setTimerEndTime(Date.now() - 1000);
   }, []);
 
-  const handleSaveNotePip = useCallback((sessionId: string, timestamp: number, duration: number, dungeonName: string, noteText: string) => {
-    const trimmed = noteText.trim();
-    updateSession(sessionId, { note: trimmed });
-
-    const studyDate = new Date(timestamp);
-    const dateStr = getSettlementDay(studyDate, state.timeSettings);
-    const timeStr = studyDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const linePrefix = `- ${timeStr} - ${duration}m - ${dungeonName} - `;
-
-    setState(prev => {
-      const existingLog = prev.dailyLogs?.[dateStr];
-      const existingReflection = existingLog?.reflection || '';
-      const lines = existingReflection ? existingReflection.split('\n') : [];
-      const lineIdx = lines.findIndex(l => l.startsWith(linePrefix));
-
-      let nextLines: string[];
-      if (trimmed) {
-        const newLine = `${linePrefix}${trimmed}`;
-        if (lineIdx !== -1) {
-          nextLines = [...lines];
-          nextLines[lineIdx] = newLine;
-        } else {
-          nextLines = [...lines, newLine];
-        }
-      } else {
-        if (lineIdx !== -1) {
-          nextLines = lines.filter((_, idx) => idx !== lineIdx);
-        } else {
-          return prev;
-        }
-      }
-
-      const newReflection = nextLines.join('\n');
-
-      return {
-        ...prev,
-        dailyLogs: {
-          ...(prev.dailyLogs || {}),
-          [dateStr]: {
-            ...(existingLog || {}),
-            rating: existingLog?.rating || 3,
-            reflection: newReflection
-          }
-        }
-      };
-    });
-  }, [state.timeSettings, updateSession, setState]);
+  /**
+   * The timer's note box writes straight through to the session, and
+   * `updateSession` mirrors `note` into that day's journal bullet. Keeping the
+   * line-building in one place is why this callback no longer touches
+   * `dailyLogs` itself — three copies of that logic used to disagree.
+   */
+  const handleSaveNotePip = useCallback((sessionId: string, _timestamp: number, _duration: number, _dungeonName: string, noteText: string) => {
+    updateSession(sessionId, { note: noteText.trim() });
+  }, [updateSession]);
 
   return (
     <>
@@ -2309,6 +2271,9 @@ function App() {
                 onOpenAstralArchives={() => setShowCloudSync(true)}
                 isSyncing={isSyncing}
                 hasUnsyncedChanges={hasUnsyncedChanges}
+                dungeons={dungeons}
+                majorDungeons={majorDungeons}
+                onDeleteSessions={(sessionIds) => bulkDeleteSessions({ sessionIds })}
                 triggerSyncCheck={(force) => {
                   if (force) setShowCloudSync(true);
                   checkCloudSync(force);

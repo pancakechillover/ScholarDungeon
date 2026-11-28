@@ -241,6 +241,51 @@ export function getSessionSettlementDate(session: any, timeSettings?: any, timez
   return getSettlementDay(sessionDate, timeSettings);
 }
 
+export interface RoutineSchedule {
+  isRoutine?: boolean;
+  routineType?: 'daily' | 'weekly' | 'monthly';
+  lastRoutineReset?: string;
+}
+
+/**
+ * Start of the period a routine's `completedSessions` counter covers.
+ *
+ * A routine's counter is not a lifetime total: it is zeroed by the sweep in
+ * App.tsx once the period that began at `lastRoutineReset` has elapsed, with
+ * `timeSettings.night.end` as the hour the day turns over. This mirrors that
+ * arithmetic exactly, so asking "does this session fall in the period the
+ * counter is counting" gets the same answer as the reset itself would — a
+ * helper using a different boundary hour would put sessions on the wrong side
+ * of a reset and the counter would drift.
+ *
+ * Returns null for anything that is not a routine; its counters are lifetime
+ * totals with no period to compare against.
+ */
+export function getRoutinePeriodStart(schedule: RoutineSchedule, resetHour = 0): number | null {
+  if (!schedule.isRoutine || !schedule.routineType || !schedule.lastRoutineReset) return null;
+  const resetAt = new Date(schedule.lastRoutineReset).getTime();
+  if (isNaN(resetAt)) return null;
+
+  const start = new Date(resetAt);
+  // A reset recorded before the boundary belongs to the day that is ending.
+  if (start.getHours() < resetHour) start.setDate(start.getDate() - 1);
+  if (schedule.routineType === 'monthly') start.setDate(1);
+  start.setHours(resetHour, 0, 0, 0);
+  return start.getTime();
+}
+
+/** Is this moment inside the period the routine's counter is currently counting? */
+export function isInCurrentRoutinePeriod(
+  schedule: RoutineSchedule,
+  timestamp: string | number | Date,
+  resetHour = 0
+): boolean {
+  const start = getRoutinePeriodStart(schedule, resetHour);
+  if (start === null) return true;
+  const t = new Date(timestamp).getTime();
+  return !isNaN(t) && t >= start;
+}
+
 export const getXPForLevel = (lvl: number) => 1000 + Math.floor((lvl - 1) / 10) * 100;
 
 export function getTitleForLevel(level: number): string {

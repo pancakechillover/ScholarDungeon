@@ -4,6 +4,7 @@ import { Sword, Coffee, Play, Pause, RotateCcw, SkipForward, Trophy, Zap, Coins,
 import { cn, type DungeonProgress } from '../../lib/utils';
 import { Dungeon, RewardCard, StudySession } from '../../types';
 import { useTimerStore } from '../../hooks/useTimerStore';
+import { resolveNoteTargetSession } from '../../lib/sessionJournalSync';
 import { useDistractionButton } from '../../hooks/useLongPress';
 import { playSound } from '../../lib/sound';
 
@@ -211,19 +212,17 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
     setStudyNote(newNote);
     if (!onSaveNote) return;
 
-    const target = useTimerStore.getState().lastCompletedSession;
-    if (target) {
-      onSaveNote(target.id, target.timestamp, target.duration, target.dungeonName, newNote);
-    } else if (history && history.length > 0) {
-      const latest = history[history.length - 1];
-      onSaveNote(
-        latest.id,
-        new Date(latest.timestamp).getTime(),
-        latest.duration,
-        currentDungeon?.name || 'Free Study',
-        newNote
-      );
-    }
+    // Same rule as the full timer: the session the box is writing to is the
+    // newest one, not the last slot in the array.
+    const target = resolveNoteTargetSession(history || [], useTimerStore.getState().lastCompletedSession?.id);
+    if (!target) return;
+    onSaveNote(
+      target.id,
+      new Date(target.timestamp).getTime(),
+      target.duration,
+      currentDungeon?.name || 'Free Study',
+      newNote
+    );
   }, [setStudyNote, onSaveNote, history, currentDungeon?.name]);
 
   const internalDistraction = useDistractionButton('internal', 'click');
