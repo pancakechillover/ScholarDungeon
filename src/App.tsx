@@ -43,7 +43,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress } from './lib/utils';
+import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion } from './lib/utils';
 import { playSound } from './lib/sound';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
 import { CloudSyncModal } from './components/settings/CloudSyncModal';
@@ -1201,6 +1201,19 @@ function App() {
         if (newSub.isRoutine && !d.isRoutine) {
           newSub.lastRoutineReset = new Date().toISOString();
         }
+
+        // The completion flag used to be a frozen snapshot: once a dungeon hit
+        // its target it stayed "completed" even after the target was raised, so
+        // "I need more time" left a green check and a green bar behind. Re-derive
+        // it whenever the target length or the open-ended flag changes. Progress
+        // (completedSessions / totalFocusTime) is left exactly as it was — only
+        // the verdict is recomputed.
+        if (updates.totalSessions !== undefined || updates.isOpenEnded !== undefined) {
+          const verdict = recomputeDungeonCompletion(newSub);
+          newSub.status = verdict.status;
+          newSub.completedAt = verdict.completedAt;
+        }
+
         return newSub;
       }
       return d;

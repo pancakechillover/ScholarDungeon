@@ -747,3 +747,33 @@ export function resetDeviceCode(): string {
   return code;
 }
 
+/**
+ * Re-derive a dungeon's completion state after its target length or its
+ * open-ended flag changes.
+ *
+ * `status` used to be a frozen snapshot: once a dungeon hit its target it stayed
+ * "completed" even after the target was raised, so "I need more time" left a
+ * green check and a green bar behind. This returns the verdict to write back,
+ * and leaves the progress fields (completedSessions / totalFocusTime) untouched
+ * — only the flag and the timestamp move.
+ *
+ * Returns `{ status, completedAt }` to merge into the dungeon.
+ */
+export function recomputeDungeonCompletion(
+  dungeon: Pick<Dungeon, 'isOpenEnded' | 'totalSessions' | 'completedSessions' | 'status' | 'completedAt'>,
+  now: Date = new Date()
+): { status: Dungeon['status']; completedAt?: string } {
+  const isOpen = !!dungeon.isOpenEnded;
+  const total = Number(dungeon.totalSessions) || 0;
+  const done = Number(dungeon.completedSessions) || 0;
+
+  if (isOpen) {
+    // Open-ended tasks have no completion state to reach.
+    return { status: 'active', completedAt: undefined };
+  }
+  if (total > 0 && done >= total) {
+    return { status: 'completed', completedAt: dungeon.completedAt || now.toISOString() };
+  }
+  return { status: 'active', completedAt: undefined };
+}
+
