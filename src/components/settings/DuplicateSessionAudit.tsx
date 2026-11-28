@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { AlertTriangle, CheckCircle2, CopyX, FileText, ScanSearch, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, CopyX, FileText, ScanSearch, Trash2 } from 'lucide-react';
 import type { StudySession } from '../../types';
 import { cn } from '../../lib/utils';
-import { findDuplicateSessionGroups } from '../../lib/duplicateSessions';
+import { findDuplicateSessionGroups, planTimeAdjustments } from '../../lib/duplicateSessions';
 import { ConfirmModal } from '../modals/ConfirmModal';
 
 interface DuplicateSessionAuditProps {
@@ -12,6 +12,8 @@ interface DuplicateSessionAuditProps {
   dungeonNameOf: (dungeonId: string) => string;
   /** Deletes in one go: reversing the counters session by session would drift. */
   onDeleteSessions: (sessionIds: string[]) => void;
+  /** Rewrites only timestamps, leaving XP, gold, dungeon and day untouched. */
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
 }
 
 /** The seconds are the whole point on a duplicate pair. */
@@ -29,10 +31,12 @@ export const DuplicateSessionAudit: React.FC<DuplicateSessionAuditProps> = ({
   history,
   dungeonNameOf,
   onDeleteSessions,
+  onAdjustSessions,
 }) => {
   const [hasScanned, setHasScanned] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  const [pendingAdjust, setPendingAdjust] = useState<boolean | null>(null);
   /** group id → the session the user chose to keep. Absent means the default. */
   const [keptByGroup, setKeptByGroup] = useState<Record<string, string>>({});
 
@@ -58,6 +62,14 @@ export const DuplicateSessionAudit: React.FC<DuplicateSessionAuditProps> = ({
     setPendingDelete(null);
   };
 
+  const confirmAdjust = () => {
+    if (!report || !onAdjustSessions) return;
+    const updates = planTimeAdjustments(report.groups);
+    if (updates.length === 0) return;
+    onAdjustSessions(updates);
+    setPendingAdjust(null);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -65,7 +77,8 @@ export const DuplicateSessionAudit: React.FC<DuplicateSessionAuditProps> = ({
           Sessions of the same dungeon and the same study block, recorded seconds apart, are one
           session the timer finished twice. Pick the copy worth keeping — the one holding a study
           note is picked for you — and the rest are removed, taking their XP, gold and dungeon
-          progress with them.
+          progress with them. If the records are two real sessions you backfilled onto the same
+          minute instead, keep them and spread their times out.
         </p>
         <button
           onClick={() => setHasScanned(true)}
@@ -97,14 +110,26 @@ export const DuplicateSessionAudit: React.FC<DuplicateSessionAuditProps> = ({
                 {allExtras.length === 1 ? '' : 's'} would be removed out of {report.scanned}.
               </p>
             </div>
-            <button
-              onClick={() => setPendingDelete(allExtras.map((s) => s.id))}
-              disabled={allExtras.length === 0}
-              className="shrink-0 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-300 border border-red-500/30 text-[11px] font-black uppercase tracking-widest transition-all"
-            >
-              <Trash2 size={13} />
-              Remove All {allExtras.length}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onAdjustSessions && (
+                <button
+                  onClick={() => setPendingAdjust(true)}
+                  disabled={allExtras.length === 0}
+                  className="shrink-0 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 disabled:opacity-40 text-indigo-300 border border-indigo-500/30 text-[11px] font-black uppercase tracking-widest transition-all"
+                >
+                  <Clock size={13} />
+                  Adjust Times
+                </button>
+              )}
+              <button
+                onClick={() => setPendingDelete(allExtras.map((s) => s.id))}
+                disabled={allExtras.length === 0}
+                className="shrink-0 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-300 border border-red-500/30 text-[11px] font-black uppercase tracking-widest transition-all"
+              >
+                <Trash2 size={13} />
+                Remove All {allExtras.length}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2.5">
@@ -257,6 +282,22 @@ export const DuplicateSessionAudit: React.FC<DuplicateSessionAuditProps> = ({
         }
         confirmText="Delete Duplicates"
         type="danger"
+      />
+
+      <ConfirmModal
+        isOpen={pendingAdjust === true}
+        onClose={() => setPendingAdjust(null)}
+        onConfirm={confirmAdjust}
+        title="Adjust Session Times"
+        message={
+          report
+            ? `Nothing is deleted. ${report.groups.length} group${
+                report.groups.length === 1 ? '' : 's'
+              } of backfilled records will be spread out — the earliest copy of each keeps its time, and the rest move a minute apart so they stop reading as duplicates. XP, gold, dungeon progress and study notes all stay.`
+            : ''
+        }
+        confirmText="Adjust Times"
+        type="info"
       />
     </div>
   );

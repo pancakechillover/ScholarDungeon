@@ -20,6 +20,8 @@ interface SettingsViewProps {
   majorDungeons?: any[];
   /** Used by the Developer panel's duplicate audit. */
   onDeleteSessions?: (sessionIds: string[]) => void;
+  /** Used by the duplicate audit's "adjust times" option. */
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -37,7 +39,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   hasUnsyncedChanges,
   dungeons,
   majorDungeons,
-  onDeleteSessions
+  onDeleteSessions,
+  onAdjustSessions
 }) => {
   return (
     <motion.div
@@ -69,6 +72,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         dungeons={dungeons}
         majorDungeons={majorDungeons}
         onDeleteSessions={onDeleteSessions}
+        onAdjustSessions={onAdjustSessions}
       />
     </motion.div>
   );

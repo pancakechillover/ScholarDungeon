@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 
-import { findDuplicateSessionGroups, pickDefaultKeep, DUPLICATE_AUDIT_WINDOW_MS } from '../src/lib/duplicateSessions';
+import { findDuplicateSessionGroups, pickDefaultKeep, planTimeAdjustments, DUPLICATE_AUDIT_WINDOW_MS } from '../src/lib/duplicateSessions';
 import type { StudySession } from '../src/types';
 
 const at = (iso: string, over: Partial<StudySession> = {}): StudySession =>
@@ -206,4 +206,59 @@ test('pickDefaultKeep ignores the array order it is given', () => {
   const plain = at('2026-11-28T10:00:01.000Z', { id: 'plain' });
   assert.equal(pickDefaultKeep([plain, noted])?.id, 'noted');
   assert.equal(pickDefaultKeep([]), undefined);
+});
+
+test('planTimeAdjustments keeps the earliest copy and spaces the rest', () => {
+  const report = findDuplicateSessionGroups(
+    [
+      at('2026-11-28T10:00:00.000Z', { id: 'a' }),
+      at('2026-11-28T10:00:02.000Z', { id: 'b' }),
+      at('2026-11-28T10:00:04.000Z', { id: 'c' }),
+    ],
+    nameOf
+  );
+  const adj = planTimeAdjustments(report.groups, 1);
+  assert.deepEqual(adj.map((x) => x.sessionId), ['b', 'c']);
+  // The anchor keeps its original second; the extras move a minute apart.
+  assert.equal(adj[0].timestamp, '2026-11-28T10:01:00.000Z');
+  assert.equal(adj[1].timestamp, '2026-11-28T10:02:00.000Z');
+});
+
+test('planTimeAdjustments moves every extra past the audit window', () => {
+  const report = findDuplicateSessionGroups(
+    [
+      at('2026-11-28T10:00:00.000Z', { id: 'a' }),
+      at('2026-11-28T10:00:29.000Z', { id: 'b' }),
+    ],
+    nameOf
+  );
+  const adj = planTimeAdjustments(report.groups, 1);
+  const anchor = new Date('2026-11-28T10:00:00.000Z').getTime();
+  const moved = new Date(adj[0].timestamp).getTime();
+  assert.ok(moved - anchor > DUPLICATE_AUDIT_WINDOW_MS, 'spread clears the window');
+});
+
+test('planTimeAdjustments handles several groups independently', () => {
+  const report = findDuplicateSessionGroups(
+    [
+      at('2026-11-28T10:00:00.000Z', { id: 'a1', dungeonId: 'dungeon_a' }),
+      at('2026-11-28T10:00:01.000Z', { id: 'a2', dungeonId: 'dungeon_a' }),
+      at('2026-11-28T11:00:00.000Z', { id: 'b1', dungeonId: 'dungeon_b' }),
+      at('2026-11-28T11:00:02.000Z', { id: 'b2', dungeonId: 'dungeon_b' }),
+    ],
+    nameOf
+  );
+  const adj = planTimeAdjustments(report.groups, 1);
+  assert.deepEqual(adj.map((x) => x.sessionId), ['a2', 'b2']);
+  assert.equal(adj[0].timestamp, '2026-11-28T10:01:00.000Z');
+  assert.equal(adj[1].timestamp, '2026-11-28T11:01:00.000Z');
+});
+
+test('planTimeAdjustments leaves nothing to adjust when there are no extras', () => {
+  assert.deepEqual(planTimeAdjustments([], 1), []);
+  const single = findDuplicateSessionGroups(
+    [at('2026-11-28T10:00:00.000Z', { id: 'a' })],
+    nameOf
+  );
+  assert.deepEqual(planTimeAdjustments(single.groups, 1), []);
 });

@@ -69,6 +69,50 @@ export function pickDefaultKeep(sessions: StudySession[]): StudySession | undefi
   return withNote || sessions[0];
 }
 
+export interface TimeAdjustment {
+  sessionId: string;
+  /** The new timestamp to write in place of the session's current one. */
+  timestamp: string;
+}
+
+/**
+ * The "don't delete, just spread the times out" option.
+ *
+ * Sometimes the user records a session by hand (补录) and does not bother
+ * correcting the clock, so two genuinely separate sessions land on nearly the
+ * same second and the audit flags them as one run. Deleting them would throw
+ * real study away; instead this nudges every copy after the first further into
+ * the future so each one stands on its own.
+ *
+ * The anchor — `sessions[0]`, the earliest — keeps its original timestamp. Every
+ * later copy is placed `gapMinutes` after the previous one, counting up from the
+ * anchor, so the whole group becomes a chain of distinct, evenly-spaced records.
+ * The gap only has to clear the 30-second audit window; a whole minute is used
+ * so the result reads naturally in a list and never re-collides with a sibling
+ * or a neighbouring group. Only `timestamp` moves: the note, XP, gold, dungeon
+ * and the assigned day (`assignedDateStr`) are all left alone, so the record
+ * still belongs to the day it was backfilled onto.
+ */
+export function planTimeAdjustments(
+  groups: DuplicateGroup[],
+  gapMinutes: number = 1
+): TimeAdjustment[] {
+  const gapMs = Math.max(1, Math.round(gapMinutes * 60_000));
+  const adjustments: TimeAdjustment[] = [];
+
+  for (const group of groups) {
+    const anchorMs = timeOf(group.sessions[0]);
+    if (!Number.isFinite(anchorMs)) continue;
+
+    group.sessions.slice(1).forEach((session, index) => {
+      const target = new Date(anchorMs + gapMs * (index + 1));
+      adjustments.push({ sessionId: session.id, timestamp: target.toISOString() });
+    });
+  }
+
+  return adjustments;
+}
+
 export function findDuplicateSessionGroups(
   history: StudySession[],
   dungeonNameOf: (dungeonId: string) => string,

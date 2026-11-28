@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.7.22';
-export const LAST_UPDATE_DATE = '2026-11-28';
-export const LAST_UPDATE_TIME = '21:33:00';
+export const APP_VERSION = 'v9.7.23';
+export const LAST_UPDATE_DATE = '2026-11-29';
+export const LAST_UPDATE_TIME = '01:05:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,13 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.7.23',
+    date: '2026-11-29',
+    time: '01:05:00',
+    title: 'Version 9.7.23',
+    items: []
+  },
   {
     version: 'v9.7.22',
     date: '2026-11-28',

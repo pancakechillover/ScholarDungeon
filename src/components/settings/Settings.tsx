@@ -227,6 +227,8 @@ export interface SettingsProps {
   majorDungeons?: any[];
   /** Used by the Developer panel's duplicate audit. */
   onDeleteSessions?: (sessionIds: string[]) => void;
+  /** Used by the duplicate audit's "adjust times" option. */
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
 }
 
 export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () => void }>(({
@@ -250,7 +252,8 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   hasUnsyncedChanges,
   dungeons,
   majorDungeons,
-  onDeleteSessions
+  onDeleteSessions,
+  onAdjustSessions
 }) => {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -727,6 +730,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   dungeons={dungeons || []}
                   majorDungeons={majorDungeons || []}
                   onDeleteSessions={onDeleteSessions}
+                  onAdjustSessions={onAdjustSessions}
                 />
               )}
               {effectiveTab === 'about' && (

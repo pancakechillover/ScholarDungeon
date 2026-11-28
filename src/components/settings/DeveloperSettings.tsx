@@ -17,6 +17,8 @@ interface DeveloperSettingsProps {
   majorDungeons?: MajorDungeon[];
   /** Removes sessions together, so counters are reversed once, not per record. */
   onDeleteSessions?: (sessionIds: string[]) => void;
+  /** Rewrites only timestamps; used by the audit's "adjust times" option. */
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
 }
 
 export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
@@ -26,7 +28,8 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
   getNow,
   dungeons = [],
   majorDungeons = [],
-  onDeleteSessions
+  onDeleteSessions,
+  onAdjustSessions
 }) => {
   const [isDevUnlocked, setIsDevUnlocked] = useState(state.devModeEnabled || false);
   const [unlockPassword, setUnlockPassword] = useState('');
@@ -802,6 +805,7 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
                 history={state.history}
                 dungeonNameOf={dungeonNameOf}
                 onDeleteSessions={handleDeleteDuplicateSessions}
+                onAdjustSessions={onAdjustSessions}
               />
             </div>
           )}

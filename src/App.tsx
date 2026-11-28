@@ -2274,6 +2274,15 @@ function App() {
                 dungeons={dungeons}
                 majorDungeons={majorDungeons}
                 onDeleteSessions={(sessionIds) => bulkDeleteSessions({ sessionIds })}
+                onAdjustSessions={(updates) =>
+                  bulkUpdateSessions(
+                    updates.map((u) => u.sessionId),
+                    (session) => {
+                      const hit = updates.find((u) => u.sessionId === session.id);
+                      return hit ? { timestamp: hit.timestamp } : {};
+                    }
+                  )
+                }
                 triggerSyncCheck={(force) => {
                   if (force) setShowCloudSync(true);
                   checkCloudSync(force);
