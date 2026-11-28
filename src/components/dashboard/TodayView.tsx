@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
 import { Reorder, useDragControls } from 'motion/react';
-import { cn, getSettlementDay, getDayStartHour, isSettlementToday, sortAgendaTodos, getDungeonHierarchyStats, getTierProgressColor } from '../../lib/utils';
+import { cn, getSettlementDay, getDayStartHour, isSettlementToday, sortAgendaTodos, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes } from '../../lib/utils';
 import { format, addDays, subDays, parseISO, differenceInCalendarDays } from 'date-fns';
 import { DatePicker } from '../common/DatePicker';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
@@ -522,6 +522,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   dungeons={dungeons}
                   majorDungeons={majorDungeons}
                   includeCompleted
+                  timePerRoom={getSessionUnitMinutes(state)}
                   onSelect={(item) => handleAddTodo(undefined, item.name, item.id)}
                   renderTrigger={({ open, toggle, triggerRef }) => (
                     <button
@@ -736,7 +737,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                               {dungeonItem && (
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {(() => {
-                                    const timePerRoom = (state.standardSessionMinutes || 25) + (state.includeRestTimeInTasks ? (state.standardRestMinutes || 5) : 0);
+                                    const timePerRoom = getSessionUnitMinutes(state);
                                     const stats = getDungeonHierarchyStats(dungeonItem.id, dungeons || [], timePerRoom);
 
                                     const formatTime = (mins: number) => {

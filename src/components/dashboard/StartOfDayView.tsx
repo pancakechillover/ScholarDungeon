@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { TimePicker } from '../common/TimePicker';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
-import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor } from '../../lib/utils';
+import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
@@ -740,6 +740,7 @@ useMemo(() => {
                       dungeons={dungeons}
                       majorDungeons={majorDungeons}
                       includeCompleted
+                      timePerRoom={getSessionUnitMinutes(state)}
                       zIndexClassName="z-[10000]"
                       onSelect={(item) => handleAddTodo(item.name, item.id)}
                       renderTrigger={({ open, toggle, triggerRef }) => (
@@ -954,7 +955,7 @@ useMemo(() => {
                                   {dungeonItem && (
                                     <div className="flex items-center gap-1 shrink-0">
                                       {(() => {
-                                        const timePerRoom = (state.standardSessionMinutes || 25) + (state.includeRestTimeInTasks ? (state.standardRestMinutes || 5) : 0);
+                                        const timePerRoom = getSessionUnitMinutes(state);
                                         const stats = getDungeonHierarchyStats(dungeonItem.id, dungeons || [], timePerRoom);
 
                                         const formatTime = (mins: number) => {

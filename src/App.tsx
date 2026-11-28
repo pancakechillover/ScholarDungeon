@@ -43,7 +43,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel } from './lib/utils';
+import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress } from './lib/utils';
 import { playSound } from './lib/sound';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
 import { CloudSyncModal } from './components/settings/CloudSyncModal';
@@ -1059,6 +1059,19 @@ function App() {
     [dungeons, state.currentDungeonId]
   );
 
+  // The header widget and the floating timer each used to do this arithmetic
+  // themselves, and only one of them remembered the rest-time setting.
+  const currentDungeonProgress = useMemo(
+    () => getDungeonProgress(currentDungeon, dungeons, state),
+    [
+      currentDungeon,
+      dungeons,
+      state.standardSessionMinutes,
+      state.standardRestMinutes,
+      state.includeRestTimeInTasks,
+    ]
+  );
+
   const nextSessionStats = useMemo(() => {
     let xp = 100;
     let minXP = 100;
@@ -1552,7 +1565,7 @@ function App() {
           _requireFocusConfirmation={state.requireFocusConfirmation}
           lastCompletionRewards={state.lastCompletionRewards}
           pipVictorySummary={pipVictorySummary}
-          standardSessionMinutes={state.standardSessionMinutes}
+          dungeonProgress={currentDungeonProgress}
           history={state.history}
           onSaveNote={handleSaveNotePip}
           onRewardSelect={(reward, sessionId) => {
@@ -1688,24 +1701,35 @@ function App() {
                     {currentDungeon.name}
                   </span>
                   <span className="text-[9px] text-slate-600 tabular-nums shrink-0 inline-flex items-center">
-                    <span className="font-bold">
-                      {Math.floor(currentDungeon.completedSessions * (state.standardSessionMinutes || 25))}
-                    </span>
-                    <span className="font-medium">m</span>
-                    <span className="mx-0.5 opacity-60">/</span>
-                    <span className="font-bold">
-                      {currentDungeon.totalSessions * (state.standardSessionMinutes || 25)}
-                    </span>
-                    <span className="font-medium">m</span>
+                    {currentDungeonProgress.isOpenEnded ? (
+                      <>
+                        <span className="font-bold">{Math.round(currentDungeonProgress.completedMinutes)}</span>
+                        <span className="font-medium">m</span>
+                        <span className="ml-1 font-medium">focused</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-bold">{Math.round(currentDungeonProgress.completedMinutes)}</span>
+                        <span className="font-medium">m</span>
+                        <span className="mx-0.5 opacity-60">/</span>
+                        <span className="font-bold">{Math.round(currentDungeonProgress.targetMinutes)}</span>
+                        <span className="font-medium">m</span>
+                      </>
+                    )}
                   </span>
                 </div>
-                <div className="w-16 sm:w-24 h-0.5 sm:h-1 shrink-0 bg-slate-800 rounded-full overflow-hidden mt-0.5">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: `${(currentDungeon.completedSessions / currentDungeon.totalSessions) * 100}%` }}
-                    className="h-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.3)]"
-                  />
-                </div>
+                {!currentDungeonProgress.isOpenEnded && (
+                  <div className="w-16 sm:w-24 h-0.5 sm:h-1 shrink-0 bg-slate-800 rounded-full overflow-hidden mt-0.5">
+                    <motion.div 
+                      initial={{ width: 0 }}
+                      animate={{ width: `${currentDungeonProgress.percent}%` }}
+                      className={cn(
+                        "h-full shadow-[0_0_8px_rgba(99,102,241,0.3)]",
+                        currentDungeonProgress.isComplete ? "bg-emerald-500" : "bg-indigo-500"
+                      )}
+                    />
+                  </div>
+                )}
               </div>
             </motion.div>
           ) : (

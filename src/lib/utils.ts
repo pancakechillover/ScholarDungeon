@@ -592,6 +592,64 @@ export function getDungeonHierarchyStats(
 }
 
 /**
+ * Minutes one full session is worth when a session count has to be turned back
+ * into time.
+ *
+ * This is the single definition of that unit. `getAddedProgress` in
+ * useGameState awards progress as `(focus + rest) / (25 + 5)` when rest counts
+ * and `focus / 25` when it does not, so anything that renders session counts as
+ * minutes has to divide by the same number — otherwise the bar, the row and the
+ * floating timer disagree about the same dungeon.
+ */
+export function getSessionUnitMinutes(state?: {
+  standardSessionMinutes?: number;
+  standardRestMinutes?: number;
+  includeRestTimeInTasks?: boolean;
+} | null): number {
+  const focus = state?.standardSessionMinutes || 25;
+  const rest = state?.standardRestMinutes || 5;
+  return focus + (state?.includeRestTimeInTasks ? rest : 0);
+}
+
+export interface DungeonProgress {
+  completedMinutes: number;
+  /** Zero for open-ended dungeons, which have no target to divide by. */
+  targetMinutes: number;
+  percent: number;
+  isOpenEnded: boolean;
+  isComplete: boolean;
+}
+
+/**
+ * Progress of a dungeon and everything under it, in minutes, from one place.
+ *
+ * Every surface that shows "150m / 230m" or a progress bar for the active
+ * dungeon goes through here so they cannot drift apart again.
+ */
+export function getDungeonProgress(
+  dungeon: Dungeon | null | undefined,
+  allDungeons: Dungeon[] = [],
+  state?: {
+    standardSessionMinutes?: number;
+    standardRestMinutes?: number;
+    includeRestTimeInTasks?: boolean;
+  } | null
+): DungeonProgress {
+  if (!dungeon) {
+    return { completedMinutes: 0, targetMinutes: 0, percent: 0, isOpenEnded: false, isComplete: false };
+  }
+
+  const stats = getDungeonHierarchyStats(dungeon.id, allDungeons, getSessionUnitMinutes(state));
+  return {
+    completedMinutes: stats.completedMinutes,
+    targetMinutes: stats.targetMinutes,
+    percent: stats.isAllCompleted ? 100 : Math.min(100, Math.max(0, stats.progressPercent)),
+    isOpenEnded: stats.isOpenEnded,
+    isComplete: stats.isAllCompleted || dungeon.status === 'completed',
+  };
+}
+
+/**
  * Stable per-browser identity.
  *
  * Chrome and Edge on the same machine keep completely separate localStorage, so

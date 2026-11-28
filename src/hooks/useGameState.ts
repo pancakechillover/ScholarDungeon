@@ -5,7 +5,7 @@ import { format, parseISO, differenceInDays, subDays } from 'date-fns';
 import { computeGachaPull } from '../lib/gacha';
 import { debounce } from '../lib/timing';
 
-import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes } from '../lib/utils';
+import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes } from '../lib/utils';
 import { calculateUserTotalFocus, calculateUserCycleFocus, getCycleKey } from '../lib/teamUtils';
 import { useTimerStore } from './useTimerStore';
 
@@ -2184,7 +2184,8 @@ useCallback((amount: number) => {
       if (prev.claimedDailyTalents?.includes(talentId)) return prev;
 
       // Check if requirement met
-      const minutes = prev.dailySessions * (prev.standardSessionMinutes || 25);
+      // Same unit every progress bar uses: rest counts too when the setting says so.
+      const minutes = prev.dailySessions * getSessionUnitMinutes(prev);
       
       let rewardXP = 0;
       let rewardCoins = 0;

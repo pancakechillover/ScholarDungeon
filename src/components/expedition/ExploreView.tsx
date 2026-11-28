@@ -36,7 +36,7 @@ import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { PopoverPortal } from '../common/PopoverPortal';
 import { WorkstationView } from '../workstation/WorkstationView';
 import { TALENTS } from '../../constants';
-import { cn, getSessionEffectiveMinutes, getSessionSettlementDate, getSettlementDay, getDayStartHour } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSessionSettlementDate, getSettlementDay, getDayStartHour, getDungeonProgress } from '../../lib/utils';
 import { playSound } from '../../lib/sound';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
 
@@ -195,6 +195,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     });
     return Math.floor(sum);
   }, [state.history, state.timeSettings, state.includeRestTimeInTasks]);
+
+  // Same figures the header widget and the floating timer show; the fullscreen
+  // focus view used to be the one place that ignored the rest-time setting.
+  const currentDungeonProgress = React.useMemo(
+    () => getDungeonProgress(currentDungeon, dungeons, state),
+    [
+      currentDungeon,
+      dungeons,
+      state.standardSessionMinutes,
+      state.standardRestMinutes,
+      state.includeRestTimeInTasks,
+    ]
+  );
 
   useScrollLock(showBuildDetails || showChestModal || isFullscreenExplore);
 
@@ -517,22 +530,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   <span className="text-xs sm:text-sm font-black text-indigo-400 uppercase tracking-[0.15em] truncate max-w-[220px]">
                     {currentDungeon.name}
                   </span>
-                  {currentDungeon.isOpenEnded ? (
+                  {currentDungeonProgress.isOpenEnded ? (
                     <span className="text-xs sm:text-sm font-bold text-slate-400 tabular-nums">
-                      {currentDungeon.totalFocusTime || 0}<span className="text-[10px] opacity-70 ml-[1px]">m</span> Focused
+                      {Math.round(currentDungeonProgress.completedMinutes)}<span className="text-[10px] opacity-70 ml-[1px]">m</span> Focused
                     </span>
                   ) : (
                     <span className="text-xs sm:text-sm font-bold text-slate-400 tabular-nums">
-                      {Math.floor(currentDungeon.completedSessions * (state.standardSessionMinutes || 25))}<span className="text-[10px] opacity-70 ml-[1px]">m</span> <span className="opacity-50 text-[10px] mx-[1px]">/</span> {currentDungeon.totalSessions * (state.standardSessionMinutes || 25)}<span className="text-[10px] opacity-70 ml-[1px]">m</span>
+                      {Math.round(currentDungeonProgress.completedMinutes)}<span className="text-[10px] opacity-70 ml-[1px]">m</span> <span className="opacity-50 text-[10px] mx-[1px]">/</span> {Math.round(currentDungeonProgress.targetMinutes)}<span className="text-[10px] opacity-70 ml-[1px]">m</span>
                     </span>
                   )}
                 </div>
-                {!currentDungeon.isOpenEnded && (
+                {!currentDungeonProgress.isOpenEnded && (
                   <div className="h-2 flex w-full bg-slate-900 rounded-full border border-slate-800 overflow-hidden">
                     <motion.div 
                       initial={{ width: 0 }}
-                      animate={{ width: `${Math.min(100, (currentDungeon.completedSessions / currentDungeon.totalSessions) * 100)}%` }}
-                      className={cn("h-full", currentDungeon.status === 'completed' ? "bg-emerald-500" : "bg-indigo-500")}
+                      animate={{ width: `${currentDungeonProgress.percent}%` }}
+                      className={cn("h-full", currentDungeonProgress.isComplete ? "bg-emerald-500" : "bg-indigo-500")}
                     />
                   </div>
                 )}

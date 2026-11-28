@@ -21,6 +21,8 @@ interface ExpeditionTreePickerProps {
   selectedId?: string;
   includeCompleted?: boolean;
   allowFreeStudy?: boolean;
+  /** Minutes per session, from getSessionUnitMinutes, so mixed subtrees agree with the rest of the app. */
+  timePerRoom?: number;
 }
 
 export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
@@ -31,7 +33,8 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   className,
   selectedId,
   includeCompleted = false,
-  allowFreeStudy = false
+  allowFreeStudy = false,
+  timePerRoom = 25
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
@@ -172,7 +175,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
               </span>
             )}
             {(() => {
-              const stats = getDungeonHierarchyStats(tier.id, dungeons, 25);
+              const stats = getDungeonHierarchyStats(tier.id, dungeons, timePerRoom);
               if (stats.isOpenEnded) {
                 return (
                   <span className={stats.hasChildren ? "text-indigo-400/90" : "text-slate-500 group-hover:text-indigo-300"}>

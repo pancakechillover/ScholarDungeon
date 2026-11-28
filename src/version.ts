@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.7.7';
+export const APP_VERSION = 'v9.7.8';
 export const LAST_UPDATE_DATE = '2026-11-28';
-export const LAST_UPDATE_TIME = '14:52:00';
+export const LAST_UPDATE_TIME = '16:05:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,17 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.7.8',
+    date: '2026-11-28',
+    time: '16:05:00',
+    title: 'Version 9.7.8: One Opinion About Rest',
+    items: [
+      { category: 'Fix', description: 'The same dungeon reported three different amounts of progress: the header widget and the floating timer multiplied the session count by the focus length alone, while the dungeon list multiplied it by focus plus rest. With "Include Rest Time in Tasks" on, the list and the timer disagreed by five minutes per session, and the timer could show more minutes than the dungeon had. Every surface now converts sessions to time through one function that reads the setting, and open-ended dungeons report recorded focus time instead of a fraction with no target.' },
+      { category: 'Fix', description: 'The fullscreen focus view and the expedition picker had the same division by the wrong number, the picker with a session length hard-coded to 25 minutes.' },
+      { category: 'Fix', description: 'The daily talent bonus asked for 480 recorded minutes but then measured the day as sessions times the focus length, so with rest included it could show a requirement as met and then refuse the claim. It divides by the same unit now.' }
+    ]
+  },
   {
     version: 'v9.7.7',
     date: '2026-11-28',

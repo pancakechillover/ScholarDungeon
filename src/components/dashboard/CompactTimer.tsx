@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sword, Coffee, Play, Pause, RotateCcw, SkipForward, Trophy, Zap, Coins, Brain, Wind, Package, PenLine } from 'lucide-react';
-import { cn } from '../../lib/utils';
+import { cn, type DungeonProgress } from '../../lib/utils';
 import { Dungeon, RewardCard, StudySession } from '../../types';
 import { useTimerStore } from '../../hooks/useTimerStore';
 import { useDistractionButton } from '../../hooks/useLongPress';
@@ -20,7 +20,12 @@ interface CompactTimerProps {
   _requireFocusConfirmation?: boolean;
   lastCompletionRewards?: any | null;
   pipVictorySummary?: { xp: number, coins: number, ts: number } | null;
-  standardSessionMinutes?: number;
+  /**
+   * Precomputed by the host so the floating timer shows exactly what the header
+   * widget shows. It used to multiply the session count by the focus length on
+   * its own, which quietly dropped the rest-time setting.
+   */
+  dungeonProgress?: DungeonProgress | null;
   history?: StudySession[];
   onSaveNote?: (sessionId: string, timestamp: number, duration: number, dungeonName: string, text: string) => void;
   onRewardSelect?: (reward: RewardCard, sessionId: string) => void;
@@ -180,7 +185,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
   _requireFocusConfirmation: __requireFocusConfirmation,
   lastCompletionRewards,
   pipVictorySummary,
-  standardSessionMinutes,
+  dungeonProgress,
   history,
   onSaveNote,
   onRewardSelect,
@@ -631,21 +636,23 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
               <span className="pip-title font-black truncate tracking-tight">{currentDungeon.name}</span>
             </div>
             <span className="pip-stats font-black text-slate-500 tabular-nums shrink-0">
-                {Math.floor(currentDungeon.completedSessions * (standardSessionMinutes || 25))}m / {currentDungeon.totalSessions * (standardSessionMinutes || 25)}m
+                {dungeonProgress?.isOpenEnded
+                  ? `${Math.round(dungeonProgress.completedMinutes)}m focused`
+                  : `${Math.round(dungeonProgress?.completedMinutes ?? 0)}m / ${Math.round(dungeonProgress?.targetMinutes ?? 0)}m`}
             </span>
           </div>
           <div className="pip-bar w-full bg-slate-800/40 rounded-full overflow-hidden">
             <div 
               className={cn(
                 "h-full rounded-full transition-all duration-500 ease-out",
-                currentDungeon.totalSessions > 0 && currentDungeon.completedSessions >= currentDungeon.totalSessions
+                dungeonProgress?.isComplete
                   ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
                   : isResting
                     ? "bg-emerald-500/80"
                     : "bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.4)]"
               )}
               style={{
-                width: `${currentDungeon.totalSessions > 0 ? Math.min(100, Math.max(0, (currentDungeon.completedSessions / currentDungeon.totalSessions) * 100)) : 0}%`
+                width: `${Math.min(100, Math.max(0, dungeonProgress?.percent ?? 0))}%`
               }}
             />
           </div>

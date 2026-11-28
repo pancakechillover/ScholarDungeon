@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Zap, Clock, Coins, Ticket, Sparkles, Target, AlertTriangle, HelpCircle, Info, ChevronDown } from 'lucide-react';
 import { AppState } from '../../types';
-import { cn, getXPForLevel } from '../../lib/utils';
+import { cn, getXPForLevel, getSessionUnitMinutes } from '../../lib/utils';
 import { AnimatePresence } from 'motion/react';
 
 interface CalcSettingsProps {
@@ -60,7 +60,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
     let dailyCoins = avgCoins * sessionsPerDay;
 
     // Apply strict daily occurrences (streak/16th)
-    const simulatedMinutes = sessionsPerDay * (state.standardSessionMinutes || 25);
+    const simulatedMinutes = sessionsPerDay * getSessionUnitMinutes(state);
     if (simulatedMinutes >= 240) {
       // Assuming a moderate streak for simulation (e.g., streak = 2)
       if (state.activeTalents.includes('a3')) dailyXP += (20 * 2); 

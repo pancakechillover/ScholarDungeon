@@ -4,7 +4,7 @@ import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react'
 import { Dungeon, MajorDungeon, DungeonReward, Tag, TagColor } from '../../types';
 import { Plus, Target, Sword, CheckCircle2, ChevronRight, Trash2, ChevronDown, Gift, X, Edit2, Coins, Zap, Trophy, Square, CheckSquare, Archive, Search, Calendar, GripVertical, Scroll, RefreshCcw, ArrowUp, ArrowDown, ArrowUpToLine, Tags, FolderInput } from 'lucide-react';
 import { RowActionsMenu } from './RowActionsMenu';
-import { cn, getDungeonHierarchyStats, getTierProgressColor } from '../../lib/utils';
+import { cn, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes } from '../../lib/utils';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { PresetControl, getAutoLoadedPreset } from '../dashboard/PresetControl';
@@ -770,7 +770,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 <div className="flex items-center gap-2 md:gap-3 shrink-0">
                   <div className="hidden sm:flex items-center gap-2 opacity-85">
                     {(() => {
-                      const timePerRoom = standardSessionMinutes + (includeRestTimeInTasks ? standardRestMinutes : 0);
+                      const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
                       const stats = getDungeonHierarchyStats(sub.id, dungeons, timePerRoom);
 
                       const formatTime = (mins: number) => {
@@ -1212,7 +1212,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   {(editingSub || isAddingSub) && (() => {
                     const isOpenEnded = isAddingSub ? !!newSub.isOpenEnded : !!editingSub?.isOpenEnded;
                     const hasChildren = editingSub ? dungeons.some(d => d.parentId === editingSub.id) : false;
-                    const timePerRoom = standardSessionMinutes + (includeRestTimeInTasks ? standardRestMinutes : 0);
+                    const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
                     const hierStats = (hasChildren && editingSub) ? getDungeonHierarchyStats(editingSub.id, dungeons, timePerRoom) : null;
 
                     const durationText = (() => {
@@ -1994,7 +1994,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 <div className="flex items-center gap-2 md:gap-3 shrink-0">
                   <div className="hidden sm:flex items-center gap-2 opacity-85">
                     {(() => {
-                      const timePerRoom = standardSessionMinutes + (includeRestTimeInTasks ? standardRestMinutes : 0);
+                      const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
                       const stats = getDungeonHierarchyStats(major.id, dungeons, timePerRoom);
 
                       if (!stats.hasChildren) return null;
