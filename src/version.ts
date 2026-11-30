@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.8.0';
-export const LAST_UPDATE_DATE = '2026-11-30';
-export const LAST_UPDATE_TIME = '12:15:00';
+export const APP_VERSION = 'v9.8.1';
+export const LAST_UPDATE_DATE = '2026-12-01';
+export const LAST_UPDATE_TIME = '01:00:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,17 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.8.1',
+    date: '2026-12-01',
+    time: '01:00:00',
+    title: 'Version 9.8.1',
+    items: [
+      { category: 'Record', description: 'Fixed Routine Tracker cell editor, weekly/monthly views, detail completion rates, and upgraded cell backfilling to log full standard sessions.' },
+      { category: 'Explore', description: 'Added Default Location binding on tasks/routines with automatic top-bar check-in, timer-start location prompt, and ±1h check-in/out session snapping.' },
+      { category: 'Record', description: 'Refined Time Breakdown dual-ring size, separated Cool Brand Location colors from vivid Tag colors, and kept unlocated historical sessions out of default Home blocks.' }
+    ]
+  },
   {
     version: 'v9.8.0',
     date: '2026-11-30',
