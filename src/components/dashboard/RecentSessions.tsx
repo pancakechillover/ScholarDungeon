@@ -38,6 +38,8 @@ interface RecentSessionsProps {
   rewardPool: RewardCard[];
   timeSettings?: TimeSettings;
   includeRestTimeInTasks?: boolean;
+  locations?: string[];
+  locationIcons?: Record<string, string>;
 }
 
 const RECENT_SESSIONS_PREFS_KEY = 'scholars_dungeon_recent_sessions_prefs';
@@ -93,7 +95,9 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
   bulkUpdateSessions,
   rewardPool,
   timeSettings,
-  includeRestTimeInTasks = false
+  includeRestTimeInTasks = false,
+  locations,
+  locationIcons
 }) => {
   const initialPrefs = useMemo(() => loadRecentSessionsPrefs(), []);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
@@ -202,8 +206,14 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         valA = new Date(getSessionEndTime(a)).getTime();
         valB = new Date(getSessionEndTime(b)).getTime();
       } else if (sortConfig.key === 'dungeon') {
-        const dA = dungeons.find(d => d.id === a.dungeonId)?.name || 'Free Study';
-        const dB = dungeons.find(d => d.id === b.dungeonId)?.name || 'Free Study';
+        const dA =
+          dungeons.find(d => d.id === a.dungeonId)?.name ||
+          majorDungeons.find(m => m.id === a.dungeonId)?.name ||
+          'Free Study';
+        const dB =
+          dungeons.find(d => d.id === b.dungeonId)?.name ||
+          majorDungeons.find(m => m.id === b.dungeonId)?.name ||
+          'Free Study';
         valA = dA.toLowerCase();
         valB = dB.toLowerCase();
       } else {
@@ -215,7 +225,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
       if (valA > valB) return sortConfig.direction === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [history, sortConfig, dungeons]);
+  }, [history, sortConfig, dungeons, majorDungeons]);
 
   const getPeriod = useCallback((timestamp: string) => {
     if (!timeSettings) return { name: 'Other', date: '', fullKey: 'Other' };
@@ -240,8 +250,9 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
   const filteredSessions = useMemo(() => {
     return sortedSessions.filter(session => {
       const dungeon = dungeons.find(d => d.id === session.dungeonId);
+      const directMajor = !dungeon ? majorDungeons.find(m => m.id === session.dungeonId) : null;
       const majorDungeon = dungeon?.parentId ? majorDungeons.find(m => m.id === dungeon.parentId) : null;
-      const dungeonName = dungeon?.name || 'Free Study';
+      const dungeonName = dungeon?.name || directMajor?.name || 'Free Study';
       const majorName = majorDungeon?.name || '';
       
       const matchesSearch = 
@@ -321,6 +332,7 @@ useMemo(() => {
     // Data Rows
     const rows = filteredSessions.map(session => {
       const dungeon = dungeons.find(d => d.id === session.dungeonId);
+      const directMajor = !dungeon ? majorDungeons.find(m => m.id === session.dungeonId) : null;
       const majorDungeon = dungeon?.parentId ? majorDungeons.find(m => m.id === dungeon.parentId) : null;
       const startIso = getSessionStartTime(session);
       const endIso = getSessionEndTime(session);
@@ -328,8 +340,8 @@ useMemo(() => {
       return [
         startIso ? format(parseISO(startIso), 'yyyy-MM-dd HH:mm') : '',
         endIso ? format(parseISO(endIso), 'yyyy-MM-dd HH:mm') : '',
-        majorDungeon?.name || '',
-        dungeon?.name || 'Free Study',
+        majorDungeon?.name || directMajor?.name || '',
+        dungeon?.name || directMajor?.name || 'Free Study',
         session.focusDuration || session.duration || 0,
         session.restDuration || 0,
         getSessionEffectiveMinutes(session, includeRestTimeInTasks),
@@ -415,6 +427,8 @@ useMemo(() => {
         history={history}
         timeSettings={timeSettings}
         includeRestTimeInTasks={includeRestTimeInTasks}
+        locations={locations}
+        locationIcons={locationIcons}
       />
 
       <AnimatePresence>
@@ -790,6 +804,7 @@ useMemo(() => {
 
                     const { session } = segment;
                     const dungeon = dungeons.find(d => d.id === session.dungeonId);
+                    const directMajor = !dungeon ? majorDungeons.find(m => m.id === session.dungeonId) : null;
                     const majorDungeon = dungeon?.parentId ? majorDungeons.find(m => m.id === dungeon.parentId) : null;
                     
                     return (
@@ -819,7 +834,7 @@ useMemo(() => {
                                  </span>
                                )}
                                <span className="text-xs sm:text-sm font-bold text-white truncate">
-                                 {dungeon?.name || 'Free Study'}
+                                 {dungeon?.name || directMajor?.name || 'Free Study'}
                                </span>
                                {session.note && (
                                  <span className="text-[10px] text-slate-400 italic truncate max-w-[200px] mt-0.5 pr-1.5" title={session.note}>
@@ -938,6 +953,8 @@ useMemo(() => {
         dungeons={dungeons}
         majorDungeons={majorDungeons}
         allHashtags={allHashtags}
+        locations={locations}
+        locationIcons={locationIcons}
       />
       {/* Reward Details Modal */}
       <AnimatePresence>

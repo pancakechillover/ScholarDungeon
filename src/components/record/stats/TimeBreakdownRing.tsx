@@ -174,6 +174,7 @@ interface TimeBreakdownRingProps {
   onSelectWeekDay: (idx: number | null) => void;
   onEditBlock: (block: DeskBlock) => void;
   onChangeSessionLocation: (sessionId: string, newLoc: string) => void;
+  onChangeBlockLocation?: (block: DeskBlock, newLoc: string) => void;
   onFilterSingleLocation: (loc: string | null) => void;
 }
 
@@ -199,6 +200,7 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
   onSelectWeekDay,
   onEditBlock,
   onChangeSessionLocation,
+  onChangeBlockLocation,
   onFilterSingleLocation,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -262,13 +264,14 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
 
       const blocks = agg.dayBlocks;
       for (const blk of blocks) {
-        const locHex = resolveLocationHex(blk.loc, customIcons);
+        const isUnlocated = Boolean(blk.unlocated || !blk.loc);
+        const locHex = !isUnlocated ? resolveLocationHex(blk.loc, customIcons) : '#64748b';
         const sDeg = (blk.s / 1440) * 360;
         const spanDeg = Math.max(2.5, ((blk.sortE - blk.sortS) / 1440) * 360);
         const eDeg = sDeg + spanDeg;
         const pid = `pres-${blk.id}`;
 
-        if (showLoc) {
+        if (showLoc && !isUnlocated) {
           list.push({
             id: pid,
             kind: 'arc',
@@ -301,9 +304,9 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
               id: `foc-${f.id}`,
               kind: 'arc',
               ring: 'inner',
-              parentId: showLoc ? pid : undefined,
+              parentId: showLoc && !isUnlocated ? pid : undefined,
               blockId: blk.id,
-              loc: blk.loc,
+              loc: isUnlocated ? undefined : blk.loc,
               tagId: f.tagId,
               startDeg: fsDeg,
               endDeg: feDeg,
@@ -316,7 +319,9 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
               glowColor: `${f.tagHex}77`,
               hubLabel: f.tagName,
               hubValue: formatDurationPlain(f.focusMins),
-              hubSub: `${formatMinutesHHMM(f.s)}–${formatMinutesHHMM(f.e)} · ${blk.loc}`,
+              hubSub: isUnlocated
+                ? `${formatMinutesHHMM(f.s)}–${formatMinutesHHMM(f.e)}`
+                : `${formatMinutesHHMM(f.s)}–${formatMinutesHHMM(f.e)} · ${blk.loc}`,
               popover: { type: 'day-focus', item: f, block: blk },
             });
           }
@@ -1406,17 +1411,16 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
     return { x: pt.x, y: pt.y, color: s.accentColor };
   }, [pinnedSliceId, sliceMap]);
 
-  const firstLocHex = resolveLocationHex(allLocations[0] || 'Home', customIcons);
   const isFilteredToSingleLoc = selectedLocs.size === 1 && allLocations.length > 1;
 
   return (
-    <div className="flex flex-col items-center justify-center relative lg:h-full">
+    <div className="w-full flex flex-col items-center justify-center relative lg:h-full">
       <div
         ref={stageRef}
         onClick={() => {
           if (pinnedSliceId) setPinnedSliceId(null);
         }}
-        className="relative w-full max-w-[330px] sm:max-w-[360px] aspect-square flex items-center justify-center select-none"
+        className="relative w-full max-w-[380px] sm:max-w-[440px] lg:max-w-[470px] aspect-square flex items-center justify-center select-none"
       >
         <svg viewBox="0 0 300 300" className="w-full h-full overflow-visible">
           <defs>
@@ -1724,55 +1728,20 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
         </svg>
 
         {/* Center Hub */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-14">
-          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 truncate max-w-[126px]">
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-16">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 truncate max-w-[152px]">
             {hub.label}
           </span>
           <span
-            className="text-2xl sm:text-[28px] font-black font-mono leading-tight tracking-tight text-slate-100 mt-0.5 transition-colors"
+            className="text-3xl sm:text-[34px] font-black font-mono leading-tight tracking-tight text-slate-100 mt-0.5 transition-colors"
             style={{ color: hub.color }}
           >
             {hub.value}
           </span>
-          <span className="text-[11px] font-mono font-semibold text-slate-400 mt-0.5 truncate max-w-[136px]">
+          <span className="text-xs font-mono font-semibold text-slate-400 mt-0.5 truncate max-w-[164px]">
             {hub.sub}
           </span>
         </div>
-      </div>
-
-      {/* Ring Legend */}
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 mt-2 text-[11px] font-semibold text-slate-400">
-        {showLoc && (
-          <span className="flex items-center gap-1.5">
-            <span
-              className="w-2.5 h-2.5 rounded-full border-2 inline-block"
-              style={{ borderColor: firstLocHex }}
-            />
-            {bothRings ? 'Outer: ' : ''}
-            {isDayClock
-              ? 'Desk Presence'
-              : isWeekDial
-                ? 'Location'
-                : `Location (${agg.locList.length})`}
-          </span>
-        )}
-        {showTag && (
-          <span className="flex items-center gap-1.5">
-            <span
-              className="w-2.5 h-2.5 rounded-full inline-block"
-              style={{
-                background: 'conic-gradient(#f43f5e 0 38%,#0ea5e9 0 70%,#14b8a6 0 90%,#8b5cf6 0)',
-              }}
-            />
-            {bothRings ? 'Inner: ' : ''}Tag Focus
-          </span>
-        )}
-        {showTag && !isDayClock && showIdle && (
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full inline-block tb-hatch" />
-            Idle
-          </span>
-        )}
       </div>
 
       {/* Outward-Only Floating Popover (Portal) */}
@@ -1808,6 +1777,12 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
                 onChangeSessionLocation(sessionId, newLoc);
                 setPinnedSliceId(null);
               },
+              onChangeBlockLocation: onChangeBlockLocation
+                ? (blk, newLoc) => {
+                    onChangeBlockLocation(blk, newLoc);
+                    setPinnedSliceId(null);
+                  }
+                : undefined,
               onSelectWeekDay: (idx) => {
                 setPinnedSliceId(null);
                 onSelectWeekDay(idx);
@@ -1880,6 +1855,7 @@ function renderPopoverContent({
   isFilteredToSingleLoc,
   onEditBlock,
   onChangeSessionLocation,
+  onChangeBlockLocation,
   onSelectWeekDay,
   onFilterSingleLocation,
 }: {
@@ -1890,6 +1866,7 @@ function renderPopoverContent({
   isFilteredToSingleLoc: boolean;
   onEditBlock: (blk: DeskBlock) => void;
   onChangeSessionLocation: (sessionId: string, newLoc: string) => void;
+  onChangeBlockLocation?: (blk: DeskBlock, newLoc: string) => void;
   onSelectWeekDay: (idx: number | null) => void;
   onFilterSingleLocation: (loc: string | null) => void;
 }) {
@@ -1972,8 +1949,12 @@ function renderPopoverContent({
 
   if (p.type === 'day-focus') {
     const f = p.item;
-    const curLoc = f.session.location?.trim() || p.block.loc;
-    const displayLocs = allLocations.includes(curLoc) ? allLocations : [curLoc, ...allLocations];
+    const curLoc = f.session.location?.trim() || (p.block.unlocated ? '' : p.block.loc);
+    const displayLocs =
+      curLoc && !allLocations.includes(curLoc) ? [curLoc, ...allLocations] : allLocations;
+    const canApplyToBlock = Boolean(
+      onChangeBlockLocation && !p.block.unlocated && !p.block.manual && p.block.items.length > 1
+    );
     const hourlyRate =
       f.focusMins > 0
         ? (Math.round((f.distractions / (f.focusMins / 60)) * 10) / 10).toFixed(1)
@@ -2029,7 +2010,16 @@ function renderPopoverContent({
 
         {/* Soft borderless adaptive-width flex-wrap location switcher pills */}
         <div className="mt-2.5 pt-2 border-t border-slate-800/50 space-y-1.5">
-          <span className="text-[10px] font-medium text-slate-500 block">Location</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-medium text-slate-500">
+              {curLoc ? 'Location' : 'Assign Location'}
+            </span>
+            {canApplyToBlock && (
+              <span className="text-[10px] text-slate-500">
+                Block: {p.block.items.length} sessions
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1">
             {displayLocs.map((loc) => {
               const active = loc === curLoc;
@@ -2051,6 +2041,22 @@ function renderPopoverContent({
               );
             })}
           </div>
+          {canApplyToBlock && onChangeBlockLocation && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {displayLocs
+                .filter((loc) => loc !== p.block.loc)
+                .map((loc) => (
+                  <button
+                    key={`blk-${loc}`}
+                    type="button"
+                    onClick={() => onChangeBlockLocation(p.block, loc)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium text-indigo-300/90 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Move all {p.block.items.length} → {loc}</span>
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
       </>
     );

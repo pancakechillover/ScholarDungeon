@@ -21,6 +21,7 @@ import { cn } from '../../lib/utils';
 import { exportExpeditionsToMarkdown, importExpeditionsFromMarkdown } from '../../lib/expeditionMarkdown';
 import { ImportExportModal } from './ImportExportModal';
 import { TagManagerModal } from '../common/TagBadge';
+import { getWorkstationLocations } from '../../lib/workstationUtils';
 
 interface DungeonsViewProps {
   state: AppState;
@@ -39,7 +40,7 @@ interface DungeonsViewProps {
   unclaimedQuestsCount: number;
   unclaimedAchievementsCount: number;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
-  handleCreateMajor: (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[]) => void;
+  handleCreateMajor: (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[], defaultLocation?: string) => void;
   handleCreateSub: (dungeon: Omit<Dungeon, 'id' | 'totalSessions' | 'completedSessions' | 'status'>) => void;
   handleUpdateMajor: (id: string, updates: Partial<MajorDungeon>) => void;
   handleUpdateSub: (id: string, updates: Partial<Dungeon>) => void;
@@ -353,6 +354,8 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
           onArchiveMajor={archiveMajorDungeon}
           onForceCompleteSub={forceCompleteSubDungeon}
           timeSettings={state.timeSettings}
+          locations={getWorkstationLocations(state)}
+          locationIcons={state.workstationLocationIcons}
         />
       ) : dungeonSubTab === 'quests' ? (
         <QuestManager 

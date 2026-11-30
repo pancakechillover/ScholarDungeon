@@ -76,6 +76,8 @@ export interface Dungeon {
   lastRoutineReset?: string;
   deadline?: string; // YYYY-MM-DD
   tags?: string[];
+  /** Optional default workstation location bound to this task (auto-starts check-in on timer start). */
+  defaultLocation?: string;
 
   // ---- Legacy fields, read-only for backward compatibility ----
   // These used to drive target/progress as session counts. They are no longer
@@ -98,6 +100,8 @@ export interface MajorDungeon {
   lastRoutineReset?: string;
   deadline?: string;
   tags?: string[];
+  /** Optional default workstation location bound to this major dungeon (inherited by sub-tasks). */
+  defaultLocation?: string;
 }
 
 export interface RewardHistoryItem {
@@ -419,8 +423,10 @@ export interface AppState {
   workstationLocations?: string[];
   workstationLocationIcons?: Record<string, string>;
   workstationMaxSessionMinutes?: number;
-  /** Last location chosen on the Timer pill; reused automatically on subsequent sessions. */
+  /** Last location explicitly chosen on the Timer pill or workstation check-in. */
   lastSessionLocation?: string;
+  /** ISO timestamp when `lastSessionLocation` was last set (used to expire across settlement days). */
+  lastSessionLocationAt?: string;
   /** Threshold (minutes) for auto-merging adjacent same-location focus sessions into an On-Desk interval. */
   timeBreakdownMergeGapMins?: 15 | 30 | 45 | 60;
   /** User edits to auto-inferred On-Desk intervals, keyed by settlement dateStr -> blockId. */

@@ -52,6 +52,8 @@ interface DailySessionsModalProps {
   includeRestTimeInTasks?: boolean;
   tags?: Tag[];
   onUpdateTags?: (tags: Tag[]) => void;
+  locations?: string[];
+  locationIcons?: Record<string, string>;
 }
 
 export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
@@ -68,7 +70,9 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   period,
   includeRestTimeInTasks,
   tags = [],
-  onUpdateTags: _onUpdateTags
+  onUpdateTags: _onUpdateTags,
+  locations,
+  locationIcons
 }) => {
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [viewingRewardName, setViewingRewardName] = useState<string | null>(null);
@@ -251,6 +255,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
 
                     const session = segment.session;
                     const dungeon = dungeons.find(d => d.id === session.dungeonId);
+                    const directMajor = !dungeon ? majorDungeons.find(m => m.id === session.dungeonId) : null;
                     const majorDungeon = dungeon?.parentId ? majorDungeons.find(m => m.id === dungeon.parentId) : null;
                     
                     return (
@@ -266,7 +271,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
                               </span>
                             )}
                             <span className="text-white font-bold truncate">
-                              {dungeon?.name || 'Free Study'}
+                              {dungeon?.name || directMajor?.name || 'Free Study'}
                             </span>
                             {(() => {
                               const effectiveIds = getSessionEffectiveTagIds(session, dungeons, majorDungeons);
@@ -380,6 +385,8 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
         onSave={(id, updates) => updateSession(id, updates)}
         dungeons={dungeons}
         majorDungeons={majorDungeons}
+        locations={locations}
+        locationIcons={locationIcons}
       />
 
       {/* Reward Detail Over Modal */}

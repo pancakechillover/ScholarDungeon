@@ -13,6 +13,8 @@ export interface WorkstationTimeoutInfo {
   endTime: string;
   durationMinutes: number;
   note?: string;
+  snappedToLastSession?: boolean;
+  reason?: 'idle_after_session' | 'max_duration' | 'new_settlement_day';
 }
 
 export interface WorkstationTimeoutModalProps {
@@ -123,10 +125,10 @@ export const WorkstationTimeoutModal: React.FC<WorkstationTimeoutModalProps> = (
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-white tracking-tight">
-                  Workstation Session Limit
+                  {info.snappedToLastSession ? 'Auto-Checked Out' : 'Workstation Session Limit'}
                 </h3>
                 <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 uppercase tracking-wider">
-                  {limitHoursLabel}
+                  {info.snappedToLastSession ? 'Snapped to Last Session' : limitHoursLabel}
                 </span>
               </div>
             </div>

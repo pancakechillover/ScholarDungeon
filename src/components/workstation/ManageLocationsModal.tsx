@@ -20,6 +20,7 @@ interface ManageLocationsModalProps {
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   syncToCloud?: (forceOverwrite?: boolean, specificState?: AppState, syncMethod?: any) => void;
+  onLocationChanged?: (oldName: string, nextName: string | undefined) => void;
 }
 
 const DEFAULT_ICONS: Record<string, string> = {
@@ -38,6 +39,7 @@ export const ManageLocationsModal: React.FC<ManageLocationsModalProps> = ({
   state,
   setState,
   syncToCloud,
+  onLocationChanged,
 }) => {
   const locations = useMemo(() => getWorkstationLocations(state), [state.workstationLocations]);
 
@@ -151,6 +153,9 @@ export const ManageLocationsModal: React.FC<ManageLocationsModalProps> = ({
       });
     });
 
+    if (oldName !== trimmed) {
+      onLocationChanged?.(oldName, trimmed);
+    }
     setEditingLocIndex(null);
     setEditingLocName('');
     playSound('click');
@@ -209,6 +214,7 @@ export const ManageLocationsModal: React.FC<ManageLocationsModalProps> = ({
       });
     });
 
+    onLocationChanged?.(locToDelete, undefined);
     playSound('pop');
   };
 

@@ -43,7 +43,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes } from './lib/utils';
+import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, getDescendantDungeonIds } from './lib/utils';
 import { playSound } from './lib/sound';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
 import { CloudSyncModal } from './components/settings/CloudSyncModal';
@@ -58,7 +58,12 @@ import { useTimerStore } from './hooks/useTimerStore';
 import { resolveAutoSyncMode } from './utils/syncMode';
 import { renderAvatar } from './components/guild/TeamModule';
 import { WorkstationTimeoutModal, WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
-import { getMaxWorkstationSessionMinutes } from './lib/workstationUtils';
+import {
+  evaluateForgottenWorkstationCheckout,
+  getEffectiveDungeonLocation,
+  getMaxWorkstationSessionMinutes,
+  getWorkstationLocations,
+} from './lib/workstationUtils';
 import { parseISO, isValid } from 'date-fns';
 
 const isTalentLevel = (lvl: number) => {
@@ -582,30 +587,90 @@ function App() {
 
   // Workstation Active Session Auto-Cutoff Limit Check & State
   const [workstationTimeoutInfo, setWorkstationTimeoutInfo] = useState<WorkstationTimeoutInfo | null>(null);
+  const [showLocationCheckInPrompt, setShowLocationCheckInPrompt] = useState(false);
   const isHandlingWorkstationTimeoutRef = useRef(false);
+  const timerRunStartTime = useTimerStore((s) => s.runStartTime);
+  const prevTimerRunStartRef = useRef<number | null>(timerRunStartTime);
 
-  const { closeTimedOutSession, updateIntervalEndTime } = useWorkstation({
+  const { punchIn, switchLocation, closeTimedOutSession, updateIntervalEndTime } = useWorkstation({
     state,
     setState,
     syncToCloud,
   });
 
+  // When a brand-new focus timer starts:
+  // - If the selected task (or its parent) has a bound defaultLocation, auto-start/switch top-bar check-in.
+  // - Otherwise, if not checked in yet, pop open the top-bar Check-in Location prompt.
+  useEffect(() => {
+    if (timerRunStartTime === null) {
+      prevTimerRunStartRef.current = null;
+      setShowLocationCheckInPrompt(false);
+      return;
+    }
+
+    if (!isTimerActive || isResting) return;
+    if (prevTimerRunStartRef.current === timerRunStartTime) return;
+    prevTimerRunStartRef.current = timerRunStartTime;
+
+    const boundLocation = getEffectiveDungeonLocation(state.currentDungeonId, dungeons, majorDungeons);
+    if (boundLocation) {
+      setShowLocationCheckInPrompt(false);
+      if (!state.activeWorkstationSession) {
+        punchIn({
+          location: boundLocation,
+          startTime: new Date(timerRunStartTime),
+          autoSnap: false,
+        });
+      } else if (state.activeWorkstationSession.location !== boundLocation) {
+        switchLocation(boundLocation);
+      }
+    } else if (!state.activeWorkstationSession) {
+      setShowLocationCheckInPrompt(true);
+    }
+  }, [
+    timerRunStartTime,
+    isTimerActive,
+    isResting,
+    state.currentDungeonId,
+    state.activeWorkstationSession,
+    dungeons,
+    majorDungeons,
+    punchIn,
+    switchLocation,
+  ]);
+
+  // Dismiss check-in prompt automatically once user checks in anywhere
+  useEffect(() => {
+    if (state.activeWorkstationSession && showLocationCheckInPrompt) {
+      setShowLocationCheckInPrompt(false);
+    }
+  }, [state.activeWorkstationSession, showLocationCheckInPrompt]);
+
   useEffect(() => {
     const active = state.activeWorkstationSession;
     if (!active || !active.startTime) return;
 
-    const maxSessionMs = getMaxWorkstationSessionMinutes(state) * 60 * 1000;
+    const maxSessionMins = getMaxWorkstationSessionMinutes(state);
+    const defaultLoc = getWorkstationLocations(state)[0] || 'Home';
 
     const checkWorkstationTimeout = () => {
       if (isHandlingWorkstationTimeoutRef.current) return;
-      const start = parseISO(active.startTime);
-      if (!isValid(start)) return;
+      const decision = evaluateForgottenWorkstationCheckout({
+        activeSession: active,
+        history: state.history || [],
+        isTimerRunning: isTimerActive && !isResting,
+        now: new Date(),
+        maxSessionMinutes: maxSessionMins,
+        timeSettings: state.timeSettings,
+      });
 
-      const elapsedMs = Date.now() - start.getTime();
-      if (elapsedMs >= maxSessionMs) {
+      if (decision) {
         isHandlingWorkstationTimeoutRef.current = true;
 
-        const completed = closeTimedOutSession('Home');
+        const completed = closeTimedOutSession(defaultLoc, {
+          endTime: decision.endTime,
+          durationMinutes: decision.durationMinutes,
+        });
 
         if (!completed) {
           isHandlingWorkstationTimeoutRef.current = false;
@@ -615,11 +680,13 @@ function App() {
         setWorkstationTimeoutInfo({
           id: completed.id,
           dateStr: completed.date,
-          location: completed.location || 'Home',
+          location: completed.location || defaultLoc,
           startTime: completed.startTime,
           endTime: completed.endTime,
           durationMinutes: completed.durationMinutes,
           note: completed.note,
+          snappedToLastSession: decision.snappedToLastSession,
+          reason: decision.reason,
         });
 
         setTimeout(() => {
@@ -629,23 +696,35 @@ function App() {
     };
 
     checkWorkstationTimeout();
-    const interval = setInterval(checkWorkstationTimeout, 1000);
+    const interval = setInterval(checkWorkstationTimeout, 5000);
     return () => clearInterval(interval);
-  }, [state.activeWorkstationSession, state.timeSettings, state.workstationMaxSessionMinutes, closeTimedOutSession]);
+  }, [
+    state.activeWorkstationSession,
+    state.history,
+    state.timeSettings,
+    state.workstationMaxSessionMinutes,
+    state.workstationLocations,
+    isTimerActive,
+    isResting,
+    closeTimedOutSession,
+  ]);
 
   const handleContinueWorkstationSession = (location: string, note?: string) => {
     const startISO = new Date().toISOString();
+    const resolvedLoc = location || getWorkstationLocations(state)[0] || 'Home';
     const newSession: ActiveWorkstationSession = {
       id: `ws_${Date.now()}`,
       startTime: startISO,
-      location: location || 'Home',
+      location: resolvedLoc,
       note: note || undefined
     };
 
     setState(prev => {
       const next: AppState = {
         ...prev,
-        activeWorkstationSession: newSession
+        activeWorkstationSession: newSession,
+        lastSessionLocation: resolvedLoc,
+        lastSessionLocationAt: startISO,
       };
       if (syncToCloud) setTimeout(() => syncToCloud(false, next, 'Immediate'), 50);
       return next;
@@ -1165,7 +1244,7 @@ function App() {
     }
   }, [setMajorDungeons, state.currentDungeonId, dungeons, setState]);
 
-  const handleCreateMajor = (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[]) => {
+  const handleCreateMajor = (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[], defaultLocation?: string) => {
     const newMajor: MajorDungeon = {
       id: Math.random().toString(36).substr(2, 9),
       name,
@@ -1176,10 +1255,31 @@ function App() {
       routineType,
       deadline,
       tags,
+      defaultLocation: defaultLocation?.trim() || undefined,
       lastRoutineReset: new Date().toISOString()
     };
     setMajorDungeons([...majorDungeons, newMajor]);
   };
+
+  const handleSyncDungeonLocationChange = useCallback(
+    (oldName: string, nextName: string | undefined) => {
+      setDungeons((prev) =>
+        prev.some((d) => d.defaultLocation === oldName)
+          ? prev.map((d) =>
+              d.defaultLocation === oldName ? { ...d, defaultLocation: nextName } : d
+            )
+          : prev
+      );
+      setMajorDungeons((prev) =>
+        prev.some((m) => m.defaultLocation === oldName)
+          ? prev.map((m) =>
+              m.defaultLocation === oldName ? { ...m, defaultLocation: nextName } : m
+            )
+          : prev
+      );
+    },
+    [setDungeons, setMajorDungeons]
+  );
 
   const handleUpdateMajor = (id: string, updates: Partial<MajorDungeon>) => {
     setMajorDungeons(prev => prev.map(m => {
@@ -1342,110 +1442,67 @@ function App() {
 
   useEffect(() => {
     // Check and reset routine major dungeons
-    let hasMajorChanges = false;
-    let hasDungeonChanges = false;
-    const now = new Date();
-    
-    const updatedMajors = majorDungeons.map(major => {
-      if (!major.isRoutine || !major.routineType || !major.lastRoutineReset) return major;
-      
-      const lastReset = new Date(major.lastRoutineReset);
-      let shouldReset = false;
-      const resetHour = state.timeSettings?.night.end || 0;
-      
-      const logicalLastReset = new Date(lastReset);
-      if (logicalLastReset.getHours() < resetHour) {
-        logicalLastReset.setDate(logicalLastReset.getDate() - 1);
-      }
-      
-      if (major.routineType === 'daily') {
-        const resetTime = new Date(logicalLastReset);
-        resetTime.setDate(resetTime.getDate() + 1);
-        resetTime.setHours(resetHour, 0, 0, 0);
-        if (now >= resetTime) shouldReset = true;
-      } else if (major.routineType === 'weekly') {
-        const resetTime = new Date(logicalLastReset);
-        resetTime.setDate(resetTime.getDate() + 7);
-        resetTime.setHours(resetHour, 0, 0, 0);
-        if (now >= resetTime) shouldReset = true;
-      } else if (major.routineType === 'monthly') {
-        const resetTime = new Date(logicalLastReset);
-        resetTime.setDate(1);
-        resetTime.setMonth(resetTime.getMonth() + 1);
-        resetTime.setHours(resetHour, 0, 0, 0);
-        if (now >= resetTime) shouldReset = true;
-      }
+    const runRoutineResetSweep = () => {
+      let hasMajorChanges = false;
+      let hasDungeonChanges = false;
+      const now = new Date();
+      const resetMajorIds = new Set<string>();
 
-      if (shouldReset) {
+      const updatedMajors = majorDungeons.map(major => {
+        if (!shouldRoutineReset(major, now, state.timeSettings)) return major;
         hasMajorChanges = true;
+        resetMajorIds.add(major.id);
         return {
           ...major,
           status: 'active' as const,
           completedAt: undefined,
           lastRoutineReset: now.toISOString()
         };
-      }
-      return major;
-    });
+      });
 
-    const resetMajorIds = hasMajorChanges ? updatedMajors.filter((m, i) => m.lastRoutineReset !== majorDungeons[i].lastRoutineReset).map(m => m.id) : [];
-
-    const updatedDungeons = dungeons.map(d => {
-      let isResetting = false;
-
-      // 1. Inherited reset from major
-      if (d.parentId && resetMajorIds.includes(d.parentId)) {
-        isResetting = true;
-      }
-      // 2. Direct routine reset
-      else if (d.isRoutine && d.routineType && d.lastRoutineReset) {
-        const lastReset = new Date(d.lastRoutineReset);
-        const resetHour = state.timeSettings?.night.end || 0;
-        
-        const logicalLastReset = new Date(lastReset);
-        if (logicalLastReset.getHours() < resetHour) {
-          logicalLastReset.setDate(logicalLastReset.getDate() - 1);
+      // Collect every descendant of any resetting major OR resetting sub-routine
+      const cascadeResetIds = new Set<string>();
+      resetMajorIds.forEach(mId => {
+        getDescendantDungeonIds(mId, dungeons).forEach(id => cascadeResetIds.add(id));
+      });
+      dungeons.forEach(d => {
+        if (shouldRoutineReset(d, now, state.timeSettings)) {
+          getDescendantDungeonIds(d.id, dungeons).forEach(id => cascadeResetIds.add(id));
         }
-        
-        if (d.routineType === 'daily') {
-          const resetTime = new Date(logicalLastReset);
-          resetTime.setDate(resetTime.getDate() + 1);
-          resetTime.setHours(resetHour, 0, 0, 0);
-          if (now >= resetTime) isResetting = true;
-        } else if (d.routineType === 'weekly') {
-          const resetTime = new Date(logicalLastReset);
-          resetTime.setDate(resetTime.getDate() + 7);
-          resetTime.setHours(resetHour, 0, 0, 0);
-          if (now >= resetTime) isResetting = true;
-        } else if (d.routineType === 'monthly') {
-          const resetTime = new Date(logicalLastReset);
-          resetTime.setDate(1);
-          resetTime.setMonth(resetTime.getMonth() + 1);
-          resetTime.setHours(resetHour, 0, 0, 0);
-          if (now >= resetTime) isResetting = true;
-        }
-      }
+      });
 
-      if (isResetting) {
+      const updatedDungeons = dungeons.map(d => {
+        if (!cascadeResetIds.has(d.id)) return d;
         hasDungeonChanges = true;
         return {
           ...d,
           totalFocusTime: 0,
+          completedSessions: undefined,
           status: 'active' as const,
           completedAt: undefined,
-          lastRoutineReset: d.isRoutine ? now.toISOString() : undefined // Update direct routine timer if it's routine
+          lastRoutineReset: d.isRoutine ? now.toISOString() : undefined
         };
-      }
-      return d;
-    });
+      });
 
-    if (hasMajorChanges) {
-      setMajorDungeons(updatedMajors);
-    }
-    if (hasDungeonChanges) {
-      setDungeons(updatedDungeons);
-    }
-  }, [appReady, state.timeSettings?.night.end]); // Run after app loads
+      if (hasMajorChanges) {
+        setMajorDungeons(updatedMajors);
+      }
+      if (hasDungeonChanges) {
+        setDungeons(updatedDungeons);
+      }
+    };
+
+    runRoutineResetSweep();
+    const intervalId = window.setInterval(runRoutineResetSweep, 60_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') runRoutineResetSweep();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [appReady, state.timeSettings, majorDungeons, dungeons, setMajorDungeons, setDungeons]); // Keep running across day boundaries
 
   // Determine if Start of the Day prompt should trigger upon startup
   const shouldShowStartOfDayOnStartup = useMemo(() => {
@@ -1733,6 +1790,10 @@ function App() {
               state={state}
               setState={setState}
               syncToCloud={syncToCloud}
+              promptOpen={showLocationCheckInPrompt}
+              onDismissPrompt={() => setShowLocationCheckInPrompt(false)}
+              isTimerRunning={isTimerActive && !isResting}
+              onLocationChanged={handleSyncDungeonLocationChange}
               onOpenDeskLog={() => {
                 try {
                   localStorage.setItem('record_showJournalView', 'false');

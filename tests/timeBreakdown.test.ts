@@ -8,6 +8,13 @@ import {
   inferDayDeskBlocks,
   parseTime24,
 } from '../src/lib/timeBreakdownUtils.ts';
+import {
+  evaluateForgottenWorkstationCheckout,
+  getEffectiveDungeonLocation,
+  getInheritedDungeonLocation,
+  resolveWorkstationSnapEnd,
+  resolveWorkstationSnapStart,
+} from '../src/lib/workstationUtils.ts';
 
 function isoLocal(dateStr: string, hhmm: string): string {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -112,13 +119,20 @@ test('parseTime24 and formatMinutesHHMM handle standard and compact 24h strings'
   assert.equal(formatMinutesHHMM(1439), '23:59');
 });
 
-test('getEffectiveTimerLocation prioritizes active check-in > lastSessionLocation > default', () => {
+test('getEffectiveTimerLocation prioritizes active check-in > task bound > same-day lastSessionLocation > undefined', () => {
+  const now = new Date(2026, 10, 28, 14, 0, 0);
+  const sameDayIso = new Date(2026, 10, 28, 10, 0, 0).toISOString();
+  const prevDayIso = new Date(2026, 10, 27, 15, 0, 0).toISOString();
+
   assert.equal(
     getEffectiveTimerLocation(
       makeState({
-        activeWorkstationSession: { id: 'a1', startTime: new Date().toISOString(), location: 'Library' },
+        activeWorkstationSession: { id: 'a1', startTime: sameDayIso, location: 'Library' },
         lastSessionLocation: 'Lab',
-      })
+        lastSessionLocationAt: sameDayIso,
+      }),
+      'Home',
+      now
     ),
     'Library'
   );
@@ -127,18 +141,49 @@ test('getEffectiveTimerLocation prioritizes active check-in > lastSessionLocatio
       makeState({
         activeWorkstationSession: null,
         lastSessionLocation: 'Lab',
-      })
+        lastSessionLocationAt: sameDayIso,
+      }),
+      'Library',
+      now
     ),
-    'Lab'
+    'Library'
   );
   assert.equal(
     getEffectiveTimerLocation(
       makeState({
         activeWorkstationSession: null,
-        lastSessionLocation: undefined,
-      })
+        lastSessionLocation: 'Lab',
+        lastSessionLocationAt: sameDayIso,
+      }),
+      undefined,
+      now
     ),
-    'Home'
+    'Lab'
+  );
+  // Yesterday's lastSessionLocation expires on a new settlement day
+  assert.equal(
+    getEffectiveTimerLocation(
+      makeState({
+        activeWorkstationSession: null,
+        lastSessionLocation: 'Lab',
+        lastSessionLocationAt: prevDayIso,
+      }),
+      undefined,
+      now
+    ),
+    undefined
+  );
+  // Never silently fabricates "Home" when no location was chosen
+  assert.equal(
+    getEffectiveTimerLocation(
+      makeState({
+        activeWorkstationSession: null,
+        lastSessionLocation: undefined,
+      }),
+      undefined,
+      now
+    ),
+    undefined
   );
 });
 
@@ -222,12 +267,32 @@ test('manual workstation intervals absorb focus sessions with zero double-counti
   assert.equal(blocks[0].items.length, 1);
   assert.equal(blocks[0].items[0].baseLoc, 'Library');
 
-  // Outside historical session falls back to default location "Home"
+  // Outside historical session without a chosen location stays unlocated (never forced to "Home")
   assert.equal(blocks[1].manual, false);
-  assert.equal(blocks[1].loc, 'Home');
+  assert.equal(blocks[1].unlocated, true);
+  assert.equal(blocks[1].source, 'unlocated');
+  assert.equal(blocks[1].loc, '');
   assert.equal(blocks[1].duration, 30);
   assert.equal(blocks[1].focusMins, 30);
   assert.equal(blocks[1].idleMins, 0);
+
+  // Aggregation preserves Focus & Tag minutes for unlocated sessions while excluding them from By Location
+  const agg = aggregateTimeBreakdown({
+    range: 'day',
+    anchorDate: new Date(2026, 10, 28),
+    focusedWeekDay: null,
+    selectedLocs: new Set(),
+    selectedTags: new Set(),
+    mergeGapMins: 30,
+    state,
+    dungeons: baseDungeons,
+    majorDungeons: baseMajors,
+    tags: baseTags,
+  });
+  assert.equal(agg.focus, 75); // 45 + 30
+  assert.equal(agg.locList.length, 1);
+  assert.equal(agg.locList[0].loc, 'Library');
+  assert.equal(agg.locList[0].presence, 120);
 });
 
 test('explicitly re-assigning a session location decouples it from a different-location manual interval', () => {
@@ -354,4 +419,129 @@ test('aggregateTimeBreakdown supports 7d overview, single-day extraction, and lo
   assert.equal(aggLab.presence, 60);
   assert.equal(aggLab.locList.length, 1);
   assert.equal(aggLab.locList[0].loc, 'Lab');
+});
+
+test('getEffectiveDungeonLocation resolves own location and inherits from parent sub/major dungeon', () => {
+  const majors: MajorDungeon[] = [
+    { id: 'm1', name: 'Research', description: '', status: 'active', defaultLocation: 'Lab' },
+    { id: 'm2', name: 'Reading', description: '', status: 'active' },
+  ];
+  const dgs: Dungeon[] = [
+    { id: 'd1', name: 'Experiments', parentId: 'm1', rewardCoins: 0, rewardXP: 0, rewardText: '', isLongTerm: false, status: 'active' },
+    { id: 'd2', name: 'Writeup', parentId: 'd1', rewardCoins: 0, rewardXP: 0, rewardText: '', isLongTerm: false, status: 'active', defaultLocation: 'Library' },
+    { id: 'd3', name: 'Deep Child', parentId: 'd1', rewardCoins: 0, rewardXP: 0, rewardText: '', isLongTerm: false, status: 'active' },
+    { id: 'd4', name: 'Unbound', parentId: 'm2', rewardCoins: 0, rewardXP: 0, rewardText: '', isLongTerm: false, status: 'active' },
+  ];
+
+  assert.equal(getEffectiveDungeonLocation('m1', dgs, majors), 'Lab');
+  assert.equal(getEffectiveDungeonLocation('d1', dgs, majors), 'Lab');
+  assert.equal(getEffectiveDungeonLocation('d2', dgs, majors), 'Library');
+  assert.equal(getEffectiveDungeonLocation('d3', dgs, majors), 'Lab');
+  assert.equal(getEffectiveDungeonLocation('d4', dgs, majors), undefined);
+  assert.equal(getInheritedDungeonLocation('d1', dgs, majors), 'Lab');
+  assert.equal(getInheritedDungeonLocation('m2', dgs, majors), undefined);
+});
+
+test('resolveWorkstationSnapStart snaps within 1h to running timer or recent unlocated session without crossing prior intervals', () => {
+  const dateStr = '2026-11-28';
+  const now = new Date(isoLocal(dateStr, '14:20'));
+
+  // 1. Snaps backward to active timer started 20m ago (within 1h)
+  const timerStartMs = new Date(isoLocal(dateStr, '14:00')).getTime();
+  const resTimer = resolveWorkstationSnapStart({
+    now,
+    runStartTimeMs: timerStartMs,
+    location: 'Library',
+  });
+  assert.equal(resTimer.snappedFrom, 'timer');
+  assert.equal(resTimer.startTime.getTime(), timerStartMs);
+
+  // 2. Does NOT snap to timer started > 1h ago (13:10 -> 70m ago)
+  const oldTimerMs = new Date(isoLocal(dateStr, '13:10')).getTime();
+  const resOld = resolveWorkstationSnapStart({
+    now,
+    runStartTimeMs: oldTimerMs,
+    location: 'Library',
+  });
+  assert.equal(resOld.snappedFrom, 'now');
+  assert.equal(resOld.startTime.getTime(), now.getTime());
+
+  // 3. Snaps to recent unlocated completed session within 1h and returns its id for location backfill
+  const recentUnlocated = makeSession('s_recent', dateStr, '13:45', '14:10', 25);
+  const diffLocSession = makeSession('s_other', dateStr, '13:30', '13:40', 10, { location: 'Home' });
+  const resSess = resolveWorkstationSnapStart({
+    now,
+    runStartTimeMs: null,
+    history: [diffLocSession, recentUnlocated],
+    location: 'Library',
+  });
+  assert.equal(resSess.snappedFrom, 'session');
+  assert.equal(resSess.startTime.getTime(), new Date(isoLocal(dateStr, '13:45')).getTime());
+  assert.deepEqual(resSess.snappedSessionIds, ['s_recent']);
+});
+
+test('resolveWorkstationSnapEnd & evaluateForgottenWorkstationCheckout snap forgotten check-outs to last session end (±1h)', () => {
+  const dateStr = '2026-11-28';
+  const activeSession = {
+    id: 'ws_active',
+    startTime: isoLocal(dateStr, '09:00'),
+    location: 'Library',
+  };
+  const s1 = makeSession('s1', dateStr, '09:05', '09:50', 45, { location: 'Library' });
+  const s2 = makeSession('s2', dateStr, '10:00', '10:45', 45, { location: 'Library' });
+
+  // Manual checkout 25m after last session -> snaps to 10:45
+  const manualWithin = resolveWorkstationSnapEnd({
+    activeSession,
+    history: [s1, s2],
+    now: new Date(isoLocal(dateStr, '11:10')),
+    mode: 'manual',
+  });
+  assert.equal(manualWithin.snapped, true);
+  assert.equal(manualWithin.endTime.getTime(), new Date(isoLocal(dateStr, '10:45')).getTime());
+  assert.equal(manualWithin.durationMinutes, 105);
+
+  // Manual checkout 80m after last session -> outside ±1h manual snap window
+  const manualOutside = resolveWorkstationSnapEnd({
+    activeSession,
+    history: [s1, s2],
+    now: new Date(isoLocal(dateStr, '12:05')),
+    mode: 'manual',
+  });
+  assert.equal(manualOutside.snapped, false);
+
+  // Forgotten checkout: 65m idle after last session while timer NOT running -> auto-closes snapped to 10:45
+  const forgotten = evaluateForgottenWorkstationCheckout({
+    activeSession,
+    history: [s1, s2],
+    isTimerRunning: false,
+    now: new Date(isoLocal(dateStr, '11:50')),
+  });
+  assert.ok(forgotten);
+  assert.equal(forgotten.reason, 'idle_after_session');
+  assert.equal(forgotten.snappedToLastSession, true);
+  assert.equal(forgotten.endTime.getTime(), new Date(isoLocal(dateStr, '10:45')).getTime());
+  assert.equal(forgotten.durationMinutes, 105);
+
+  // While timer IS actively running, idle check never auto-closes prematurely
+  const whileRunning = evaluateForgottenWorkstationCheckout({
+    activeSession,
+    history: [s1, s2],
+    isTimerRunning: true,
+    now: new Date(isoLocal(dateStr, '11:50')),
+  });
+  assert.equal(whileRunning, null);
+
+  // No sessions recorded during check-in -> falls back to max cap (4h) cleanly
+  const noSessionsCap = evaluateForgottenWorkstationCheckout({
+    activeSession,
+    history: [],
+    isTimerRunning: false,
+    now: new Date(isoLocal(dateStr, '13:05')),
+    maxSessionMinutes: 240,
+  });
+  assert.ok(noSessionsCap);
+  assert.equal(noSessionsCap.reason, 'max_duration');
+  assert.equal(noSessionsCap.snappedToLastSession, false);
+  assert.equal(noSessionsCap.durationMinutes, 240);
 });

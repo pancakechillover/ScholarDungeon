@@ -5,7 +5,7 @@ import { format, parseISO, differenceInDays, subDays } from 'date-fns';
 import { computeGachaPull } from '../lib/gacha';
 import { debounce } from '../lib/timing';
 
-import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes, getDungeonTargetMinutes, isInCurrentRoutinePeriod, getSessionStartTime, getSessionEndTime, inferSessionStartTime, normalizeSessionTimes } from '../lib/utils';
+import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes, getDungeonTargetMinutes, getRoutineResetHour, getEffectiveRoutineSchedule, isInCurrentRoutinePeriod, getSessionStartTime, getSessionEndTime, inferSessionStartTime, normalizeSessionTimes } from '../lib/utils';
 import type { BulkCreateEntry, BulkCreatePayload } from '../lib/bulkSessions';
 import { calculateUserTotalFocus, calculateUserCycleFocus, getCycleKey } from '../lib/teamUtils';
 import { findSessionRecordedAround } from '../lib/sessionDedupe';
@@ -19,7 +19,8 @@ import {
   parseSave,
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
-import { getWorkstationLocations } from '../lib/workstationUtils';
+import { getEffectiveDungeonLocation } from '../lib/workstationUtils';
+import { getEffectiveTimerLocation } from '../lib/timeBreakdownUtils';
 import {
   keyForSession,
   removeNoteLine,
@@ -1273,8 +1274,9 @@ useCallback((amount: number) => {
 
   const lastCompletedSessionRef = useRef<{ time: number; key: string } | null>(null);
 
-  const completeSession = useCallback((dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }, assignedDateStr?: string, startTimeMs?: number, location?: string) => {
+  const completeSession = useCallback((dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }, assignedDateStr?: string, startTimeMs?: number, location?: string, note?: string) => {
     const absoluteNow = customTimestamp ? new Date(customTimestamp) : getNow();
+    const isManualBackfill = Boolean(customTimestamp);
 
     // One run of the timer is one session, however many times it reports
     // finishing. See findSessionRecordedAround for why it reports more than
@@ -1344,20 +1346,22 @@ useCallback((amount: number) => {
       isCrit = true;
     }
 
-    // Apply Inventory Effects
-    (state.inventory || []).forEach(cardId => {
-      const card = (state.rewardPool || []).find(c => c.id === cardId);
-      if (card && card.type === 'item') {
-        if (card.itemType === 'xp_bonus_percent') baseXP *= (1 + (card.amount || 0) / 100);
-        if (card.itemType === 'coin_bonus_percent') baseCoins *= (1 + (card.amount || 0) / 100);
-        if (card.itemType === 'double_xp') baseXP *= 2;
-        if (card.itemType === 'double_coin') baseCoins *= 2;
-      }
-    });
+    // Apply Inventory Effects & active timer buffs (only for live timer completions, not manual backfills)
+    if (!isManualBackfill) {
+      (state.inventory || []).forEach(cardId => {
+        const card = (state.rewardPool || []).find(c => c.id === cardId);
+        if (card && card.type === 'item') {
+          if (card.itemType === 'xp_bonus_percent') baseXP *= (1 + (card.amount || 0) / 100);
+          if (card.itemType === 'coin_bonus_percent') baseCoins *= (1 + (card.amount || 0) / 100);
+          if (card.itemType === 'double_xp') baseXP *= 2;
+          if (card.itemType === 'double_coin') baseCoins *= 2;
+        }
+      });
 
-    // Apply direct active buffs
-    if (state.doubleXpActive) baseXP *= 2;
-    if (state.doubleGoldActive) baseCoins *= 2;
+      // Apply direct active buffs
+      if (state.doubleXpActive) baseXP *= 2;
+      if (state.doubleGoldActive) baseCoins *= 2;
+    }
 
     const baseFocusOrDuration = focusDuration || duration;
     const sessionRest = restDuration !== undefined ? restDuration : 0;
@@ -1384,12 +1388,16 @@ useCallback((amount: number) => {
         ? new Date(startTimeMs).toISOString()
         : inferSessionStartTime(endIso, focusDuration, duration);
 
-    const resolvedLocation =
-      state.activeWorkstationSession?.location?.trim() ||
-      location?.trim() ||
-      state.lastSessionLocation?.trim() ||
-      getWorkstationLocations(state)[0] ||
-      'Home';
+    const taskBoundLocation = getEffectiveDungeonLocation(dungeonId, dungeons, majorDungeons);
+    const resolvedLocation = isManualBackfill
+      ? (location?.trim() || taskBoundLocation || undefined)
+      : (state.activeWorkstationSession?.location?.trim() ||
+        location?.trim() ||
+        taskBoundLocation ||
+        getEffectiveTimerLocation(state, taskBoundLocation, absoluteNow) ||
+        undefined);
+
+    const trimmedNote = note?.trim() || undefined;
 
     const session: StudySession = {
       id: Math.random().toString(36).substr(2, 9),
@@ -1405,13 +1413,26 @@ useCallback((amount: number) => {
       coinsEarned: Math.ceil(baseCoins),
       xpEarned: Math.floor(baseXP),
       isCrit,
+      note: trimmedNote,
       tags: getEffectiveDungeonTagIds(dungeonId || 'free_study', dungeons, majorDungeons),
       location: resolvedLocation
     };
 
+    const currentTodayStr = getSettlementDay(getNow(), state.timeSettings);
+    const sessionAssignedDate = assignedDateStr || todayStr;
+    const isTodaySession = sessionAssignedDate === currentTodayStr;
+
     setState(prev => {
-      const isNewDay = prev.lastStudyDate !== todayStr;
-      const newStreak = isNewDay ? prev.streak + 1 : prev.streak;
+      const nextHistory = [...prev.history, session];
+      const isNewDay = isTodaySession && prev.lastStudyDate !== todayStr;
+      let nextStreak = isNewDay ? prev.streak + 1 : prev.streak;
+      let nextLastStudyDate = isTodaySession ? todayStr : prev.lastStudyDate;
+
+      if (isManualBackfill) {
+        const recalc = recalculateStreakAndLastStudyDate(nextHistory, prev.timeSettings);
+        nextStreak = recalc.streak;
+        nextLastStudyDate = recalc.lastStudyDate;
+      }
       
       // Update shop stock if applicable
       const newShopItems = prev.shopItems.map(item => {
@@ -1423,19 +1444,39 @@ useCallback((amount: number) => {
 
       let newState = processTransaction({
         ...prev,
-        history: [...prev.history, session],
-        lastStudyDate: todayStr,
-        streak: newStreak,
-        dailySessions: prev.dailySessions + addedProgress,
+        history: nextHistory,
+        lastStudyDate: nextLastStudyDate,
+        streak: nextStreak,
+        dailySessions: isTodaySession ? prev.dailySessions + addedProgress : prev.dailySessions,
         coins: prev.coins + Math.ceil(baseCoins),
-        inventory: [], // Clear inventory after session
-        doubleXpActive: false, // Reset active buffs
-        doubleGoldActive: false, // Reset active buffs
+        inventory: isManualBackfill ? prev.inventory : [], // Keep live timer inventory on backfill
+        doubleXpActive: isManualBackfill ? prev.doubleXpActive : false,
+        doubleGoldActive: isManualBackfill ? prev.doubleGoldActive : false,
         shopItems: newShopItems
       }, 'coins', Math.ceil(baseCoins), 'Study Session Reward');
 
+      // Mirror optional note to that day's journal log
+      if (trimmedNote) {
+        const nameOf = (dId: string) => resolveDungeonName(dId, dungeons, majorDungeons);
+        const day = session.assignedDateStr || todayStr;
+        const key = keyForSession(session, nameOf);
+        const logs: Record<string, DailyLog> = { ...(newState.dailyLogs || {}) };
+        const currentReflection = logs[day]?.reflection || '';
+        const nextReflection = upsertNoteLine(currentReflection, key, trimmedNote);
+        if (nextReflection !== currentReflection) {
+          logs[day] = {
+            rating: 3,
+            ...(logs[day] || {}),
+            reflection: nextReflection,
+          };
+          newState.dailyLogs = logs;
+        }
+      }
+
       // Process Quests
-      if (newState.quests) {
+      if (isManualBackfill && !isTodaySession) {
+        newState = recalculateQuestProgressFromHistory(newState, getNow());
+      } else if (newState.quests) {
         let questsUpdated = false;
         let newlyCompletedQuests = 0;
         const updatedQuests = newState.quests.map(q => {
@@ -1461,10 +1502,12 @@ useCallback((amount: number) => {
           }
 
           let newProgress = currentQuest.progress;
-          if (currentQuest.type === 'daily_sessions' || currentQuest.type === 'weekly_sessions' || currentQuest.type === 'monthly_sessions' || currentQuest.type === 'total_sessions') {
+          if (currentQuest.type === 'daily_sessions') {
+            if (isTodaySession) newProgress += addedProgress;
+          } else if (currentQuest.type === 'weekly_sessions' || currentQuest.type === 'monthly_sessions' || currentQuest.type === 'total_sessions') {
             newProgress += addedProgress;
           } else if (currentQuest.type === 'consecutive_days') {
-            newProgress = newStreak;
+            newProgress = nextStreak;
           }
 
           if (newProgress !== currentQuest.progress) {
@@ -1543,9 +1586,14 @@ useCallback((amount: number) => {
     if (dungeonId) {
       let justCompletedDungeon: any = null;
       let justCompletedMajorDungeon: any = null;
+      const resetHour = getRoutineResetHour(state.timeSettings);
 
       const nextDungeons = dungeons.map(d => {
         if (d.id === dungeonId) {
+          const routineSchedule = getEffectiveRoutineSchedule(d, dungeons, majorDungeons);
+          if (routineSchedule && !isInCurrentRoutinePeriod(routineSchedule, endIso, resetHour)) {
+            return d;
+          }
           const actualDuration = sessionDurationVal;
           const newTotalFocusTime = (d.totalFocusTime || 0) + actualDuration;
 
@@ -2100,7 +2148,7 @@ useCallback((amount: number) => {
 
     const now = getNow();
     const todayStr = getSettlementDay(now, state.timeSettings);
-    const resetHour = state.timeSettings?.night.end || 0;
+    const resetHour = getRoutineResetHour(state.timeSettings);
 
     // Update dungeons
     if (session.dungeonId !== 'free_study' || updatedSession.dungeonId !== 'free_study') {
@@ -2124,17 +2172,17 @@ useCallback((amount: number) => {
       });
 
       dungeons.forEach(d => {
-        const wasInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, oldEndTime, resetHour);
-        const nowInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, newEndTime, resetHour);
+        const routineSchedule = getEffectiveRoutineSchedule(d, dungeons, majorDungeons);
+        const wasInPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, oldEndTime, resetHour);
+        const nowInPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, newEndTime, resetHour);
         // A routine's counter covers one period and is zeroed at the boundary,
-        // so a session that leaves the period has to leave the counter with it.
-        // A change of length is already carried by the minute delta below.
-        const periodDiffMinutes = wasInPeriod === nowInPeriod ? 0 : (wasInPeriod ? -oldDuration : newDuration);
+        // so only sessions inside the active period contribute to totalFocusTime.
+        const deltaMinutes = (nowInPeriod ? newDuration : 0) - (wasInPeriod ? oldDuration : 0);
         const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
 
         if (session.dungeonId === updatedSession.dungeonId && d.id === session.dungeonId) {
           // Same dungeon, but progress or duration might have changed
-          const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + (newDuration - oldDuration) + periodDiffMinutes);
+          const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + deltaMinutes);
           const isCompleted = !d.isOpenEnded && targetMinutes > 0 && newFocusTime >= targetMinutes;
 
           // Edits to history only affect derived statistics (Total Time, Dungeon Progress).
@@ -2285,30 +2333,35 @@ useCallback((amount: number) => {
     if (session.dungeonId !== 'free_study') {
       const dungeon = dungeons.find(d => d.id === session.dungeonId);
       if (dungeon) {
-        const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
-        const newTotalFocusTime = Math.max(0, (dungeon.totalFocusTime || 0) - actualDuration);
-        let newStatus = dungeon.status;
+        const resetHour = getRoutineResetHour(state.timeSettings);
+        const routineSchedule = getEffectiveRoutineSchedule(dungeon, dungeons, majorDungeons);
+        const inCurrentPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, getSessionEndTime(session), resetHour);
+        if (inCurrentPeriod) {
+          const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+          const newTotalFocusTime = Math.max(0, (dungeon.totalFocusTime || 0) - actualDuration);
+          let newStatus = dungeon.status;
 
-        const timePerRoom = getSessionUnitMinutes({
-          standardSessionMinutes: state.standardSessionMinutes,
-          standardRestMinutes: state.standardRestMinutes,
-          includeRestTimeInTasks: state.includeRestTimeInTasks
-        });
-        const targetMinutes = getDungeonTargetMinutes(dungeon, timePerRoom);
-
-        if (dungeon.status === 'completed' && !dungeon.isOpenEnded && newTotalFocusTime < targetMinutes) {
-          newStatus = 'active';
-          if (dungeon.rewardXP > 0) xpToReverse += dungeon.rewardXP;
-          if (dungeon.rewardCoins > 0) coinsToReverse += dungeon.rewardCoins;
-          (dungeon.rewards || []).forEach(r => {
-            if (!r) return; // a blank row left behind by the dungeon editor
-            if (r.type === 'xp') xpToReverse += (r.amount || 0);
-            if (r.type === 'coins') coinsToReverse += (r.amount || 0);
-            if (r.type === 'talentPoint') talentPointsToReverse += (r.amount || 0);
+          const timePerRoom = getSessionUnitMinutes({
+            standardSessionMinutes: state.standardSessionMinutes,
+            standardRestMinutes: state.standardRestMinutes,
+            includeRestTimeInTasks: state.includeRestTimeInTasks
           });
-        }
+          const targetMinutes = getDungeonTargetMinutes(dungeon, timePerRoom);
 
-        dungeonTarget = { ...dungeon, totalFocusTime: newTotalFocusTime, status: newStatus };
+          if (dungeon.status === 'completed' && !dungeon.isOpenEnded && newTotalFocusTime < targetMinutes) {
+            newStatus = 'active';
+            if (dungeon.rewardXP > 0) xpToReverse += dungeon.rewardXP;
+            if (dungeon.rewardCoins > 0) coinsToReverse += dungeon.rewardCoins;
+            (dungeon.rewards || []).forEach(r => {
+              if (!r) return; // a blank row left behind by the dungeon editor
+              if (r.type === 'xp') xpToReverse += (r.amount || 0);
+              if (r.type === 'coins') coinsToReverse += (r.amount || 0);
+              if (r.type === 'talentPoint') talentPointsToReverse += (r.amount || 0);
+            });
+          }
+
+          dungeonTarget = { ...dungeon, totalFocusTime: newTotalFocusTime, status: newStatus };
+        }
       }
     }
 
@@ -2406,7 +2459,7 @@ useCallback((amount: number) => {
       newState = recalculateQuestProgressFromHistory(newState, now);
       return newState;
     });
-  }, [state, dungeons, setDungeons, getNow]);
+  }, [state, dungeons, majorDungeons, setDungeons, getNow]);
 
   const claimDailyTalentReward = useCallback((talentId: string) => {
     setState(prev => {
@@ -2853,7 +2906,7 @@ useCallback((amount: number) => {
 
     const now = getNow();
     const todayStr = getSettlementDay(now, state.timeSettings);
-    const resetHour = state.timeSettings?.night.end || 0;
+    const resetHour = getRoutineResetHour(state.timeSettings);
     const grantRewards = Boolean(data.grantRewards);
 
     const newSessions: StudySession[] = [];
@@ -2922,6 +2975,10 @@ useCallback((amount: number) => {
             unavoidable: Math.max(0, Math.round(Number(entry.distractions.unavoidable) || 0)),
           }
         : { internal: 0, external: 0, unavoidable: 0 };
+      const resolvedEntryLocation =
+        entry.location?.trim() ||
+        getEffectiveDungeonLocation(dungeonId, dungeons, majorDungeons) ||
+        undefined;
       const session: StudySession = {
         id: `${Math.random().toString(36).slice(2, 9)}${idx.toString(36)}`,
         dungeonId,
@@ -2937,6 +2994,7 @@ useCallback((amount: number) => {
         xpEarned,
         note: trimmedNote,
         tags: getEffectiveDungeonTagIds(dungeonId, dungeons, majorDungeons),
+        location: resolvedEntryLocation,
       };
       newSessions.push(session);
 
@@ -2947,7 +3005,8 @@ useCallback((amount: number) => {
       if (dungeonId !== 'free_study') {
         const targetDungeon = dungeons.find((d) => d.id === dungeonId);
         if (targetDungeon) {
-          const inPeriod = !targetDungeon.isRoutine || isInCurrentRoutinePeriod(targetDungeon, endIso, resetHour);
+          const routineSchedule = getEffectiveRoutineSchedule(targetDungeon, dungeons, majorDungeons);
+          const inPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, endIso, resetHour);
           if (inPeriod) {
             const effectiveMins = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
             dungeonTimeToAdd[dungeonId] = (dungeonTimeToAdd[dungeonId] || 0) + effectiveMins;
@@ -3069,6 +3128,7 @@ useCallback((amount: number) => {
     let totalCoinsToReverse = 0;
     let totalTalentPointsToReverse = 0;
 
+    const resetHour = getRoutineResetHour(state.timeSettings);
     const dungeonTimeToReverse: Record<string, number> = {};
 
     sessionsToDelete.forEach((session) => {
@@ -3076,9 +3136,13 @@ useCallback((amount: number) => {
       if (session.coinsEarned > 0) totalCoinsToReverse += session.coinsEarned;
 
       if (session.dungeonId && session.dungeonId !== 'free_study') {
-        const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
-
-        dungeonTimeToReverse[session.dungeonId] = (dungeonTimeToReverse[session.dungeonId] || 0) + actualDuration;
+        const targetDungeon = dungeons.find((d) => d.id === session.dungeonId);
+        const routineSchedule = getEffectiveRoutineSchedule(targetDungeon, dungeons, majorDungeons);
+        const inPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, getSessionEndTime(session), resetHour);
+        if (inPeriod) {
+          const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+          dungeonTimeToReverse[session.dungeonId] = (dungeonTimeToReverse[session.dungeonId] || 0) + actualDuration;
+        }
       }
     });
 
@@ -3212,7 +3276,7 @@ useCallback((amount: number) => {
       
       return newState;
     });
-  }, [state, dungeons, setDungeons, getNow]);
+  }, [state, dungeons, majorDungeons, setDungeons, getNow]);
 
   const bulkUpdateSessions = useCallback((sessionIds: string[], updates: Partial<StudySession> | ((session: StudySession) => Partial<StudySession>)) => {
     if (!sessionIds || sessionIds.length === 0) return;
@@ -3222,7 +3286,7 @@ useCallback((amount: number) => {
 
     const now = getNow();
     const todayStr = getSettlementDay(now, state.timeSettings);
-    const resetHour = state.timeSettings?.night.end || 0;
+    const resetHour = getRoutineResetHour(state.timeSettings);
 
     const timePerRoom = getSessionUnitMinutes({
       standardSessionMinutes: state.standardSessionMinutes,
@@ -3296,7 +3360,8 @@ useCallback((amount: number) => {
       if (session.dungeonId && session.dungeonId !== 'free_study') {
         const oldDungeon = dungeons.find((d) => d.id === session.dungeonId);
         if (oldDungeon) {
-          const wasInPeriod = !oldDungeon.isRoutine || isInCurrentRoutinePeriod(oldDungeon, oldEndTime, resetHour);
+          const oldSchedule = getEffectiveRoutineSchedule(oldDungeon, dungeons, majorDungeons);
+          const wasInPeriod = !oldSchedule || isInCurrentRoutinePeriod(oldSchedule, oldEndTime, resetHour);
           if (wasInPeriod) {
             dungeonDeltaMinutes[oldDungeon.id] = (dungeonDeltaMinutes[oldDungeon.id] || 0) - oldDuration;
           }
@@ -3305,7 +3370,8 @@ useCallback((amount: number) => {
       if (updated.dungeonId && updated.dungeonId !== 'free_study') {
         const newDungeon = dungeons.find((d) => d.id === updated.dungeonId);
         if (newDungeon) {
-          const nowInPeriod = !newDungeon.isRoutine || isInCurrentRoutinePeriod(newDungeon, newEndTime, resetHour);
+          const newSchedule = getEffectiveRoutineSchedule(newDungeon, dungeons, majorDungeons);
+          const nowInPeriod = !newSchedule || isInCurrentRoutinePeriod(newSchedule, newEndTime, resetHour);
           if (nowInPeriod) {
             dungeonDeltaMinutes[newDungeon.id] = (dungeonDeltaMinutes[newDungeon.id] || 0) + newDuration;
           }

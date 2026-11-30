@@ -342,6 +342,39 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
     [commitState, selectedLocs, updateSession]
   );
 
+  const handleChangeBlockLocation = useCallback(
+    (block: DeskBlock, newLoc: string) => {
+      const itemIds = new Set(block.items.map((f) => f.id));
+      commitState((prev) => {
+        const nextHistory = (prev.history || []).map((s) =>
+          itemIds.has(s.id) ? { ...s, location: newLoc } : s
+        );
+        const allEdits = { ...(prev.timeBreakdownIntervalEdits || {}) };
+        if (allEdits[block.dateStr]?.[block.id]) {
+          const dayMap = { ...allEdits[block.dateStr] };
+          const curEdit = { ...dayMap[block.id] };
+          delete curEdit.location;
+          if (curEdit.startMin === undefined && curEdit.endMin === undefined) {
+            delete dayMap[block.id];
+          } else {
+            dayMap[block.id] = curEdit;
+          }
+          if (Object.keys(dayMap).length === 0) delete allEdits[block.dateStr];
+          else allEdits[block.dateStr] = dayMap;
+        }
+        return {
+          ...prev,
+          history: nextHistory,
+          timeBreakdownIntervalEdits: allEdits,
+        };
+      });
+      if (selectedLocs.size > 0 && !selectedLocs.has(newLoc)) {
+        setSelectedLocs((prev) => new Set([...prev, newLoc]));
+      }
+    },
+    [commitState, selectedLocs]
+  );
+
   const handleSaveIntervalModal = useCallback(
     ({
       mode,
@@ -394,14 +427,50 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
             note: block.intervalRef?.note,
             editingId: block.id,
           });
+          // Sync absorbed sessions whose location matched the previous interval location
+          // so renaming a manual interval never splits out ghost auto blocks.
+          if (location !== block.loc && block.items.length > 0) {
+            const syncIds = new Set(
+              block.items
+                .filter((f) => !f.session.location?.trim() || f.session.location.trim() === block.loc)
+                .map((f) => f.id)
+            );
+            if (syncIds.size > 0) {
+              commitState((prev) => ({
+                ...prev,
+                history: (prev.history || []).map((s) =>
+                  syncIds.has(s.id) ? { ...s, location } : s
+                ),
+              }));
+            }
+          }
         } else {
-          // Persist edit override on auto block
+          // Persist auto-block edits: sync location changes directly back to underlying sessions
+          // so edits survive mergeGap changes or deleting the first session.
+          const itemIds = new Set(block.items.map((f) => f.id));
+          const locChanged = location !== block.loc;
+          const timeChanged = startMin !== block.autoS || endMin !== block.autoE;
+
           commitState((prev) => {
+            const nextHistory = locChanged
+              ? (prev.history || []).map((s) => (itemIds.has(s.id) ? { ...s, location } : s))
+              : prev.history;
+
             const allEdits = { ...(prev.timeBreakdownIntervalEdits || {}) };
             const dayMap = { ...(allEdits[block.dateStr] || {}) };
-            dayMap[block.id] = { startMin, endMin, location };
-            allEdits[block.dateStr] = dayMap;
-            return { ...prev, timeBreakdownIntervalEdits: allEdits };
+            if (timeChanged) {
+              dayMap[block.id] = { startMin, endMin };
+              allEdits[block.dateStr] = dayMap;
+            } else if (dayMap[block.id]) {
+              delete dayMap[block.id];
+              if (Object.keys(dayMap).length === 0) delete allEdits[block.dateStr];
+              else allEdits[block.dateStr] = dayMap;
+            }
+            return {
+              ...prev,
+              history: nextHistory,
+              timeBreakdownIntervalEdits: allEdits,
+            };
           });
         }
       }
@@ -632,6 +701,7 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
             onSelectWeekDay={(idx) => setFocusedWeekDay(idx)}
             onEditBlock={(blk) => setIntervalModal({ open: true, mode: 'edit', block: blk })}
             onChangeSessionLocation={handleChangeSessionLocation}
+            onChangeBlockLocation={handleChangeBlockLocation}
             onFilterSingleLocation={handleFilterSingleLocation}
           />
         </div>
@@ -760,11 +830,13 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
           </div>
 
           {/* Bottom Contextual Card: Desk Intervals (Day) OR By Location (Multi-Day) */}
-          {range === 'day' ? (
+          {range === 'day' ? (() => {
+            const locatedDayBlocks = agg.dayBlocks.filter((b) => !b.unlocated && Boolean(b.loc));
+            return (
             <div className="pt-3 border-t border-slate-800/50 flex flex-col gap-2 shrink-0">
               <div className="flex items-center justify-between gap-2 h-5 shrink-0">
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-                  Desk Intervals ({agg.dayBlocks.length})
+                  Desk Intervals ({locatedDayBlocks.length})
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -788,12 +860,12 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
               </div>
 
               <div className="space-y-2 max-h-[184px] lg:h-[184px] overflow-y-auto pr-1 custom-scrollbar scrollbar-stable">
-                {agg.dayBlocks.length === 0 ? (
+                {locatedDayBlocks.length === 0 ? (
                   <p className="text-xs text-slate-500 italic pr-1 py-6 text-center">
                     No desk intervals recorded for this day.
                   </p>
                 ) : (
-                  agg.dayBlocks.map((b, i) => {
+                  locatedDayBlocks.map((b, i) => {
                     const badgeTxt = b.isLive
                       ? 'live'
                       : b.manual
@@ -896,7 +968,8 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
                 )}
               </div>
             </div>
-          ) : (
+            );
+          })() : (
             <div className="pt-3 border-t border-slate-800/50 flex flex-col gap-2 shrink-0">
               <div className="flex items-center justify-between gap-2 h-5 shrink-0">
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">

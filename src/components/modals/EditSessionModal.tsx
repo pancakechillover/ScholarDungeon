@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
-import { X, Edit2, Check, Clock, Brain, Wind, Zap, Hash, RotateCcw, Target, ChevronDown, PencilLine } from 'lucide-react';
+import { X, Edit2, Check, Clock, Brain, Wind, Zap, Hash, RotateCcw, Target, ChevronDown, PencilLine, MapPin } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { StudySession, Dungeon, MajorDungeon } from '../../types';
 import { cn, getSessionStartTime, getSessionEndTime } from '../../lib/utils';
+import { DEFAULT_WORKSTATION_LOCATIONS } from '../../lib/workstationUtils';
+import { LocationIcon } from '../workstation/LocationIcon';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 
@@ -16,6 +18,8 @@ interface EditSessionModalProps {
   dungeons: Dungeon[];
   majorDungeons?: MajorDungeon[];
   allHashtags?: string[];
+  locations?: string[];
+  locationIcons?: Record<string, string>;
 }
 
 export const EditSessionModal: React.FC<EditSessionModalProps> = ({
@@ -25,7 +29,9 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
   onSave,
   dungeons,
   majorDungeons = [],
-  allHashtags = []
+  allHashtags = [],
+  locations = [...DEFAULT_WORKSTATION_LOCATIONS],
+  locationIcons
 }) => {
   const [dungeonId, setDungeonId] = useState('free_study');
   const [startTimeInput, setStartTimeInput] = useState('');
@@ -40,6 +46,7 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
   const [externalDistractions, setExternalDistractions] = useState<number>(0);
   const [unavoidableDistractions, setUnavoidableDistractions] = useState<number>(0);
   const [note, setNote] = useState('');
+  const [location, setLocation] = useState<string>('');
 
   useEffect(() => {
     return () => {
@@ -71,6 +78,7 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
       setExternalDistractions(session.distractions?.external || 0);
       setUnavoidableDistractions(session.distractions?.unavoidable || 0);
       setNote(session.note || '');
+      setLocation(session.location?.trim() || '');
     }
   }, [session, isOpen]);
 
@@ -125,7 +133,8 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
       restDuration: Number(restDuration) || 0,
       duration: totalDuration,
       distractions: updatedDistractions,
-      note: note.trim() || undefined
+      note: note.trim() || undefined,
+      location: location.trim() || undefined
     });
     onClose();
   };
@@ -537,6 +546,52 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Location Selector */}
+              <div className="bg-slate-800/20 rounded-2xl p-4 border border-slate-700/30 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                    <MapPin size={14} className="text-indigo-400" />
+                    Location
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    {location || 'Unspecified'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setLocation('')}
+                    className={cn(
+                      'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                      !location
+                        ? 'bg-slate-700/80 text-white'
+                        : 'bg-slate-800/50 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    )}
+                  >
+                    None
+                  </button>
+                  {(location && !locations.includes(location) ? [location, ...locations] : locations).map((loc) => {
+                    const active = location === loc;
+                    return (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => setLocation(active ? '' : loc)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                          active
+                            ? 'bg-indigo-500/20 text-indigo-200'
+                            : 'bg-slate-800/50 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                        )}
+                      >
+                        <LocationIcon locName={loc} customIcons={locationIcons} size={12} />
+                        <span>{loc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <button

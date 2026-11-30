@@ -310,15 +310,56 @@ export interface RoutineSchedule {
 }
 
 /**
+ * Normalised routine reset hour in [0, 23].
+ * `night.end` defaults to 24 (midnight) and only represents an after-midnight
+ * cutoff when the night block actually crosses midnight (`night.start > night.end`).
+ * Using raw 24 (or 23 for a pre-midnight bedtime) shifted logical dates back by a day.
+ */
+export function getRoutineResetHour(timeSettings?: any): number {
+  const night = timeSettings?.night;
+  if (!night) return 0;
+  const end = Number(night.end ?? 0);
+  if (!Number.isFinite(end) || end <= 0 || end >= 24) return 0;
+  const start = Number(night.start);
+  if (Number.isFinite(start) && start <= end) return 0;
+  return Math.floor(end);
+}
+
+/**
+ * Resolves the routine schedule governing a dungeon: either the dungeon itself
+ * or the nearest routine ancestor (sub-dungeon or major dungeon).
+ */
+export function getEffectiveRoutineSchedule(
+  dungeon: { id: string; parentId?: string; isRoutine?: boolean; routineType?: 'daily' | 'weekly' | 'monthly'; lastRoutineReset?: string } | undefined | null,
+  allDungeons: { id: string; parentId?: string; isRoutine?: boolean; routineType?: 'daily' | 'weekly' | 'monthly'; lastRoutineReset?: string }[] = [],
+  majorDungeons: { id: string; isRoutine?: boolean; routineType?: 'daily' | 'weekly' | 'monthly'; lastRoutineReset?: string }[] = []
+): RoutineSchedule | null {
+  if (!dungeon) return null;
+  if (dungeon.isRoutine) return dungeon;
+
+  const visited = new Set<string>([dungeon.id]);
+  let currentParentId = dungeon.parentId;
+  while (currentParentId && !visited.has(currentParentId)) {
+    visited.add(currentParentId);
+    const parentSub = allDungeons.find(d => d.id === currentParentId);
+    if (parentSub) {
+      if (parentSub.isRoutine) return parentSub;
+      currentParentId = parentSub.parentId;
+      continue;
+    }
+    const parentMajor = majorDungeons.find(m => m.id === currentParentId);
+    if (parentMajor?.isRoutine) return parentMajor;
+    break;
+  }
+  return null;
+}
+
+/**
  * Start of the period a routine's `completedSessions` counter covers.
  *
  * A routine's counter is not a lifetime total: it is zeroed by the sweep in
  * App.tsx once the period that began at `lastRoutineReset` has elapsed, with
- * `timeSettings.night.end` as the hour the day turns over. This mirrors that
- * arithmetic exactly, so asking "does this session fall in the period the
- * counter is counting" gets the same answer as the reset itself would — a
- * helper using a different boundary hour would put sessions on the wrong side
- * of a reset and the counter would drift.
+ * `getRoutineResetHour(timeSettings)` as the hour the day turns over.
  *
  * Returns null for anything that is not a routine; its counters are lifetime
  * totals with no period to compare against.
@@ -328,12 +369,52 @@ export function getRoutinePeriodStart(schedule: RoutineSchedule, resetHour = 0):
   const resetAt = new Date(schedule.lastRoutineReset).getTime();
   if (isNaN(resetAt)) return null;
 
+  const h = Number.isFinite(resetHour) ? ((Math.floor(resetHour) % 24) + 24) % 24 : 0;
   const start = new Date(resetAt);
   // A reset recorded before the boundary belongs to the day that is ending.
-  if (start.getHours() < resetHour) start.setDate(start.getDate() - 1);
+  if (start.getHours() < h) start.setDate(start.getDate() - 1);
   if (schedule.routineType === 'monthly') start.setDate(1);
-  start.setHours(resetHour, 0, 0, 0);
+  start.setHours(h, 0, 0, 0);
   return start.getTime();
+}
+
+/**
+ * Next scheduled reset timestamp for a routine.
+ * Uses `new Date(year, month + 1, 1, ...)` for monthly routines so dates on the
+ * 29th–31st never overflow and skip February.
+ */
+export function getNextRoutineResetDate(
+  schedule: RoutineSchedule,
+  timeSettings?: any
+): Date | null {
+  const h = getRoutineResetHour(timeSettings);
+  const startMs = getRoutinePeriodStart(schedule, h);
+  if (startMs === null || !schedule.routineType) return null;
+
+  const next = new Date(startMs);
+  if (schedule.routineType === 'daily') {
+    next.setDate(next.getDate() + 1);
+    next.setHours(h, 0, 0, 0);
+    return next;
+  }
+  if (schedule.routineType === 'weekly') {
+    next.setDate(next.getDate() + 7);
+    next.setHours(h, 0, 0, 0);
+    return next;
+  }
+  // monthly
+  return new Date(next.getFullYear(), next.getMonth() + 1, 1, h, 0, 0, 0);
+}
+
+/** Whether `now` has reached or passed the routine's next reset boundary. */
+export function shouldRoutineReset(
+  schedule: RoutineSchedule,
+  now: Date,
+  timeSettings?: any
+): boolean {
+  const nextReset = getNextRoutineResetDate(schedule, timeSettings);
+  if (!nextReset) return false;
+  return now.getTime() >= nextReset.getTime();
 }
 
 /** Is this moment inside the period the routine's counter is currently counting? */

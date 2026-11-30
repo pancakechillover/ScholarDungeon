@@ -106,7 +106,7 @@ export const TagPicker: React.FC<TagPickerProps> = ({
 }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newColor, setNewColor] = useState<TagColor>('indigo');
+  const [newColor, setNewColor] = useState<TagColor>(TAG_COLORS[0]);
 
   const rawTags = Array.isArray(tags) ? tags : Array.isArray(allTags) ? allTags : [];
   const resolvedTags = rawTags.filter(
@@ -237,7 +237,7 @@ export const TagPicker: React.FC<TagPickerProps> = ({
                     s.border,
                     newColor === c ? 'scale-110 ring-2 ring-white/60' : 'opacity-70 hover:opacity-100'
                   )}
-                  title={c}
+                  title={s.label}
                 >
                   <span className={cn('w-2.5 h-2.5 rounded-full', s.dot)} />
                 </button>
@@ -307,10 +307,10 @@ export const TagManagerModal: React.FC<TagManagerModalProps> = ({
   onDeleteTag,
 }) => {
   const [newName, setNewName] = useState('');
-  const [newColor, setNewColor] = useState<TagColor>('indigo');
+  const [newColor, setNewColor] = useState<TagColor>(TAG_COLORS[0]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editColor, setEditColor] = useState<TagColor>('indigo');
+  const [editColor, setEditColor] = useState<TagColor>(TAG_COLORS[0]);
   const [showArchived, setShowArchived] = useState(false);
 
   if (!isOpen) return null;
@@ -429,7 +429,7 @@ export const TagManagerModal: React.FC<TagManagerModalProps> = ({
                       s.border,
                       newColor === c ? 'scale-110 ring-2 ring-white/70' : 'opacity-65 hover:opacity-100'
                     )}
-                    title={c}
+                    title={s.label}
                   >
                     <span className={cn('w-2.5 h-2.5 rounded-full', s.dot)} />
                   </button>

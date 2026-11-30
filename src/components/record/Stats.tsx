@@ -17,6 +17,7 @@ import { RoutineCellEditor } from '../journal/RoutineCellEditor';
 import { ShareRecordModal } from './ShareRecordModal';
 import { ViewSettingsModal } from '../settings/ViewSettingsModal';
 import { BulkSleepModal } from '../modals/BulkSleepModal';
+import { EditSessionModal } from '../modals/EditSessionModal';
 import { StatsActivityHeatmap } from './stats/StatsActivityHeatmap';
 import { StatsDailySection } from './stats/StatsDailySection';
 import { StatsWeeklySection } from './stats/StatsWeeklySection';
@@ -25,6 +26,8 @@ import { StatsTimeBreakdownSection } from './stats/StatsTimeBreakdownSection';
 import { SharedPopoverContent } from './stats/SharedPopoverContent';
 import { DEFAULT_CHART_LAYERS } from './stats/ChartLayerFilterDropdown';
 import { getSessionEffectiveTagIds } from '../../lib/tags';
+import { getWorkstationLocations } from '../../lib/workstationUtils';
+import { getEffectiveTimerLocation } from '../../lib/timeBreakdownUtils';
 
 export interface ShareConfig {
   showDaily: boolean;
@@ -44,7 +47,7 @@ interface StatsProps {
   onUpdateState?: (updates: Partial<AppState>) => void;
   updateSession?: (id: string, updates: Partial<StudySession>) => void;
   deleteSession?: (id: string) => void;
-  completeSession?: (dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number) => void;
+  completeSession?: (dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: any, assignedDateStr?: string, startTimeMs?: number, location?: string, note?: string) => void;
   dungeons?: Dungeon[];
   majorDungeons?: MajorDungeon[];
   _setShowStartOfDayModal?: (val: string | boolean) => void;
@@ -124,6 +127,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
   const dailyLogs = state.dailyLogs || {};
   const [showDailySessionsDate, setShowDailySessionsDate] = useState<Date | null>(null);
   const [showDailySessionsPeriod, setShowDailySessionsPeriod] = useState<string | undefined>();
+  const [editingRoutineSession, setEditingRoutineSession] = useState<StudySession | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showViewSettings, setShowViewSettings] = useState(false);
   const [shareConfig, setShareConfig] = useState<ShareConfig>(() => {
@@ -1086,24 +1090,30 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
             majorDungeons={majorDungeons} 
             timeSettings={state.timeSettings}
             timezone={state.timezone}
+            includeRestTimeInTasks={state.includeRestTimeInTasks}
             hiddenRoutines={viewOpts.hiddenRoutines || []}
             onUpdateHiddenRoutines={onUpdateState ? (ids) => onUpdateState({ statsViewOpts: { ...viewOpts, hiddenRoutines: ids } }) : undefined}
-            renderPopover={(date, routineId, onClose) => (
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 pointer-events-auto z-[100]">
-                <RoutineCellEditor 
-                  date={date} 
-                  routineId={routineId} 
-                  history={state.history} 
-                  dungeons={dungeons} 
-                  majorDungeons={majorDungeons} 
-                  onUpdateState={onUpdateState} 
-                  deleteSession={deleteSession} 
-                  completeSession={completeSession}
-                  timezone={state.timezone}
-                  timeSettings={state.timeSettings}
-                  onClose={onClose}
-                />
-              </div>
+            renderPopover={(date, routineId, onClose, mode) => (
+              <RoutineCellEditor 
+                date={date} 
+                routineId={routineId} 
+                mode={mode}
+                history={state.history} 
+                dungeons={dungeons} 
+                majorDungeons={majorDungeons} 
+                onUpdateState={onUpdateState} 
+                deleteSession={deleteSession} 
+                onEditSession={updateSession ? (session) => setEditingRoutineSession(session) : undefined}
+                completeSession={completeSession}
+                timezone={state.timezone}
+                timeSettings={state.timeSettings}
+                includeRestTimeInTasks={state.includeRestTimeInTasks}
+                standardSessionMinutes={state.standardSessionMinutes}
+                standardRestMinutes={state.standardRestMinutes}
+                locations={getWorkstationLocations(state)}
+                defaultLocation={getEffectiveTimerLocation(state)}
+                onClose={onClose}
+              />
             )}
           />
         </div>
@@ -1229,6 +1239,24 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
           includeRestTimeInTasks={state.includeRestTimeInTasks}
           tags={state.tags || []}
           onUpdateTags={(tags) => onUpdateState?.({ tags })}
+          locations={getWorkstationLocations(state)}
+          locationIcons={state.workstationLocationIcons}
+        />
+      )}
+
+      {editingRoutineSession && updateSession && (
+        <EditSessionModal
+          session={editingRoutineSession}
+          isOpen={!!editingRoutineSession}
+          onClose={() => setEditingRoutineSession(null)}
+          onSave={(id, updates) => {
+            updateSession(id, updates);
+            setEditingRoutineSession(null);
+          }}
+          dungeons={dungeons}
+          majorDungeons={majorDungeons}
+          locations={getWorkstationLocations(state)}
+          locationIcons={state.workstationLocationIcons}
         />
       )}
     </div>

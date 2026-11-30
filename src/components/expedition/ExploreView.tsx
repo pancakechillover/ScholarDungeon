@@ -40,7 +40,7 @@ import { WorkstationView } from '../workstation/WorkstationView';
 import { LocationIcon } from '../workstation/LocationIcon';
 import { ManageLocationsModal } from '../workstation/ManageLocationsModal';
 import { useWorkstation } from '../../hooks/useWorkstation';
-import { getWorkstationLocations } from '../../lib/workstationUtils';
+import { getWorkstationLocations, getEffectiveDungeonLocation } from '../../lib/workstationUtils';
 import { getEffectiveTimerLocation } from '../../lib/timeBreakdownUtils';
 import { TALENTS } from '../../constants';
 import { cn, getSessionEffectiveMinutes, getSessionSettlementDate, getSettlementDay, getDayStartHour, getDungeonProgress, getSessionEndTime } from '../../lib/utils';
@@ -184,9 +184,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     () => getWorkstationLocations(state),
     [state.workstationLocations]
   );
+  const taskBoundLocation = React.useMemo(
+    () => getEffectiveDungeonLocation(state.currentDungeonId, dungeons, majorDungeons),
+    [state.currentDungeonId, dungeons, majorDungeons]
+  );
   const effectiveTimerLocation = React.useMemo(
-    () => getEffectiveTimerLocation(state),
-    [state.activeWorkstationSession, state.lastSessionLocation, state.workstationLocations]
+    () => getEffectiveTimerLocation(state, taskBoundLocation),
+    [
+      state.activeWorkstationSession,
+      state.lastSessionLocation,
+      state.lastSessionLocationAt,
+      state.workstationLocations,
+      state.timeSettings,
+      taskBoundLocation,
+    ]
   );
   const { switchLocation } = useWorkstation({
     state,
@@ -196,9 +207,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   });
 
   const handleSelectTimerLocation = React.useCallback(
-    (loc: string) => {
-      setState((prev) => ({ ...prev, lastSessionLocation: loc }));
-      if (state.activeWorkstationSession && state.activeWorkstationSession.location !== loc) {
+    (loc: string | undefined) => {
+      setState((prev) => ({
+        ...prev,
+        lastSessionLocation: loc,
+        lastSessionLocationAt: loc ? new Date().toISOString() : undefined,
+      }));
+      if (loc && state.activeWorkstationSession && state.activeWorkstationSession.location !== loc) {
         switchLocation(loc);
       } else {
         playSound('click', state.soundVolume, state.soundEnabled);
@@ -725,21 +740,26 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                         title={
                           state.activeWorkstationSession
                             ? `Active check-in at ${effectiveTimerLocation} — click to switch location`
-                            : `Session location: ${effectiveTimerLocation} — click to switch`
+                            : effectiveTimerLocation
+                              ? `Session location: ${effectiveTimerLocation} — click to switch`
+                              : 'No location selected — click to choose a location'
                         }
                         className={cn(
                           'h-8 sm:h-9 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer max-w-[140px] sm:max-w-[172px]',
                           showLocationMenu || state.activeWorkstationSession
                             ? 'bg-indigo-500/15 border-indigo-500/35 text-slate-100'
-                            : 'bg-slate-800/80 border-slate-700/50 text-slate-300 hover:border-indigo-500/30 hover:text-slate-100'
+                            : effectiveTimerLocation
+                              ? 'bg-slate-800/80 border-slate-700/50 text-slate-300 hover:border-indigo-500/30 hover:text-slate-100'
+                              : 'bg-slate-800/60 border-slate-700/40 text-slate-400 hover:border-indigo-500/30 hover:text-slate-200'
                         )}
                       >
                         <LocationIcon
-                          locName={effectiveTimerLocation}
+                          locName={effectiveTimerLocation || 'Other'}
                           customIcons={state.workstationLocationIcons}
                           size={13}
+                          className={!effectiveTimerLocation ? 'text-slate-500' : undefined}
                         />
-                        <span className="truncate">{effectiveTimerLocation}</span>
+                        <span className="truncate">{effectiveTimerLocation || 'No Location'}</span>
                         {state.activeWorkstationSession && (
                           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0 animate-pulse" />
                         )}
@@ -789,7 +809,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                               );
                             })}
                           </div>
-                          <div className="pt-1.5 border-t border-slate-800 flex justify-end">
+                          <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                            {!state.activeWorkstationSession && effectiveTimerLocation && !taskBoundLocation ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectTimerLocation(undefined)}
+                                className="text-[11px] font-semibold text-slate-400 hover:text-slate-200 px-1 cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            ) : (
+                              <span />
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1091,6 +1122,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             rewardPool={state.rewardPool}
             timeSettings={state.timeSettings}
             includeRestTimeInTasks={!!state.includeRestTimeInTasks}
+            locations={workstationLocations}
+            locationIcons={state.workstationLocationIcons}
           />
         </div>
 

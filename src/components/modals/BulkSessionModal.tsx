@@ -26,6 +26,7 @@ import {
   Coins,
   Calendar,
   FileText,
+  MapPin,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { format, parseISO } from 'date-fns';
@@ -37,6 +38,8 @@ import {
   getSessionSettlementDate,
   getSettlementStart,
 } from '../../lib/utils';
+import { DEFAULT_WORKSTATION_LOCATIONS } from '../../lib/workstationUtils';
+import { LocationIcon } from '../workstation/LocationIcon';
 import {
   buildSeriesSchedule,
   shiftSessionByMinutes,
@@ -72,6 +75,8 @@ interface BulkSessionModalProps {
   history?: StudySession[];
   timeSettings?: TimeSettings;
   includeRestTimeInTasks?: boolean;
+  locations?: string[];
+  locationIcons?: Record<string, string>;
 }
 
 type TabType = 'backfill' | 'manage';
@@ -105,6 +110,8 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
   history = [],
   timeSettings,
   includeRestTimeInTasks = false,
+  locations = [...DEFAULT_WORKSTATION_LOCATIONS],
+  locationIcons,
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('backfill');
 
@@ -149,8 +156,10 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
   const [customStartTime, setCustomStartTime] = useState<string>('00:00');
   const [customEndTime, setCustomEndTime] = useState<string>('23:59');
 
-  const [batchActionType, setBatchActionType] = useState<'' | 'reassign' | 'shift'>('');
+  const [batchActionType, setBatchActionType] = useState<'' | 'reassign' | 'shift' | 'location'>('');
   const [reassignTargetId, setReassignTargetId] = useState<string>('free_study');
+  const [backfillLocation, setBackfillLocation] = useState<string>('');
+  const [batchLocationTarget, setBatchLocationTarget] = useState<string>('');
   const [shiftDirection, setShiftDirection] = useState<'forward' | 'backward'>('forward');
   const [shiftAmount, setShiftAmount] = useState<number>(1);
   const [shiftUnit, setShiftUnit] = useState<ShiftUnit>('hours');
@@ -167,6 +176,8 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
     setSingleEndInput(format(now, "yyyy-MM-dd'T'HH:mm"));
     setSingleStartInput(format(start, "yyyy-MM-dd'T'HH:mm"));
     setSingleNote('');
+    setBackfillLocation('');
+    setBatchLocationTarget('');
     setInternalDistractions(0);
     setExternalDistractions(0);
     setUnavoidableDistractions(0);
@@ -363,11 +374,13 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
         focusDuration: Math.max(1, Number(focusDuration) || 25),
         restDuration: Math.max(0, Number(restDuration) || 0),
         distractions: distractionsPayload,
+        location: backfillLocation.trim() || undefined,
         note: singleNote.trim() || undefined,
       };
       onBulkCreate({ entries: [entry], grantRewards });
       showToast('Logged 1 session');
       setSingleNote('');
+      setBackfillLocation('');
       onClose();
       return;
     }
@@ -380,6 +393,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
       focusDuration: slot.focusDuration,
       restDuration: slot.restDuration,
       distractions: distractionsPayload,
+      location: backfillLocation.trim() || undefined,
     }));
     onBulkCreate({ entries, grantRewards });
     onClose();
@@ -563,6 +577,20 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
     setSelectedIds(new Set());
     setBatchActionType('');
     showToast(`Reassigned ${count} session${count > 1 ? 's' : ''} to ${resolveObjectiveName(reassignTargetId)}`);
+  };
+
+  const handleBatchSetLocation = () => {
+    if (selectedIds.size === 0 || !onBulkUpdate) return;
+    const count = selectedIds.size;
+    const nextLoc = batchLocationTarget.trim() || undefined;
+    onBulkUpdate(Array.from(selectedIds), { location: nextLoc });
+    setSelectedIds(new Set());
+    setBatchActionType('');
+    showToast(
+      nextLoc
+        ? `Set location of ${count} session${count > 1 ? 's' : ''} to ${nextLoc}`
+        : `Cleared location on ${count} session${count > 1 ? 's' : ''}`
+    );
   };
 
   const shiftDeltaMinutes = useMemo(() => {
@@ -1388,6 +1416,52 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                     )}
                   </div>
 
+                  {/* Optional Location Selector */}
+                  <div className="rounded-2xl px-4 py-3 border border-slate-700/30 bg-slate-800/20 space-y-2 shrink-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                        <MapPin size={13} className="text-indigo-400" />
+                        Location
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {backfillLocation || 'Unspecified'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBackfillLocation('')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                          !backfillLocation
+                            ? 'bg-slate-700/80 text-white'
+                            : 'bg-slate-800/50 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                        )}
+                      >
+                        None
+                      </button>
+                      {locations.map((loc) => {
+                        const active = backfillLocation === loc;
+                        return (
+                          <button
+                            key={loc}
+                            type="button"
+                            onClick={() => setBackfillLocation(active ? '' : loc)}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                              active
+                                ? 'bg-indigo-500/20 text-indigo-200'
+                                : 'bg-slate-800/50 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                            )}
+                          >
+                            <LocationIcon locName={loc} customIcons={locationIcons} size={12} />
+                            <span>{loc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Optional Rewards Toggle */}
                   <button
                     type="button"
@@ -1662,6 +1736,21 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                             <Clock size={13} />
                             Shift Time
                           </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBatchActionType((prev) => (prev === 'location' ? '' : 'location'))
+                            }
+                            className={cn(
+                              'px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all',
+                              batchActionType === 'location'
+                                ? 'bg-indigo-600 text-white border-indigo-500'
+                                : 'bg-slate-900/80 hover:bg-slate-800 text-indigo-300 border-slate-700'
+                            )}
+                          >
+                            <MapPin size={13} />
+                            Set Location
+                          </button>
                         </>
                       )}
 
@@ -1697,6 +1786,53 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {/* Set Location Drawer */}
+                  {batchActionType === 'location' && (
+                    <div className="pt-3 border-t border-indigo-500/20 flex flex-wrap items-center gap-2.5">
+                      <span className="text-xs text-slate-300 font-bold">Location:</span>
+                      <div className="flex flex-wrap items-center gap-1.5 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => setBatchLocationTarget('')}
+                          className={cn(
+                            'px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                            !batchLocationTarget
+                              ? 'bg-slate-700 text-white'
+                              : 'bg-slate-900/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                          )}
+                        >
+                          Clear
+                        </button>
+                        {locations.map((loc) => {
+                          const active = batchLocationTarget === loc;
+                          return (
+                            <button
+                              key={loc}
+                              type="button"
+                              onClick={() => setBatchLocationTarget(loc)}
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                                active
+                                  ? 'bg-indigo-500/25 text-indigo-200'
+                                  : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                              )}
+                            >
+                              <LocationIcon locName={loc} customIcons={locationIcons} size={12} />
+                              <span>{loc}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleBatchSetLocation}
+                        className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+                      >
+                        Apply ({selectedIds.size})
+                      </button>
+                    </div>
+                  )}
 
                   {/* Reassign Drawer */}
                   {batchActionType === 'reassign' && (

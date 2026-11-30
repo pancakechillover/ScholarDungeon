@@ -7,6 +7,7 @@ export interface BulkCreateEntry {
   focusDuration: number;
   restDuration: number;
   distractions?: { internal: number; external: number; unavoidable: number };
+  location?: string;
   note?: string;
 }
 

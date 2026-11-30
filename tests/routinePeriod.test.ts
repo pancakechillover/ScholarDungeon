@@ -12,7 +12,14 @@
 import test from 'node:test';
 import assert from 'node:assert';
 
-import { getRoutinePeriodStart, isInCurrentRoutinePeriod } from '../src/lib/utils';
+import {
+  getRoutinePeriodStart,
+  isInCurrentRoutinePeriod,
+  getRoutineResetHour,
+  getNextRoutineResetDate,
+  shouldRoutineReset,
+  getEffectiveRoutineSchedule,
+} from '../src/lib/utils';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 const reset = (date: Date) => date.toISOString();
@@ -91,4 +98,56 @@ test('redating today to yesterday takes the session out of the counted period', 
 
   // ... and moving an older session onto today puts it back in.
   assert.strictEqual(isInCurrentRoutinePeriod(schedule, at(2026, 11, 28, 9), 4), true);
+});
+
+test('getRoutineResetHour normalizes midnight (24) and pre-midnight bedtimes to 0 while keeping overnight hours', () => {
+  assert.strictEqual(getRoutineResetHour(undefined), 0);
+  assert.strictEqual(getRoutineResetHour({ night: { start: 20, end: 24 } }), 0);
+  assert.strictEqual(getRoutineResetHour({ night: { start: 19, end: 23 } }), 0);
+  assert.strictEqual(getRoutineResetHour({ night: { start: 20, end: 0 } }), 0);
+  assert.strictEqual(getRoutineResetHour({ night: { start: 20, end: 4 } }), 4);
+  assert.strictEqual(getRoutineResetHour({ night: { start: 22, end: 2 } }), 2);
+});
+
+test('getNextRoutineResetDate handles Jan 31 monthly routines without overflowing into March', () => {
+  const jan31Monthly = {
+    isRoutine: true,
+    routineType: 'monthly' as const,
+    lastRoutineReset: reset(at(2026, 1, 31, 10)),
+  };
+  const next = getNextRoutineResetDate(jan31Monthly, { night: { start: 20, end: 24 } });
+  assert.ok(next);
+  assert.strictEqual(next.getFullYear(), 2026);
+  assert.strictEqual(next.getMonth(), 1); // February (0-indexed)
+  assert.strictEqual(next.getDate(), 1);
+  assert.strictEqual(next.getHours(), 0);
+});
+
+test('shouldRoutineReset respects normalized resetHour for daily, weekly, and monthly routines', () => {
+  const defaultTs = { night: { start: 20, end: 24 } };
+  const owlTs = { night: { start: 20, end: 4 } };
+
+  const d = daily(at(2026, 11, 28, 10));
+  // With midnight reset: same day 23:59 does NOT reset; next day 00:00 DOES reset.
+  assert.strictEqual(shouldRoutineReset(d, at(2026, 11, 28, 23, 59), defaultTs), false);
+  assert.strictEqual(shouldRoutineReset(d, at(2026, 11, 29, 0, 0), defaultTs), true);
+
+  // With 04:00 reset: next day 03:59 does NOT reset; next day 04:00 DOES reset.
+  assert.strictEqual(shouldRoutineReset(d, at(2026, 11, 29, 3, 59), owlTs), false);
+  assert.strictEqual(shouldRoutineReset(d, at(2026, 11, 29, 4, 0), owlTs), true);
+
+  // Weekly: resets 7 days after period start
+  const w = { isRoutine: true, routineType: 'weekly' as const, lastRoutineReset: reset(at(2026, 11, 23, 9)) };
+  assert.strictEqual(shouldRoutineReset(w, at(2026, 11, 29, 23, 59), defaultTs), false);
+  assert.strictEqual(shouldRoutineReset(w, at(2026, 11, 30, 0, 0), defaultTs), true);
+});
+
+test('getEffectiveRoutineSchedule inherits routine schedule from parent sub-dungeon or major dungeon', () => {
+  const major = { id: 'm1', isRoutine: true, routineType: 'daily' as const, lastRoutineReset: reset(at(2026, 11, 28, 8)) };
+  const tier1 = { id: 'd1', parentId: 'm1', isRoutine: false };
+  const tier2 = { id: 'd2', parentId: 'd1', isRoutine: false };
+  const independent = { id: 'd3', parentId: 'm2', isRoutine: false };
+
+  assert.strictEqual(getEffectiveRoutineSchedule(tier2, [tier1, tier2, independent], [major]), major);
+  assert.strictEqual(getEffectiveRoutineSchedule(independent, [tier1, tier2, independent], [major]), null);
 });

@@ -2,14 +2,16 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import { Dungeon, MajorDungeon, DungeonReward, Tag, TagColor } from '../../types';
-import { Plus, Target, Sword, CheckCircle2, ChevronRight, Trash2, ChevronDown, Gift, X, Edit2, Coins, Zap, Trophy, Square, CheckSquare, Archive, Search, Calendar, GripVertical, Scroll, RefreshCcw, ArrowUp, ArrowDown, ArrowUpToLine, Tags, FolderInput } from 'lucide-react';
+import { Plus, Target, Sword, CheckCircle2, ChevronRight, Trash2, ChevronDown, Gift, X, Edit2, Coins, Zap, Trophy, Square, CheckSquare, Archive, Search, Calendar, GripVertical, Scroll, RefreshCcw, ArrowUp, ArrowDown, ArrowUpToLine, Tags, FolderInput, MapPin } from 'lucide-react';
 import { RowActionsMenu } from './RowActionsMenu';
-import { cn, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes } from '../../lib/utils';
+import { cn, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getNextRoutineResetDate } from '../../lib/utils';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { PresetControl, getAutoLoadedPreset } from '../dashboard/PresetControl';
 import { DatePicker } from '../common/DatePicker';
 import { TagBadge, TagPicker } from '../common/TagBadge';
+import { LocationIcon } from '../workstation/LocationIcon';
+import { DEFAULT_WORKSTATION_LOCATIONS, getInheritedDungeonLocation } from '../../lib/workstationUtils';
 import { getInheritedTagIds, getEffectiveDungeonTagIds, canMoveSubDungeonToParent, generateTagId } from '../../lib/tags';
 import { format } from 'date-fns';
 
@@ -241,7 +243,7 @@ interface DungeonManagerProps {
   isAddingMajor: boolean;
   setIsAddingMajor: (val: boolean) => void;
   onSelect: (id: string) => void;
-  onCreateMajor: (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[]) => void;
+  onCreateMajor: (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[], defaultLocation?: string) => void;
   onCreateSub: (dungeon: Omit<Dungeon, 'id' | 'totalSessions' | 'completedSessions' | 'status'>) => void;
   onUpdateMajor: (id: string, updates: Partial<MajorDungeon>) => void;
   onUpdateSub: (id: string, updates: Partial<Dungeon>) => void;
@@ -260,6 +262,8 @@ interface DungeonManagerProps {
   activeTab: 'active' | 'archive';
   timeSettings?: any;
   defaultOpenEndedDungeon?: boolean;
+  locations?: string[];
+  locationIcons?: Record<string, string>;
 }
 
 export const DungeonManager = React.memo<DungeonManagerProps>(({
@@ -293,7 +297,9 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   onForceCompleteSub,
   isEditMode = false,
   activeTab,
-  timeSettings
+  timeSettings,
+  locations = [...DEFAULT_WORKSTATION_LOCATIONS],
+  locationIcons
 }) => {
   const [isAddingSub, setIsAddingSub] = useState<{ parentId: string } | null>(null);
   const [editingMajor, setEditingMajor] = useState<MajorDungeon | null>(null);
@@ -323,7 +329,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     isRoutine: false,
     routineType: 'daily' as 'daily' | 'weekly' | 'monthly',
     deadline: undefined as string | undefined,
-    tags: [] as string[]
+    tags: [] as string[],
+    defaultLocation: undefined as string | undefined
   });
   const [newSub, setNewSub] = useState({
     name: '',
@@ -338,7 +345,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     isRoutine: false,
     routineType: 'daily' as 'daily' | 'weekly' | 'monthly',
     deadline: undefined as string | undefined,
-    tags: [] as string[]
+    tags: [] as string[],
+    defaultLocation: undefined as string | undefined
   });
 
   React.useEffect(() => {
@@ -415,7 +423,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         isRoutine: false,
         routineType: 'daily',
         deadline: undefined,
-        tags: []
+        tags: [],
+        defaultLocation: undefined
       });
     }
   }, [isAddingMajor, editingMajor]);
@@ -431,7 +440,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
           isRoutine: preset.isRoutine || false,
           routineType: preset.routineType || 'daily',
           deadline: undefined,
-          tags: preset.tags || []
+          tags: preset.tags || [],
+          defaultLocation: preset.defaultLocation || undefined
         });
         return;
       }
@@ -443,7 +453,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         isRoutine: false,
         routineType: 'daily',
         deadline: undefined,
-        tags: []
+        tags: [],
+        defaultLocation: undefined
       });
     }
   }, [isAddingMajor]);
@@ -465,7 +476,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
           isRoutine: preset.isRoutine || false,
           routineType: preset.routineType || 'daily',
           deadline: undefined,
-          tags: preset.tags || []
+          tags: preset.tags || [],
+          defaultLocation: preset.defaultLocation || undefined
         });
         return;
       }
@@ -483,7 +495,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         isRoutine: false,
         routineType: 'daily',
         deadline: undefined,
-        tags: []
+        tags: [],
+        defaultLocation: undefined
       });
     }
   }, [isAddingSub]);
@@ -736,17 +749,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                           {sub.lastRoutineReset && (
                             <span className="opacity-75 font-normal ml-0.5 border-l border-indigo-500/30 pl-1 py-[1px]">
                               {(() => {
-                                const lastReset = new Date(sub.lastRoutineReset!);
-                                const next = new Date(lastReset);
-                                if (sub.routineType === 'daily') {
-                                  next.setDate(next.getDate() + 1);
-                                } else if (sub.routineType === 'weekly') {
-                                  next.setDate(next.getDate() + 7);
-                                } else if (sub.routineType === 'monthly') {
-                                  next.setMonth(next.getMonth() + 1);
-                                  next.setDate(1);
-                                }
-                                return `${next.getMonth() + 1}/${next.getDate()}`;
+                                const next = getNextRoutineResetDate(sub, timeSettings);
+                                return next ? `${next.getMonth() + 1}/${next.getDate()}` : '';
                               })()}
                             </span>
                           )}
@@ -1409,6 +1413,83 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   />
                 </div>
 
+                {/* Row 4.5: Default Location Binding (auto-starts check-in on timer start) */}
+                {(() => {
+                  const selectedLoc = isAddingMajor
+                    ? newMajor.defaultLocation
+                    : isAddingSub
+                    ? newSub.defaultLocation
+                    : editingMajor
+                    ? editingMajor.defaultLocation
+                    : editingSub?.defaultLocation;
+                  const inheritedLoc = isAddingSub
+                    ? getInheritedDungeonLocation(isAddingSub.parentId, dungeons, majorDungeons)
+                    : editingSub
+                    ? getInheritedDungeonLocation(editingSub.parentId, dungeons, majorDungeons)
+                    : undefined;
+                  const setLoc = (nextLoc: string | undefined) => {
+                    if (isAddingMajor) setNewMajor({ ...newMajor, defaultLocation: nextLoc });
+                    else if (isAddingSub) setNewSub({ ...newSub, defaultLocation: nextLoc });
+                    else if (editingMajor) setEditingMajor({ ...editingMajor, defaultLocation: nextLoc });
+                    else if (editingSub) setEditingSub({ ...editingSub, defaultLocation: nextLoc });
+                  };
+                  const locationOptions =
+                    selectedLoc && !locations.includes(selectedLoc)
+                      ? [selectedLoc, ...locations]
+                      : locations;
+
+                  return (
+                    <div className="pt-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <MapPin size={12} className="text-indigo-400" />
+                          Default Location
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          {selectedLoc
+                            ? 'Auto check-in on start'
+                            : inheritedLoc
+                            ? `Inherits: ${inheritedLoc}`
+                            : 'Optional'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setLoc(undefined)}
+                          className={cn(
+                            'px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                            !selectedLoc
+                              ? 'bg-slate-700/80 text-white'
+                              : 'bg-slate-800/40 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                          )}
+                        >
+                          {inheritedLoc ? `Inherit (${inheritedLoc})` : 'None'}
+                        </button>
+                        {locationOptions.map((loc) => {
+                          const active = selectedLoc === loc;
+                          return (
+                            <button
+                              key={loc}
+                              type="button"
+                              onClick={() => setLoc(active ? undefined : loc)}
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                                active
+                                  ? 'bg-indigo-500/20 text-indigo-200'
+                                  : 'bg-slate-800/40 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                              )}
+                            >
+                              <LocationIcon locName={loc} customIcons={locationIcons} size={12} />
+                              <span>{loc}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Row 5: Finalization Check & Completion Rewards */}
                 <div className="space-y-3 pt-1">
                   {editingMajor && !editingMajor.isFinalized && editingMajor.status !== 'completed' && dungeons.some(d => d.parentId === editingMajor.id) && (
@@ -1617,10 +1698,10 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     }
 
                     if (isAddingMajor) {
-                      onCreateMajor(newMajor.name, newMajor.description, newMajor.rewards, newMajor.isRoutine, newMajor.routineType, newMajor.deadline, newMajor.tags);
+                      onCreateMajor(newMajor.name, newMajor.description, newMajor.rewards, newMajor.isRoutine, newMajor.routineType, newMajor.deadline, newMajor.tags, newMajor.defaultLocation);
                       setIsAddingMajor(false);
                     } else if (isAddingSub) {
-                      onCreateSub({ ...newSub, parentId: isAddingSub.parentId, tags: newSub.tags });
+                      onCreateSub({ ...newSub, parentId: isAddingSub.parentId, tags: newSub.tags, defaultLocation: newSub.defaultLocation });
                       setIsAddingSub(null);
                     } else if (editingMajor) {
                       onUpdateMajor(editingMajor.id, { 
@@ -1630,7 +1711,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                         isRoutine: editingMajor.isRoutine,
                         routineType: editingMajor.routineType,
                         deadline: editingMajor.deadline,
-                        tags: editingMajor.tags
+                        tags: editingMajor.tags,
+                        defaultLocation: editingMajor.defaultLocation
                       });
                       setEditingMajor(null);
                     } else if (editingSub) {
@@ -1648,6 +1730,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                         routineType: editingSub.routineType,
                         deadline: editingSub.deadline,
                         tags: editingSub.tags,
+                        defaultLocation: editingSub.defaultLocation,
                         parentId: editingSub.parentId
                       });
                       setEditingSub(null);
@@ -1961,23 +2044,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                           {major.lastRoutineReset && (
                             <span className="opacity-75 font-normal ml-0.5 border-l border-indigo-500/30 pl-1">
                               Resets {(() => {
-                                const lastReset = new Date(major.lastRoutineReset!);
-                                const resetHour = timeSettings?.night?.end || 0;
-                                const logicalLastReset = new Date(lastReset);
-                                if (logicalLastReset.getHours() < resetHour) {
-                                  logicalLastReset.setDate(logicalLastReset.getDate() - 1);
-                                }
-                                
-                                const next = new Date(logicalLastReset);
-                                if (major.routineType === 'daily') {
-                                  next.setDate(next.getDate() + 1);
-                                } else if (major.routineType === 'weekly') {
-                                  next.setDate(next.getDate() + 7);
-                                } else if (major.routineType === 'monthly') {
-                                  next.setDate(1);
-                                  next.setMonth(next.getMonth() + 1);
-                                }
-                                return `${next.getMonth() + 1}/${next.getDate()}`;
+                                const next = getNextRoutineResetDate(major, timeSettings);
+                                return next ? `${next.getMonth() + 1}/${next.getDate()}` : '';
                               })()}
                             </span>
                           )}

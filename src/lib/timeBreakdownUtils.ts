@@ -183,22 +183,44 @@ export function toSettlementSortMin(clockMin: number, dayStartHour: number): num
 // ==================== LOCATION RESOLUTION ====================
 
 /**
- * Returns the active location for new focus sessions:
+ * Returns the active location for new focus sessions, only when explicitly known:
  * 1. Active workstation check-in location (highest priority)
- * 2. Last location picked on the timer pill
- * 3. First configured workstation location (default "Home")
+ * 2. Selected task/routine bound `defaultLocation`
+ * 3. Last location explicitly picked on the timer pill / check-in (same settlement day only)
+ * 4. `undefined` when the user has not chosen a location (never silently fabricates "Home")
  */
-export function getEffectiveTimerLocation(state: Pick<
-  AppState,
-  'activeWorkstationSession' | 'lastSessionLocation' | 'workstationLocations'
->): string {
+export function getEffectiveTimerLocation(
+  state: Pick<
+    AppState,
+    | 'activeWorkstationSession'
+    | 'lastSessionLocation'
+    | 'lastSessionLocationAt'
+    | 'workstationLocations'
+    | 'timeSettings'
+  >,
+  taskBoundLocation?: string,
+  now: Date = new Date()
+): string | undefined {
   const activeLoc = state.activeWorkstationSession?.location?.trim();
   if (activeLoc) return activeLoc;
-  const locations = getWorkstationLocations(state as AppState);
+
+  const bound = taskBoundLocation?.trim();
+  if (bound) return bound;
+
   const last = state.lastSessionLocation?.trim();
-  if (last && locations.includes(last)) return last;
-  if (last) return last;
-  return locations[0] || 'Home';
+  if (last) {
+    if (state.lastSessionLocationAt) {
+      const lastDate = parseISO(state.lastSessionLocationAt);
+      if (isValid(lastDate)) {
+        const lastDay = getSettlementDay(lastDate, state.timeSettings);
+        const today = getSettlementDay(now, state.timeSettings);
+        if (lastDay !== today) return undefined;
+      }
+    }
+    return last;
+  }
+
+  return undefined;
 }
 
 export interface TimeBreakdownFocusItem {
@@ -244,9 +266,11 @@ export interface DeskBlock {
   autoS: number;
   autoE: number;
   autoLoc: string;
-  source: 'auto' | 'edited' | 'manual';
+  source: 'auto' | 'edited' | 'manual' | 'unlocated';
   manual: boolean;
   edited: boolean;
+  /** True for historical focus sessions with no chosen location (excluded from outer location blocks). */
+  unlocated?: boolean;
   isLive?: boolean;
   intervalRef?: WorkstationInterval;
   items: TimeBreakdownFocusItem[];
@@ -544,13 +568,14 @@ export function inferDayDeskBlocks(
     const sortE = sortS + wallMins;
     const eClock = sortE % 1440;
 
-    // Location precedence: explicit session.location -> manual workstation interval -> default
+    // Location precedence: explicit session.location -> covering manual workstation interval -> none
+    // Historical sessions with no user-selected location stay unlocated (never forced to "Home").
     let baseLoc = session.location?.trim() || '';
     if (!baseLoc) {
       const covering = manualIntervals.find((iv) =>
         sessionFallsInManualInterval(sortS, sortE, validStart.getTime(), endDate.getTime(), iv)
       );
-      baseLoc = covering ? covering.loc : defaultLoc;
+      baseLoc = covering ? covering.loc : '';
     }
 
     const tagInfo = resolveSessionTag(session, dungeons, majorDungeons, tags);
@@ -637,8 +662,12 @@ export function inferDayDeskBlocks(
     });
   }
 
-  // 2. Auto-merge unclaimed focus sessions by same location & gap <= mergeGapMins
+  // 2. Auto-merge unclaimed focus sessions that HAVE a user-selected location.
+  //    Unlocated historical sessions become lightweight carrier blocks (inner Focus/Tag intact, no outer Location block).
   const remaining = focusItems.filter((f) => !claimedIds.has(f.id));
+  const locatedRemaining = remaining.filter((f) => Boolean(f.baseLoc));
+  const unlocatedRemaining = remaining.filter((f) => !f.baseLoc);
+
   const autoGroups: Array<{
     loc: string;
     sortS: number;
@@ -646,7 +675,7 @@ export function inferDayDeskBlocks(
     items: TimeBreakdownFocusItem[];
   }> = [];
 
-  for (const f of remaining) {
+  for (const f of locatedRemaining) {
     const prev = autoGroups[autoGroups.length - 1];
     if (prev && prev.loc === f.baseLoc && f.sortS - prev.sortE <= mergeGapMins) {
       prev.sortE = Math.max(prev.sortE, f.sortE);
@@ -659,6 +688,30 @@ export function inferDayDeskBlocks(
         items: [f],
       });
     }
+  }
+
+  for (const f of unlocatedRemaining) {
+    blocks.push({
+      id: `unlocated-${f.id}`,
+      dateStr,
+      loc: '',
+      s: f.s,
+      e: f.e,
+      sortS: f.sortS,
+      sortE: f.sortE,
+      autoS: f.s,
+      autoE: f.e,
+      autoLoc: '',
+      source: 'unlocated',
+      manual: false,
+      edited: false,
+      unlocated: true,
+      items: [f],
+      focusMins: f.focusMins,
+      duration: f.focusMins,
+      idleMins: 0,
+      conv: 100,
+    });
   }
 
   // 3. Apply per-day user edits to auto groups
@@ -802,7 +855,8 @@ export function aggregateTimeBreakdown({
     dateStrList.push(...Array.from(allDates).sort());
   }
 
-  const locOk = (loc: string) => selectedLocs.size === 0 || selectedLocs.has(loc);
+  const locOk = (blk: DeskBlock) =>
+    selectedLocs.size === 0 ? true : !blk.unlocated && selectedLocs.has(blk.loc);
   const tagOk = (tagId: string) => selectedTags.size === 0 || selectedTags.has(tagId);
 
   // Helper to resolve tag metadata by id
@@ -858,9 +912,10 @@ export function aggregateTimeBreakdown({
     let dayDistUnavoidable = 0;
 
     for (const blk of blocks) {
-      if (!locOk(blk.loc)) continue;
+      if (!locOk(blk)) continue;
       let matchedFocus = 0;
-      const locEntry = perLoc.get(blk.loc) || { focus: 0, idle: 0, tags: {} };
+      const hasLoc = !blk.unlocated && Boolean(blk.loc);
+      const locEntry = hasLoc ? perLoc.get(blk.loc) || { focus: 0, idle: 0, tags: {} } : null;
 
       for (const f of blk.items) {
         if (!tagOk(f.tagId)) continue;
@@ -870,8 +925,10 @@ export function aggregateTimeBreakdown({
         dayDistInternal += f.distInternal;
         dayDistExternal += f.distExternal;
         dayDistUnavoidable += f.distUnavoidable;
-        locEntry.focus += f.focusMins;
-        locEntry.tags[f.tagId] = (locEntry.tags[f.tagId] || 0) + f.focusMins;
+        if (locEntry) {
+          locEntry.focus += f.focusMins;
+          locEntry.tags[f.tagId] = (locEntry.tags[f.tagId] || 0) + f.focusMins;
+        }
         dayTags[f.tagId] = (dayTags[f.tagId] || 0) + f.focusMins;
       }
 
@@ -884,8 +941,10 @@ export function aggregateTimeBreakdown({
             : 0
           : blk.idleMins;
       dayIdle += effIdle;
-      locEntry.idle += effIdle;
-      perLoc.set(blk.loc, locEntry);
+      if (locEntry) {
+        locEntry.idle += effIdle;
+        perLoc.set(blk.loc, locEntry);
+      }
     }
 
     const dayPresence = dayFocus + dayIdle;
@@ -953,9 +1012,10 @@ export function aggregateTimeBreakdown({
   for (const dStr of activeDates) {
     const blocks = blocksByDate.get(dStr) || [];
     for (const blk of blocks) {
-      if (!locOk(blk.loc)) continue;
+      if (!locOk(blk)) continue;
       let matchedFocus = 0;
-      const locBucket = aggLocMap.get(blk.loc) || { focus: 0, idle: 0, tags: {} };
+      const hasLoc = !blk.unlocated && Boolean(blk.loc);
+      const locBucket = hasLoc ? aggLocMap.get(blk.loc) || { focus: 0, idle: 0, tags: {} } : null;
 
       for (const f of blk.items) {
         if (!tagOk(f.tagId)) continue;
@@ -964,8 +1024,10 @@ export function aggregateTimeBreakdown({
         totalDistractions += f.distractions;
         totalSessions += 1;
 
-        locBucket.focus += f.focusMins;
-        locBucket.tags[f.tagId] = (locBucket.tags[f.tagId] || 0) + f.focusMins;
+        if (locBucket) {
+          locBucket.focus += f.focusMins;
+          locBucket.tags[f.tagId] = (locBucket.tags[f.tagId] || 0) + f.focusMins;
+        }
 
         const tagBucket = aggTagMap.get(f.tagId) || {
           mins: 0,
@@ -993,12 +1055,18 @@ export function aggregateTimeBreakdown({
             : 0
           : blk.idleMins;
       totalIdle += effIdle;
-      locBucket.idle += effIdle;
-      aggLocMap.set(blk.loc, locBucket);
+      if (locBucket) {
+        locBucket.idle += effIdle;
+        aggLocMap.set(blk.loc, locBucket);
+      }
     }
   }
 
   const totalPresence = totalFocus + totalIdle;
+  const locatedTotalPresence = Array.from(aggLocMap.values()).reduce(
+    (sum, v) => sum + v.focus + v.idle,
+    0
+  );
   const conv =
     totalPresence > 0 ? Math.min(100, Math.round((totalFocus / totalPresence) * 100)) : 0;
   const distPerHour = totalFocus > 0 ? totalDistractions / (totalFocus / 60) : 0;
@@ -1013,7 +1081,7 @@ export function aggregateTimeBreakdown({
         focus: v.focus,
         idle: v.idle,
         conv: presence > 0 ? Math.min(100, Math.round((v.focus / presence) * 100)) : 0,
-        share: totalPresence > 0 ? (presence / totalPresence) * 100 : 0,
+        share: locatedTotalPresence > 0 ? (presence / locatedTotalPresence) * 100 : 0,
         tags: v.tags,
       };
     })
@@ -1050,7 +1118,7 @@ export function aggregateTimeBreakdown({
   const dayStr = dateStrList[0] || format(anchorDate, 'yyyy-MM-dd');
   const rawDayBlocks = range === 'day' ? blocksByDate.get(dayStr) || [] : [];
   const dayBlocks = rawDayBlocks.filter(
-    (b) => locOk(b.loc) && (selectedTags.size === 0 || b.items.some((f) => tagOk(f.tagId)))
+    (b) => locOk(b) && (selectedTags.size === 0 || b.items.some((f) => tagOk(f.tagId)))
   );
 
   return {
