@@ -760,7 +760,7 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
                <div className="flex-1 pr-4">
                  <div className="text-[13px] font-semibold text-slate-100 mb-0.5">Tasks Default to Open-Ended</div>
                  <div className="text-[11px] text-slate-500 leading-snug">
-                   New tasks will not require a "Total Rooms" goal. They will run endlessly and track total focus time until manually completed.
+                   New tasks will not require a target time. They will run endlessly and track total focus time until manually completed.
                  </div>
                </div>
              </div>

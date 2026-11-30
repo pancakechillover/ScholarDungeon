@@ -23,7 +23,7 @@ import {
   SlidersHorizontal,
   Calculator
 } from 'lucide-react';
-import { cn, getSessionEffectiveMinutes, formatDuration, getDayStartHour, getSettlementDay } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, formatDuration, getDayStartHour, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { getEffectiveTargetFocusMinutes } from '../../lib/workstationUtils';
 import { playSound } from '../../lib/sound';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
@@ -134,7 +134,10 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
 
     const getAssignedDate = (date: Date) => getSettlementDay(date, ts);
 
-    const sessionsToday = state.history.filter(s => getAssignedDate(new Date(s.timestamp)) === today.dateString);
+    const sessionsToday = state.history.filter(s => {
+      const endIso = getSessionEndTime(s);
+      return endIso && getAssignedDate(new Date(endIso)) === today.dateString;
+    });
     const rewardsToday = state.rewardHistory.filter(r => getAssignedDate(new Date(r.timestamp)) === today.dateString);
     
     const goldEarned = sessionsToday.reduce((sum, s) => sum + s.coinsEarned, 0);

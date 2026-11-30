@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
 import { Reorder, useDragControls } from 'motion/react';
-import { cn, getSettlementDay, getDayStartHour, isSettlementToday, sortAgendaTodos, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes } from '../../lib/utils';
+import { cn, getSettlementDay, getDayStartHour, isSettlementToday, sortAgendaTodos, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes } from '../../lib/utils';
 import { format, addDays, subDays, parseISO, differenceInCalendarDays } from 'date-fns';
 import { DatePicker } from '../common/DatePicker';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
@@ -172,6 +172,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   // Calculate importable tasks: Yesterday's uncompleted agenda + Active expeditions with deadlines
   const importableTasks = useMemo(() => {
+    const timePerRoom = getSessionUnitMinutes(state);
     const yesterdayDateStr = format(subDays(baseDate, 1), 'yyyy-MM-dd');
     const existingDungeonIds = new Set(todos.map(t => t.dungeonId).filter(Boolean));
     const existingTitles = new Set(todos.map(t => t.title.toLowerCase().trim()));
@@ -219,7 +220,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
     // 2. Uncompleted expeditions with a deadline (DDL) set
     const activeDungeonsWithDeadline = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
-      if (d.completedSessions >= d.totalSessions && d.totalSessions > 0) return false;
+      if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
       const hasDeadline = (d.deadline && d.deadline.trim() !== '') || (parentMajor?.deadline && parentMajor.deadline.trim() !== '');
@@ -240,7 +241,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
     // 3. Uncompleted expeditions with routine attribute
     const activeRoutineDungeons = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
-      if (d.completedSessions >= d.totalSessions && d.totalSessions > 0) return false;
+      if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
       return Boolean(d.isRoutine || parentMajor?.isRoutine);

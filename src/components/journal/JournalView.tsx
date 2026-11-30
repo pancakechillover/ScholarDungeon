@@ -14,7 +14,7 @@ import {
   Compass, Bookmark, BookmarkCheck, Trash2, Calendar, X
 } from 'lucide-react';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
-import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getDayStartHour } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getDayStartHour, getSessionEndTime } from '../../lib/utils';
 import { DurationText } from '../common/DurationText';
 import { getEffectiveTargetFocusMinutes } from '../../lib/workstationUtils';
 import { DatePicker } from '../common/DatePicker';
@@ -220,8 +220,9 @@ export const JournalView: React.FC<JournalViewProps> = ({
     const res: Record<string, { highlight?: boolean; star?: boolean }> = {};
     if (state.history) {
       for (const session of state.history) {
-        if (!session.timestamp) continue;
-        const d = session.timestamp.substring(0, 10);
+        const endIso = getSessionEndTime(session);
+        if (!endIso) continue;
+        const d = endIso.substring(0, 10);
         if (!res[d]) res[d] = {};
         res[d].highlight = true;
       }
@@ -291,8 +292,9 @@ export const JournalView: React.FC<JournalViewProps> = ({
   // Selected date statistics (focus minutes & distractions)
   const selectedDayStats = useMemo(() => {
     const sessions = (state.history || []).filter(s => {
-      if (!s.timestamp) return false;
-      const d = parseISO(s.timestamp);
+      const endIso = getSessionEndTime(s);
+      if (!endIso) return false;
+      const d = parseISO(endIso);
       if (!isValid(d)) return false;
       const info = getPeriodInfo(d);
       return format(info.assignedDate, 'yyyy-MM-dd') === selectedDateStr;

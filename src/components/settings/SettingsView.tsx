@@ -21,7 +21,7 @@ interface SettingsViewProps {
   /** Used by the Developer panel's duplicate audit. */
   onDeleteSessions?: (sessionIds: string[]) => void;
   /** Used by the duplicate audit's "adjust times" option. */
-  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string; startTime?: string; endTime?: string }[]) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({

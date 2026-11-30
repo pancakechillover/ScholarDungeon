@@ -43,7 +43,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion } from './lib/utils';
+import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes } from './lib/utils';
 import { playSound } from './lib/sound';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
 import { CloudSyncModal } from './components/settings/CloudSyncModal';
@@ -1206,10 +1206,10 @@ function App() {
         // its target it stayed "completed" even after the target was raised, so
         // "I need more time" left a green check and a green bar behind. Re-derive
         // it whenever the target length or the open-ended flag changes. Progress
-        // (completedSessions / totalFocusTime) is left exactly as it was — only
-        // the verdict is recomputed.
-        if (updates.totalSessions !== undefined || updates.isOpenEnded !== undefined) {
-          const verdict = recomputeDungeonCompletion(newSub);
+        // is left exactly as it was — only the verdict is recomputed.
+        if (updates.targetMinutes !== undefined || updates.isOpenEnded !== undefined) {
+          const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes: state.standardSessionMinutes, standardRestMinutes: state.standardRestMinutes, includeRestTimeInTasks: state.includeRestTimeInTasks });
+          const verdict = recomputeDungeonCompletion(newSub, timePerRoom);
           newSub.status = verdict.status;
           newSub.completedAt = verdict.completedAt;
         }
@@ -1220,11 +1220,11 @@ function App() {
     }));
   };
 
-  const handleCreateSub = (dungeon: Omit<Dungeon, 'id' | 'completedSessions' | 'status'>) => {
+  const handleCreateSub = (dungeon: Omit<Dungeon, 'id' | 'totalSessions' | 'completedSessions' | 'status'>) => {
     const newSub: Dungeon = {
       ...dungeon,
       id: Math.random().toString(36).substr(2, 9),
-      completedSessions: 0,
+      totalFocusTime: 0,
       status: 'active',
       lastRoutineReset: new Date().toISOString()
     };
@@ -1430,7 +1430,7 @@ function App() {
         hasDungeonChanges = true;
         return {
           ...d,
-          completedSessions: 0,
+          totalFocusTime: 0,
           status: 'active' as const,
           completedAt: undefined,
           lastRoutineReset: d.isRoutine ? now.toISOString() : undefined // Update direct routine timer if it's routine
@@ -1477,6 +1477,9 @@ function App() {
       if (!isResting && isLooping && loopTarget > 0 && loopCount >= loopTarget) {
         setLoopCount(0);
       }
+      if (!isResting && useTimerStore.getState().runStartTime === null) {
+        useTimerStore.getState().setRunStartTime(Date.now());
+      }
       setIsTimerActive(true);
       setTimerEndTime(Date.now() + useTimerStore.getState().timeLeft * 1000);
     }
@@ -1489,6 +1492,7 @@ function App() {
     setDuration(focusDuration);
     useTimerStore.getState().setTimeLeft(focusDuration * 60);
     useTimerStore.getState().setStudyNote('');
+    useTimerStore.getState().setRunStartTime(null);
     setLoopCount(0);
   }, [focusDuration]);
 
@@ -1563,6 +1567,7 @@ function App() {
             setDuration(focusDuration);
             useTimerStore.getState().setTimeLeft(focusDuration * 60);
             useTimerStore.getState().setStudyNote('');
+            useTimerStore.getState().setRunStartTime(Date.now());
             setIsTimerActive(true);
             setTimerEndTime(Date.now() + focusDuration * 60 * 1000);
           }}
@@ -1732,15 +1737,23 @@ function App() {
                 try {
                   localStorage.setItem('record_showJournalView', 'false');
                 } catch {}
-                if (!(state.statsViewOpts?.showWorkstationTracker ?? true)) {
+                const tbVisible =
+                  state.statsViewOpts?.showTimeBreakdown ??
+                  (state.statsViewOpts?.showTagTracker ?? state.statsViewOpts?.showWorkstationTracker ?? true);
+                if (!tbVisible) {
                   setState((prev) => ({
                     ...prev,
-                    statsViewOpts: { ...(prev.statsViewOpts || {}), showWorkstationTracker: true },
+                    statsViewOpts: {
+                      ...(prev.statsViewOpts || {}),
+                      showTimeBreakdown: true,
+                      showWorkstationTracker: true,
+                      showTagTracker: true,
+                    },
                   }));
                 }
                 setActiveTab('stats');
                 setTimeout(() => {
-                  const el = document.getElementById('workstation-section');
+                  const el = document.getElementById('time-breakdown-section');
                   if (el) {
                     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     el.classList.add(
@@ -2010,8 +2023,8 @@ function App() {
                       parentId: majorId,
                       name: tier.name,
                       description: tier.requirement,
-                      totalSessions: tier.sessions || 1,
-                      completedSessions: 0,
+                      targetMinutes: (tier.sessions || 1) * getSessionUnitMinutes(state),
+                      totalFocusTime: 0,
                       rewardCoins: tier.reward.amount || 0,
                       rewardXP: tier.reward.xp || 0,
                       rewardText: '',
@@ -2292,7 +2305,12 @@ function App() {
                     updates.map((u) => u.sessionId),
                     (session) => {
                       const hit = updates.find((u) => u.sessionId === session.id);
-                      return hit ? { timestamp: hit.timestamp } : {};
+                      if (!hit) return {};
+                      return {
+                        timestamp: hit.timestamp,
+                        endTime: hit.endTime,
+                        startTime: hit.startTime,
+                      };
                     }
                   )
                 }

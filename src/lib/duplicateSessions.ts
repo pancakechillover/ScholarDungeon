@@ -1,4 +1,5 @@
 import type { StudySession } from '../types';
+import { getSessionStartTime, getSessionEndTime } from './utils';
 
 /**
  * The audit behind Settings → Developer → Session Audit.
@@ -45,7 +46,7 @@ export interface DuplicateReport {
 }
 
 const timeOf = (session: StudySession): number => {
-  const t = new Date(session?.timestamp).getTime();
+  const t = new Date(getSessionEndTime(session)).getTime();
   return Number.isFinite(t) ? t : NaN;
 };
 
@@ -71,8 +72,10 @@ export function pickDefaultKeep(sessions: StudySession[]): StudySession | undefi
 
 export interface TimeAdjustment {
   sessionId: string;
-  /** The new timestamp to write in place of the session's current one. */
+  /** The new end time (also mirrored to legacy `timestamp`). */
   timestamp: string;
+  startTime: string;
+  endTime: string;
 }
 
 /**
@@ -105,8 +108,21 @@ export function planTimeAdjustments(
     if (!Number.isFinite(anchorMs)) continue;
 
     group.sessions.slice(1).forEach((session, index) => {
-      const target = new Date(anchorMs + gapMs * (index + 1));
-      adjustments.push({ sessionId: session.id, timestamp: target.toISOString() });
+      const targetEndMs = anchorMs + gapMs * (index + 1);
+      const oldEndMs = timeOf(session);
+      const oldStartMs = new Date(getSessionStartTime(session)).getTime();
+      const shiftMs = Number.isFinite(oldEndMs) ? targetEndMs - oldEndMs : 0;
+      const targetStartMs = Number.isFinite(oldStartMs)
+        ? oldStartMs + shiftMs
+        : targetEndMs - focusOf(session) * 60_000;
+      const endIso = new Date(targetEndMs).toISOString();
+      const startIso = new Date(targetStartMs).toISOString();
+      adjustments.push({
+        sessionId: session.id,
+        timestamp: endIso,
+        startTime: startIso,
+        endTime: endIso,
+      });
     });
   }
 
@@ -144,7 +160,7 @@ export function findDuplicateSessionGroups(
     .map((bucket) => {
       const dungeonId = dungeonOf(bucket[0]);
       return {
-        id: `${dungeonId}@${bucket[0].timestamp}`,
+        id: `${dungeonId}@${getSessionEndTime(bucket[0])}`,
         dungeonId,
         dungeonName: dungeonNameOf(dungeonId),
         focusMinutes: focusOf(bucket[0]),

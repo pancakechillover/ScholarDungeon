@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.7.25';
-export const LAST_UPDATE_DATE = '2026-11-29';
-export const LAST_UPDATE_TIME = '02:20:00';
+export const APP_VERSION = 'v9.8.0';
+export const LAST_UPDATE_DATE = '2026-11-30';
+export const LAST_UPDATE_TIME = '12:15:00';
 
 export interface ReleaseLog {
   version: string;
@@ -12,11 +12,17 @@ export interface ReleaseLog {
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
   {
-    version: 'v9.7.25',
-    date: '2026-11-29',
-    time: '02:20:00',
-    title: 'Version 9.7.25',
-    items: []
+    version: 'v9.8.0',
+    date: '2026-11-30',
+    time: '12:15:00',
+    title: 'Version 9.8.0',
+    items: [
+      { category: 'Record', description: 'Merged Tag Breakdown and Workstation Tracker into a unified Time Breakdown panel with Day 24h Clock, 7-Day Dial (smooth 1/7 single-day extraction), 30-Day / All-Time proportional rings, and interactive Daily Trend.' },
+      { category: 'Record', description: 'Added automatic On-Desk interval inference from adjacent same-location focus sessions (configurable 15/30/45/60m merge gap), manual interval priority with zero double-counting, and 3-level editing (intervals, individual session location, and location library).' },
+      { category: 'Explore', description: 'Added a lightweight Session Location pill beside the timer (defaults to active check-in or last used location) and migrated sessions to record exact start and end times across focus and rest.' },
+      { category: 'Explore', description: 'Redesigned Bulk Session Manage (Backfill & Manage tabs with distraction counters), added Start/End/Focus auto-calc helpers in Edit Session, and added pagination and filter persistence in Recent Sessions.' },
+      { category: 'Dungeons', description: 'Split target-time input into hours and minutes, preserved accumulated time when a task first becomes a parent, and synced parent open-ended status with child tasks.' }
+    ]
   },
   {
     version: 'v9.7.24',

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { StudySession, Dungeon, AppState, MajorDungeon } from '../../types';
-import { getSessionSettlementDate, getDescendantDungeonIds } from '../../lib/utils';
+import { getSessionSettlementDate, getDescendantDungeonIds, inferSessionStartTime } from '../../lib/utils';
 import { Check, Clock, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -64,10 +64,13 @@ export const RoutineCellEditor = ({
         targetDateStr
       );
     } else if (onUpdateState) {
+      const endIso = targetDate.toISOString();
       const newSession: StudySession = {
         id: "SD-" + Math.random().toString(36).substr(2, 9).toUpperCase(),
         dungeonId: routineId,
-        timestamp: targetDate.toISOString(),
+        timestamp: endIso,
+        startTime: inferSessionStartTime(endIso, mins, mins),
+        endTime: endIso,
         assignedDateStr: targetDateStr,
         duration: mins,
         focusDuration: mins,

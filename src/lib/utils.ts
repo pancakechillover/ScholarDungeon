@@ -227,11 +227,73 @@ export function getSessionDistractionCount(distractions: any): number {
   return 0;
 }
 
+/**
+ * Derive a session's start ISO timestamp from its end time and configured focus
+ * duration when an explicit `startTime` was not recorded (legacy saves or
+ * backfilled entries). Uses `focusDuration` when present, falling back to
+ * `duration`, because the timer completes at the end of the focus block before
+ * rest begins.
+ */
+export function inferSessionStartTime(
+  endTimeIso: string,
+  focusDuration?: number,
+  duration?: number
+): string {
+  if (!endTimeIso) return '';
+  const endMs = new Date(endTimeIso).getTime();
+  if (!Number.isFinite(endMs)) return endTimeIso;
+  const rawMins =
+    focusDuration !== undefined && focusDuration !== null
+      ? Number(focusDuration)
+      : Number(duration);
+  const mins = Number.isFinite(rawMins) && rawMins > 0 ? rawMins : 0;
+  if (mins <= 0) return endTimeIso;
+  return new Date(endMs - mins * 60_000).toISOString();
+}
+
+/** Canonical "when did this session end" reader, falling back to legacy `timestamp`. */
+export function getSessionEndTime(session: any): string {
+  if (typeof session?.endTime === 'string' && session.endTime) return session.endTime;
+  return typeof session?.timestamp === 'string' ? session.timestamp : '';
+}
+
+/**
+ * Canonical "when did this session start" reader. New sessions carry an
+ * explicit `startTime`; pre-migration sessions infer `endTime - focusMinutes`
+ * from legacy `timestamp` (which historically held the end time).
+ */
+export function getSessionStartTime(session: any): string {
+  if (typeof session?.startTime === 'string' && session.startTime) return session.startTime;
+  const endIso = getSessionEndTime(session);
+  return inferSessionStartTime(endIso, session?.focusDuration, session?.duration);
+}
+
+/**
+ * Backfill `startTime` and `endTime` on a session from a pre-v3 save (which
+ * only stored `timestamp`, holding the end time). Idempotent for sessions that
+ * already carry both fields.
+ */
+export function normalizeSessionTimes<T extends Record<string, any>>(session: T): T {
+  if (!session || typeof session !== 'object') return session;
+  const end =
+    typeof session.endTime === 'string' && session.endTime
+      ? session.endTime
+      : typeof session.timestamp === 'string'
+        ? session.timestamp
+        : '';
+  const start =
+    typeof session.startTime === 'string' && session.startTime
+      ? session.startTime
+      : inferSessionStartTime(end, session.focusDuration, session.duration);
+  if (start === session.startTime && end === session.endTime) return session;
+  return { ...session, startTime: start, endTime: end };
+}
+
 export function getSessionSettlementDate(session: any, timeSettings?: any, timezone?: string): string {
   if (session?.assignedDateStr) {
     return session.assignedDateStr;
   }
-  let sessionDate = new Date(session.timestamp);
+  let sessionDate = new Date(getSessionEndTime(session));
   if (timezone) {
     try {
       const str = sessionDate.toLocaleString('en-US', { timeZone: timezone });
@@ -345,15 +407,11 @@ export interface TierSegment {
 
 export interface DungeonHierarchyStats {
   hasChildren: boolean;
-  totalSessions: number;
-  completedSessions: number;
   targetMinutes: number;
   completedMinutes: number;
   totalFocusTime: number;
   directCompletedMinutes: number;
   childrenCompletedMinutes: number;
-  directSessions: number;
-  childrenSessions: number;
   isOpenEnded: boolean;
   progressPercent: number;
   directPercent: number;
@@ -417,9 +475,7 @@ function collectSubtreeLevelMinutes(
 
   const node = allDungeons.find(d => d.id === nodeId);
   const level = getDungeonLevel(nodeId, allDungeons);
-  const directMinutes = node?.isOpenEnded
-    ? (node?.totalFocusTime || 0)
-    : ((node?.completedSessions || 0) * timePerRoom);
+  const directMinutes = getDungeonCompletedMinutes(node, timePerRoom);
 
   if (directMinutes > 0) {
     levelMap.set(level, (levelMap.get(level) || 0) + directMinutes);
@@ -440,15 +496,11 @@ export function getDungeonHierarchyStats(
   if (visited.has(targetId)) {
     return {
       hasChildren: false,
-      totalSessions: 0,
-      completedSessions: 0,
       targetMinutes: 0,
       completedMinutes: 0,
       totalFocusTime: 0,
       directCompletedMinutes: 0,
       childrenCompletedMinutes: 0,
-      directSessions: 0,
-      childrenSessions: 0,
       isOpenEnded: false,
       progressPercent: 0,
       directPercent: 0,
@@ -464,15 +516,11 @@ export function getDungeonHierarchyStats(
   const targetLevel = getDungeonLevel(targetId, allDungeons);
 
   if (directChildren.length === 0) {
-    const totalSessions = targetNode?.totalSessions || 0;
-    const completedSessions = targetNode?.completedSessions || 0;
     const isOpenEnded = !!targetNode?.isOpenEnded;
-    const targetMinutes = isOpenEnded ? 0 : Math.round(totalSessions * timePerRoom);
-    const completedMinutes = isOpenEnded
-      ? Math.round(targetNode?.totalFocusTime || 0)
-      : Math.round(completedSessions * timePerRoom);
-    const totalFocusTime = Math.round(targetNode?.totalFocusTime || (completedSessions * timePerRoom));
-    const isAllCompleted = targetNode?.status === 'completed' || (!isOpenEnded && totalSessions > 0 && completedSessions >= totalSessions);
+    const targetMinutes = getDungeonTargetMinutes(targetNode, timePerRoom);
+    const completedMinutes = getDungeonCompletedMinutes(targetNode, timePerRoom);
+    const totalFocusTime = completedMinutes;
+    const isAllCompleted = targetNode?.status === 'completed' || (!isOpenEnded && targetMinutes > 0 && completedMinutes >= targetMinutes);
     const progressPercent = isAllCompleted
       ? 100
       : isOpenEnded
@@ -492,15 +540,11 @@ export function getDungeonHierarchyStats(
 
     return {
       hasChildren: false,
-      totalSessions,
-      completedSessions,
       targetMinutes,
       completedMinutes,
       totalFocusTime,
       directCompletedMinutes: completedMinutes,
       childrenCompletedMinutes: 0,
-      directSessions: completedSessions,
-      childrenSessions: 0,
       isOpenEnded,
       progressPercent,
       directPercent: progressPercent,
@@ -511,49 +555,41 @@ export function getDungeonHierarchyStats(
   }
 
   // Parent node with children: calculate recursively from children
-  let sumTotalSessions = 0;
-  let sumCompletedSessions = 0;
   let sumTargetMinutes = 0;
   let sumCompletedMinutes = 0;
   let sumFocusTime = 0;
-  let allChildrenOpenEnded = true;
+  let anyChildOpenEnded = false;
   let allChildrenCompleted = true;
 
   for (const child of directChildren) {
     const childStats = getDungeonHierarchyStats(child.id, allDungeons, timePerRoom, visited);
-    sumTotalSessions += childStats.totalSessions;
-    sumCompletedSessions += childStats.completedSessions;
     sumTargetMinutes += childStats.targetMinutes;
     sumCompletedMinutes += childStats.completedMinutes;
     sumFocusTime += childStats.totalFocusTime;
 
-    if (!childStats.isOpenEnded && childStats.targetMinutes > 0) {
-      allChildrenOpenEnded = false;
+    if (childStats.isOpenEnded) {
+      anyChildOpenEnded = true;
     }
     if (!childStats.isAllCompleted) {
       allChildrenCompleted = false;
     }
   }
 
-  // Direct historical focus time and sessions directly logged on parent if any
-  const parentDirectSessions = targetNode?.completedSessions || 0;
-  const parentDirectFocusTime = targetNode?.isOpenEnded
-    ? (targetNode?.totalFocusTime || 0)
-    : (parentDirectSessions > 0 ? parentDirectSessions * timePerRoom : (targetNode?.totalFocusTime || 0));
+  // Direct minutes logged on the parent itself, if any.
+  const parentDirectFocusTime = getDungeonCompletedMinutes(targetNode, timePerRoom);
 
   const totalCompletedMinutes = Math.round(sumCompletedMinutes + parentDirectFocusTime);
-  const totalCompletedSessions = sumCompletedSessions + parentDirectSessions;
-  const effectiveFocusTime = Math.round(sumFocusTime + (targetNode?.totalFocusTime || 0));
+  const effectiveFocusTime = Math.round(sumFocusTime + parentDirectFocusTime);
 
-  // If sub-tiers have 0 target minutes but parent has totalSessions, fallback to parent target
-  const effectiveTargetMinutes = sumTargetMinutes > 0 
-    ? sumTargetMinutes 
-    : ((targetNode?.totalSessions || 0) * timePerRoom);
-  const effectiveTotalSessions = sumTotalSessions > 0
-    ? sumTotalSessions
-    : (targetNode?.totalSessions || 0);
+  // If sub-tiers carry no target, fall back to the parent's own target minutes.
+  const effectiveTargetMinutes = sumTargetMinutes > 0
+    ? sumTargetMinutes
+    : getDungeonTargetMinutes(targetNode, timePerRoom);
 
-  const isOpenEnded = allChildrenOpenEnded && effectiveTargetMinutes === 0 && (targetNode?.isOpenEnded ?? false);
+  // A parent task is open-ended if any of its children is open-ended; the
+  // parent itself never carries its own timed/endless state, it mirrors its
+  // children.
+  const isOpenEnded = anyChildOpenEnded;
   const isAllCompleted = targetNode?.status === 'completed' || (allChildrenCompleted && (!effectiveTargetMinutes || totalCompletedMinutes >= effectiveTargetMinutes));
 
   let directPercent = 0;
@@ -569,9 +605,6 @@ export function getDungeonHierarchyStats(
   } else if (!isOpenEnded && effectiveTargetMinutes > 0) {
     directPercent = Math.min(100, Math.max(0, (parentDirectFocusTime / effectiveTargetMinutes) * 100));
     childrenPercent = Math.min(100 - directPercent, Math.max(0, (sumCompletedMinutes / effectiveTargetMinutes) * 100));
-  } else if (!isOpenEnded && effectiveTotalSessions > 0) {
-    directPercent = Math.min(100, Math.max(0, (parentDirectSessions / effectiveTotalSessions) * 100));
-    childrenPercent = Math.min(100 - directPercent, Math.max(0, (sumCompletedSessions / effectiveTotalSessions) * 100));
   }
 
   const progressPercent = Math.min(100, directPercent + childrenPercent);
@@ -596,8 +629,6 @@ export function getDungeonHierarchyStats(
       segPercent = totalCompletedMinutes > 0 ? (mins / totalCompletedMinutes) * 100 : (100 / sortedLevels.length);
     } else if (!isOpenEnded && effectiveTargetMinutes > 0) {
       segPercent = (mins / effectiveTargetMinutes) * 100;
-    } else if (!isOpenEnded && effectiveTotalSessions > 0) {
-      segPercent = (mins / (effectiveTotalSessions * timePerRoom)) * 100;
     }
 
     // Ensure total segments percent doesn't exceed progressPercent due to rounding
@@ -618,15 +649,11 @@ export function getDungeonHierarchyStats(
 
   return {
     hasChildren: true,
-    totalSessions: effectiveTotalSessions,
-    completedSessions: totalCompletedSessions,
     targetMinutes: effectiveTargetMinutes,
     completedMinutes: totalCompletedMinutes,
     totalFocusTime: effectiveFocusTime,
     directCompletedMinutes: parentDirectFocusTime,
     childrenCompletedMinutes: sumCompletedMinutes,
-    directSessions: parentDirectSessions,
-    childrenSessions: sumCompletedSessions,
     isOpenEnded,
     progressPercent,
     directPercent,
@@ -654,6 +681,45 @@ export function getSessionUnitMinutes(state?: {
   const focus = state?.standardSessionMinutes || 25;
   const rest = state?.standardRestMinutes || 5;
   return focus + (state?.includeRestTimeInTasks ? rest : 0);
+}
+
+/**
+ * Target length of a dungeon in minutes.
+ *
+ * New saves store `targetMinutes` directly. Old saves stored a session count in
+ * `totalSessions`, which is converted to minutes here (count × minutes-per-room)
+ * so the two never disagree. Open-ended tasks have no target.
+ */
+export function getDungeonTargetMinutes(
+  dungeon: Pick<Dungeon, 'isOpenEnded' | 'targetMinutes' | 'totalSessions'> | null | undefined,
+  timePerRoom: number
+): number {
+  if (!dungeon) return 0;
+  if (dungeon.isOpenEnded) return 0;
+  if (typeof dungeon.targetMinutes === 'number' && !isNaN(dungeon.targetMinutes)) {
+    return Math.round(dungeon.targetMinutes);
+  }
+  const total = Number(dungeon.totalSessions) || 0;
+  return total > 0 ? Math.round(total * timePerRoom) : 0;
+}
+
+/**
+ * Progress of a dungeon in minutes.
+ *
+ * New saves store `totalFocusTime` (already minutes). Old saves stored a session
+ * count in `completedSessions`, converted to minutes here. This is the single
+ * authoritative "how many minutes are done" for a task.
+ */
+export function getDungeonCompletedMinutes(
+  dungeon: Pick<Dungeon, 'totalFocusTime' | 'completedSessions'> | null | undefined,
+  timePerRoom: number
+): number {
+  if (!dungeon) return 0;
+  if (typeof dungeon.totalFocusTime === 'number' && !isNaN(dungeon.totalFocusTime)) {
+    return Math.round(dungeon.totalFocusTime);
+  }
+  const done = Number(dungeon.completedSessions) || 0;
+  return done > 0 ? Math.round(done * timePerRoom) : 0;
 }
 
 export interface DungeonProgress {
@@ -754,24 +820,30 @@ export function resetDeviceCode(): string {
  * `status` used to be a frozen snapshot: once a dungeon hit its target it stayed
  * "completed" even after the target was raised, so "I need more time" left a
  * green check and a green bar behind. This returns the verdict to write back,
- * and leaves the progress fields (completedSessions / totalFocusTime) untouched
- * — only the flag and the timestamp move.
+ * and leaves the progress fields untouched — only the flag and the timestamp
+ * move.
+ *
+ * Progress and target are compared in minutes. `timePerRoom` converts the
+ * legacy session-count fields when a pre-migration save is still driving the
+ * numbers.
  *
  * Returns `{ status, completedAt }` to merge into the dungeon.
  */
 export function recomputeDungeonCompletion(
-  dungeon: Pick<Dungeon, 'isOpenEnded' | 'totalSessions' | 'completedSessions' | 'status' | 'completedAt'>,
+  dungeon: Pick<Dungeon, 'isOpenEnded' | 'targetMinutes' | 'totalFocusTime' | 'totalSessions' | 'completedSessions' | 'status' | 'completedAt'>,
+  timePerRoom: number = 25,
   now: Date = new Date()
 ): { status: Dungeon['status']; completedAt?: string } {
   const isOpen = !!dungeon.isOpenEnded;
-  const total = Number(dungeon.totalSessions) || 0;
-  const done = Number(dungeon.completedSessions) || 0;
-
   if (isOpen) {
     // Open-ended tasks have no completion state to reach.
     return { status: 'active', completedAt: undefined };
   }
-  if (total > 0 && done >= total) {
+
+  const target = getDungeonTargetMinutes(dungeon, timePerRoom);
+  const done = getDungeonCompletedMinutes(dungeon, timePerRoom);
+
+  if (target > 0 && done >= target) {
     return { status: 'completed', completedAt: dungeon.completedAt || now.toISOString() };
   }
   return { status: 'active', completedAt: undefined };

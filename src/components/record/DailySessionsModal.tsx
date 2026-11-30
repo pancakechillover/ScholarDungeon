@@ -7,7 +7,6 @@ import {
   Zap, 
   Edit2, 
   Trash2, 
-  Check,
   SearchX,
   Sunrise,
   Sun,
@@ -17,13 +16,26 @@ import {
   Wind
 } from 'lucide-react';
 import { StudySession, Dungeon, MajorDungeon, RewardCard, AppState, Tag } from '../../types';
-import { cn, getSessionEffectiveMinutes } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSessionStartTime, getSessionEndTime } from '../../lib/utils';
 import { format, parseISO } from 'date-fns';
-import { SpinnerInput } from '../common/SpinnerInput';
 import { createPortal } from 'react-dom';
 import { ConfirmModal } from '../modals/ConfirmModal';
-import { TagBadge, TagPicker } from '../common/TagBadge';
-import { getSessionEffectiveTagIds, getInheritedTagIds, generateTagId } from '../../lib/tags';
+import { EditSessionModal } from '../modals/EditSessionModal';
+import { TagBadge } from '../common/TagBadge';
+import { getSessionEffectiveTagIds } from '../../lib/tags';
+
+function formatDailySessionSpan(session: StudySession): string {
+  const start = new Date(getSessionStartTime(session));
+  const end = new Date(getSessionEndTime(session));
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    const fallback = getSessionEndTime(session);
+    return fallback ? format(parseISO(fallback), 'HH:mm') : '—';
+  }
+  const sameDay = format(start, 'yyyy-MM-dd') === format(end, 'yyyy-MM-dd');
+  return sameDay
+    ? `${format(start, 'HH:mm')}–${format(end, 'HH:mm')}`
+    : `${format(start, 'MM/dd HH:mm')}–${format(end, 'HH:mm')}`;
+}
 
 interface DailySessionsModalProps {
   isOpen: boolean;
@@ -56,7 +68,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   period,
   includeRestTimeInTasks,
   tags = [],
-  onUpdateTags
+  onUpdateTags: _onUpdateTags
 }) => {
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [viewingRewardName, setViewingRewardName] = useState<string | null>(null);
@@ -90,19 +102,20 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   const dailyHistory = useMemo(() => {
     const dateStr = format(date, 'yyyy-MM-dd');
     let filtered = history.filter(session => {
-      // Use assignedDateStr if available (from processedHistory), fallback to timestamp
-      const sDateStr = session.assignedDateStr || format(parseISO(session.timestamp), 'yyyy-MM-dd');
+      // Use assignedDateStr if available (from processedHistory), fallback to endTime
+      const endIso = getSessionEndTime(session);
+      const sDateStr = session.assignedDateStr || (endIso ? format(parseISO(endIso), 'yyyy-MM-dd') : '');
       return sDateStr === dateStr;
     });
     
     if (period && period !== 'total') {
       filtered = filtered.filter(s => {
-        const p = s.period || getPeriod(s.timestamp).name;
+        const p = s.period || getPeriod(getSessionEndTime(s)).name;
         return p === period;
       });
     }
 
-    return filtered.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    return filtered.sort((a, b) => new Date(getSessionEndTime(a)).getTime() - new Date(getSessionEndTime(b)).getTime());
   }, [history, date, period, getPeriod]);
 
   const rowSegments = useMemo(() => {
@@ -115,9 +128,9 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
     const showSections = !period || period === 'total';
 
     dailyHistory.forEach((session, index, array) => {
-      const sPeriod = session.period || getPeriod(session.timestamp).name;
+      const sPeriod = session.period || getPeriod(getSessionEndTime(session)).name;
       const prevSession = index > 0 ? array[index - 1] : null;
-      const prevPeriodName = prevSession ? (prevSession.period || getPeriod(prevSession.timestamp).name) : null;
+      const prevPeriodName = prevSession ? (prevSession.period || getPeriod(getSessionEndTime(prevSession)).name) : null;
       
       if (showSections && (index === 0 || sPeriod !== prevPeriodName)) {
         currentBgVariant = index === 0 ? 0 : (currentBgVariant + 1) % 2;
@@ -202,7 +215,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-800/40 border-b border-slate-700/50">
-                    <th className="px-5 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center w-[120px]">Time</th>
+                    <th className="px-5 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center w-[150px]">Time</th>
                     <th className="px-5 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Dungeon Goal</th>
                     <th className="px-5 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center w-[160px]">Duration</th>
                     <th className="px-5 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">Reward</th>
@@ -243,7 +256,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
                     return (
                       <tr key={session.id} className={cn("group transition-colors", segment.bgVariant === 0 ? "hover:bg-slate-800/30" : "bg-indigo-500/5 hover:bg-indigo-500/10")}>
                         <td className="px-5 py-4 font-bold text-slate-400 tabular-nums text-center whitespace-nowrap">
-                          {format(parseISO(session.timestamp), 'HH:mm')}
+                          {formatDailySessionSpan(session)}
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex flex-col min-w-0">
@@ -359,96 +372,15 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
         </div>
       </motion.div>
 
-      {/* Edit Modal Over Modal */}
-      <AnimatePresence>
-        {editingSession && (
-          <div className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-slate-900 w-full max-w-sm rounded-[2rem] border border-slate-700 shadow-2xl p-6"
-            >
-              <div className="flex justify-between items-center mb-6">
-                <h4 className="text-lg font-bold text-white">Edit Record</h4>
-                <button onClick={() => setEditingSession(null)} className="text-slate-500 hover:text-white">
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="space-y-5">
-                <div>
-                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">Dungeon Goal</label>
-                  <select
-                    value={editingSession.dungeonId}
-                    onChange={(e) => setEditingSession({ ...editingSession, dungeonId: e.target.value })}
-                    className="w-full bg-slate-800 border-none rounded-xl py-3 px-4 text-sm text-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                  >
-                    <option value="free_study">Free Study</option>
-                    {dungeons.map(d => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block text-indigo-400">Focus (m)</label>
-                    <SpinnerInput
-                      value={editingSession.focusDuration || 0}
-                      onChange={(val) => setEditingSession({ ...editingSession, focusDuration: typeof val === 'number' ? val : 0 })}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block text-emerald-400">Rest (m)</label>
-                    <SpinnerInput
-                      value={editingSession.restDuration || 0}
-                      onChange={(val) => setEditingSession({ ...editingSession, restDuration: typeof val === 'number' ? val : 0 })}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">Tags</label>
-                  <TagPicker
-                    single
-                    tags={tags}
-                    selectedTagIds={editingSession.tags || []}
-                    inheritedTagIds={(() => {
-                      const d = dungeons.find(item => item.id === editingSession.dungeonId);
-                      if (!d) return [];
-                      const inherited = getInheritedTagIds(d.parentId, dungeons, majorDungeons);
-                      return Array.from(new Set([...(d.tags || []), ...inherited]));
-                    })()}
-                    onChange={(nextIds) => setEditingSession({ ...editingSession, tags: nextIds })}
-                    onCreateTag={onUpdateTags ? (name, color) => {
-                      const newTag: Tag = { id: generateTagId(), name, color };
-                      onUpdateTags([...tags, newTag]);
-                      return newTag;
-                    } : undefined}
-                  />
-                </div>
-
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={() => {
-                      updateSession(editingSession.id, {
-                        ...editingSession,
-                        duration: (editingSession.focusDuration || 0) + (editingSession.restDuration || 0)
-                      });
-                      setEditingSession(null);
-                    }}
-                    className="flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold transition-all shadow-lg shadow-indigo-500/20 active:scale-95 flex items-center justify-center gap-2"
-                  >
-                    <Check size={18} />
-                    Update
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* Unified Full-Screen Edit Session Modal */}
+      <EditSessionModal
+        isOpen={!!editingSession}
+        session={editingSession}
+        onClose={() => setEditingSession(null)}
+        onSave={(id, updates) => updateSession(id, updates)}
+        dungeons={dungeons}
+        majorDungeons={majorDungeons}
+      />
 
       {/* Reward Detail Over Modal */}
       <AnimatePresence>

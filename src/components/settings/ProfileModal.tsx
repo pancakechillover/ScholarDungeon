@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { AppState } from '../../types';
-import { cn, getXPForLevel, getDefaultRewardForLevel, getTitleForLevel } from '../../lib/utils';
+import { cn, getXPForLevel, getDefaultRewardForLevel, getTitleForLevel, getSessionEndTime } from '../../lib/utils';
 import { format, parseISO } from 'date-fns';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { StreakRecordModal } from '../record/StreakRecordModal';
@@ -168,7 +168,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const hasStudiedToday = (() => {
     const dates = new Set<string>();
     state.history.forEach(session => {
-      dates.add(format(parseISO(session.timestamp), 'yyyy-MM-dd'));
+      const endIso = getSessionEndTime(session);
+      if (endIso) dates.add(format(parseISO(endIso), 'yyyy-MM-dd'));
     });
     (state.patchedDays || []).forEach(d => dates.add(d));
     const todayStr = format(new Date(), 'yyyy-MM-dd');

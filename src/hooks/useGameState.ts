@@ -5,7 +5,8 @@ import { format, parseISO, differenceInDays, subDays } from 'date-fns';
 import { computeGachaPull } from '../lib/gacha';
 import { debounce } from '../lib/timing';
 
-import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes, isInCurrentRoutinePeriod } from '../lib/utils';
+import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes, getDungeonTargetMinutes, isInCurrentRoutinePeriod, getSessionStartTime, getSessionEndTime, inferSessionStartTime, normalizeSessionTimes } from '../lib/utils';
+import type { BulkCreateEntry, BulkCreatePayload } from '../lib/bulkSessions';
 import { calculateUserTotalFocus, calculateUserCycleFocus, getCycleKey } from '../lib/teamUtils';
 import { findSessionRecordedAround } from '../lib/sessionDedupe';
 import { useTimerStore } from './useTimerStore';
@@ -18,6 +19,7 @@ import {
   parseSave,
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
+import { getWorkstationLocations } from '../lib/workstationUtils';
 import {
   keyForSession,
   removeNoteLine,
@@ -87,12 +89,14 @@ const generateUniqueId = () => {
 
 const recalculateStreakAndLastStudyDate = (history: StudySession[], timeSettings: AppState['timeSettings']): { streak: number, lastStudyDate: string | null } => {
   if (!history || history.length === 0) return { streak: 0, lastStudyDate: null };
-  const sorted = [...history].sort((a,b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  const sorted = [...history].sort((a,b) => new Date(getSessionEndTime(a)).getTime() - new Date(getSessionEndTime(b)).getTime());
   let currentStreak = 0;
   let lastDate: string | null = null;
   
   for (const session of sorted) {
-    const sessionDate = getSettlementDay(new Date(session.timestamp), timeSettings);
+    const endIso = getSessionEndTime(session);
+    if (!endIso) continue;
+    const sessionDate = getSettlementDay(new Date(endIso), timeSettings);
     if (!lastDate) {
       currentStreak = 1;
       lastDate = sessionDate;
@@ -125,7 +129,7 @@ const recalculateQuestProgressFromHistory = (state: AppState, now: Date): AppSta
   let totalProgressSum = 0;
 
   state.history.forEach(s => {
-    if (!s.timestamp) return;
+    if (!getSessionEndTime(s)) return;
     
     // Get the progress contribution of this session
     const focusOrDuration = s.focusDuration !== undefined && s.focusDuration !== null ? s.focusDuration : s.duration;
@@ -485,6 +489,23 @@ function applyLegacyMigrations(parsed: any, defaultState: AppState): any {
 
   if (!Array.isArray(parsed.tags)) {
     parsed.tags = defaultState.tags || [];
+  }
+
+  // Migration (schema v3): sessions now record both start and end time. Old
+  // saves only carried `timestamp` (which held the *end* time), so backfill
+  // `endTime` from `timestamp` and infer `startTime` as `endTime - focusMinutes`.
+  if (Array.isArray(parsed.history)) {
+    const repairBrokenV3Draft = Boolean(parsed._sessionTimesMigrated);
+    if ('_sessionTimesMigrated' in parsed) {
+      delete parsed._sessionTimesMigrated;
+    }
+    parsed.history = parsed.history.map((s: any) => {
+      if (!s || typeof s !== 'object') return s;
+      if (repairBrokenV3Draft && s.startTime && s.endTime && s.startTime === s.endTime) {
+        return normalizeSessionTimes({ ...s, startTime: undefined });
+      }
+      return normalizeSessionTimes(s);
+    });
   }
 
   return parsed;
@@ -1252,7 +1273,7 @@ useCallback((amount: number) => {
 
   const lastCompletedSessionRef = useRef<{ time: number; key: string } | null>(null);
 
-  const completeSession = useCallback((dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }, assignedDateStr?: string) => {
+  const completeSession = useCallback((dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }, assignedDateStr?: string, startTimeMs?: number, location?: string) => {
     const absoluteNow = customTimestamp ? new Date(customTimestamp) : getNow();
 
     // One run of the timer is one session, however many times it reports
@@ -1357,6 +1378,19 @@ useCallback((amount: number) => {
       unavoidable: Number(distractions.unavoidable) || 0
     } : { internal: 0, external: 0, unavoidable: 0 };
 
+    const endIso = absoluteNow.toISOString();
+    const startIso =
+      typeof startTimeMs === 'number' && Number.isFinite(startTimeMs)
+        ? new Date(startTimeMs).toISOString()
+        : inferSessionStartTime(endIso, focusDuration, duration);
+
+    const resolvedLocation =
+      state.activeWorkstationSession?.location?.trim() ||
+      location?.trim() ||
+      state.lastSessionLocation?.trim() ||
+      getWorkstationLocations(state)[0] ||
+      'Home';
+
     const session: StudySession = {
       id: Math.random().toString(36).substr(2, 9),
       dungeonId: dungeonId || 'free_study',
@@ -1364,12 +1398,15 @@ useCallback((amount: number) => {
       focusDuration,
       restDuration: sessionRest,
       distractions: sessionDistractions,
-      timestamp: absoluteNow.toISOString(),
+      timestamp: endIso,
+      startTime: startIso,
+      endTime: endIso,
       assignedDateStr: assignedDateStr || todayStr,
       coinsEarned: Math.ceil(baseCoins),
       xpEarned: Math.floor(baseXP),
       isCrit,
-      tags: getEffectiveDungeonTagIds(dungeonId || 'free_study', dungeons, majorDungeons)
+      tags: getEffectiveDungeonTagIds(dungeonId || 'free_study', dungeons, majorDungeons),
+      location: resolvedLocation
     };
 
     setState(prev => {
@@ -1510,13 +1547,18 @@ useCallback((amount: number) => {
       const nextDungeons = dungeons.map(d => {
         if (d.id === dungeonId) {
           const actualDuration = sessionDurationVal;
-          const newCompleted = d.completedSessions + addedProgress;
           const newTotalFocusTime = (d.totalFocusTime || 0) + actualDuration;
 
-          if (!d.isOpenEnded && newCompleted >= d.totalSessions && d.status !== 'completed') {
+          const timePerRoom = getSessionUnitMinutes({
+            standardSessionMinutes: state.standardSessionMinutes,
+            standardRestMinutes: state.standardRestMinutes,
+            includeRestTimeInTasks: state.includeRestTimeInTasks
+          });
+          const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
+
+          if (!d.isOpenEnded && targetMinutes > 0 && newTotalFocusTime >= targetMinutes && d.status !== 'completed') {
             const updatedDungeon = { 
               ...d, 
-              completedSessions: newCompleted, 
               totalFocusTime: newTotalFocusTime, 
               status: 'completed' as const, 
               completedAt: getNow().toISOString() 
@@ -1524,7 +1566,7 @@ useCallback((amount: number) => {
             justCompletedDungeon = updatedDungeon;
             return updatedDungeon;
           }
-          return { ...d, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime };
+          return { ...d, totalFocusTime: newTotalFocusTime };
         }
         return d;
       });
@@ -1672,7 +1714,8 @@ useCallback((amount: number) => {
     state.devCritChance, state.devCritMultiplier, state.timezone, state.timeSettings,
     state.teamId, state.secretCode, state.userName, state.userAvatar, state.level,
     state.includeRestTimeInTasks, state.standardSessionMinutes, state.standardRestMinutes,
-    state.doubleXpActive, state.doubleGoldActive, state.userUniqueId
+    state.doubleXpActive, state.doubleGoldActive, state.userUniqueId,
+    state.activeWorkstationSession, state.lastSessionLocation, state.workstationLocations
   ]);
 
   const forceCompleteSubDungeon = useCallback((dungeonId: string) => {
@@ -2004,7 +2047,28 @@ useCallback((amount: number) => {
     const session = state.history.find(s => s.id === sessionId);
     if (!session) return;
 
-    const updatedSession: StudySession = { ...session, ...updates };
+    const normalizedUpdates: Partial<StudySession> = { ...updates };
+    if (normalizedUpdates.endTime !== undefined && normalizedUpdates.timestamp === undefined) {
+      normalizedUpdates.timestamp = normalizedUpdates.endTime;
+    } else if (normalizedUpdates.timestamp !== undefined && normalizedUpdates.endTime === undefined) {
+      normalizedUpdates.endTime = normalizedUpdates.timestamp;
+      if (normalizedUpdates.startTime === undefined) {
+        const oldEndMs = new Date(getSessionEndTime(session)).getTime();
+        const newEndMs = new Date(normalizedUpdates.timestamp).getTime();
+        const oldStartMs = session.startTime ? new Date(session.startTime).getTime() : NaN;
+        if (Number.isFinite(oldEndMs) && Number.isFinite(newEndMs) && Number.isFinite(oldStartMs)) {
+          normalizedUpdates.startTime = new Date(oldStartMs + (newEndMs - oldEndMs)).toISOString();
+        } else {
+          normalizedUpdates.startTime = inferSessionStartTime(
+            normalizedUpdates.timestamp,
+            normalizedUpdates.focusDuration ?? session.focusDuration,
+            normalizedUpdates.duration ?? session.duration
+          );
+        }
+      }
+    }
+
+    const updatedSession: StudySession = { ...session, ...normalizedUpdates };
 
     /**
      * Every day-based view — the routine tracker, the heatmap, the journal —
@@ -2015,9 +2079,11 @@ useCallback((amount: number) => {
      * boundary, and only then — a session deliberately assigned to yesterday
      * and worked on today must survive a change of its hour.
      */
-    const oldSessionDay = getSettlementDay(new Date(session.timestamp), state.timeSettings);
-    const newSessionDay = getSettlementDay(new Date(updatedSession.timestamp), state.timeSettings);
-    if (updates.timestamp !== undefined && oldSessionDay !== newSessionDay) {
+    const oldEndTime = getSessionEndTime(session);
+    const newEndTime = getSessionEndTime(updatedSession);
+    const oldSessionDay = getSettlementDay(new Date(oldEndTime), state.timeSettings);
+    const newSessionDay = getSettlementDay(new Date(newEndTime), state.timeSettings);
+    if ((normalizedUpdates.endTime !== undefined || normalizedUpdates.timestamp !== undefined) && oldSessionDay !== newSessionDay) {
       updatedSession.assignedDateStr = newSessionDay;
     }
 
@@ -2045,46 +2111,49 @@ useCallback((amount: number) => {
       const commit = (next: Dungeon) => {
         const before = dungeons.find(x => x.id === next.id);
         if (!before) return;
-        if (before.completedSessions !== next.completedSessions
-          || (before.totalFocusTime || 0) !== (next.totalFocusTime || 0)
+        if ((before.totalFocusTime || 0) !== (next.totalFocusTime || 0)
           || before.status !== next.status) {
           targets.set(next.id, next);
         }
       };
 
+      const timePerRoom = getSessionUnitMinutes({
+        standardSessionMinutes: state.standardSessionMinutes,
+        standardRestMinutes: state.standardRestMinutes,
+        includeRestTimeInTasks: state.includeRestTimeInTasks
+      });
+
       dungeons.forEach(d => {
-        const wasInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, session.timestamp, resetHour);
-        const nowInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, updatedSession.timestamp, resetHour);
+        const wasInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, oldEndTime, resetHour);
+        const nowInPeriod = !d.isRoutine || isInCurrentRoutinePeriod(d, newEndTime, resetHour);
         // A routine's counter covers one period and is zeroed at the boundary,
         // so a session that leaves the period has to leave the counter with it.
-        // A change of length is already carried by `progressDiff`.
-        const periodDiff = wasInPeriod === nowInPeriod ? 0 : (wasInPeriod ? -oldProgress : newProgress);
+        // A change of length is already carried by the minute delta below.
+        const periodDiffMinutes = wasInPeriod === nowInPeriod ? 0 : (wasInPeriod ? -oldDuration : newDuration);
+        const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
 
         if (session.dungeonId === updatedSession.dungeonId && d.id === session.dungeonId) {
           // Same dungeon, but progress or duration might have changed
-          const newCount = Math.max(0, d.completedSessions + progressDiff + periodDiff);
-          const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + (newDuration - oldDuration));
-          const isCompleted = newCount >= d.totalSessions;
+          const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + (newDuration - oldDuration) + periodDiffMinutes);
+          const isCompleted = !d.isOpenEnded && targetMinutes > 0 && newFocusTime >= targetMinutes;
 
           // Edits to history only affect derived statistics (Total Time, Dungeon Progress).
           // Edits DO NOT re-issue or withdraw rewards (coins, items, levels) to prevent exploits or complex state rollbacks on minor edits.
-          commit({ ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : (d.status === 'completed' && !d.isOpenEnded && newCount < d.totalSessions ? 'active' : d.status), completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt });
+          commit({ ...d, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : (d.status === 'completed' && !d.isOpenEnded && newFocusTime < targetMinutes ? 'active' : d.status), completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt });
         } else if (session.dungeonId !== updatedSession.dungeonId) {
           if (d.id === session.dungeonId) {
-            const leaving = wasInPeriod ? oldProgress : 0;
-            const newCount = Math.max(0, d.completedSessions - leaving);
-            const newFocusTime = Math.max(0, (d.totalFocusTime || 0) - oldDuration);
+            const leaving = wasInPeriod ? oldDuration : 0;
+            const newFocusTime = Math.max(0, (d.totalFocusTime || 0) - leaving);
             let newStatus = d.status;
-            if (d.status === 'completed' && !d.isOpenEnded && newCount < d.totalSessions) {
+            if (d.status === 'completed' && !d.isOpenEnded && newFocusTime < targetMinutes) {
               newStatus = 'active';
             }
-            commit({ ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: newStatus });
+            commit({ ...d, totalFocusTime: newFocusTime, status: newStatus });
           } else if (d.id === updatedSession.dungeonId) {
-            const arriving = nowInPeriod ? newProgress : 0;
-            const newCount = d.completedSessions + arriving;
-            const newFocusTime = (d.totalFocusTime || 0) + newDuration;
-            const isCompleted = newCount >= d.totalSessions;
-            commit({ ...d, completedSessions: newCount, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : d.status, completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt });
+            const arriving = nowInPeriod ? newDuration : 0;
+            const newFocusTime = (d.totalFocusTime || 0) + arriving;
+            const isCompleted = !d.isOpenEnded && targetMinutes > 0 && newFocusTime >= targetMinutes;
+            commit({ ...d, totalFocusTime: newFocusTime, status: isCompleted ? 'completed' : d.status, completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt });
           }
         }
       });
@@ -2151,6 +2220,9 @@ useCallback((amount: number) => {
        */
       const noteTouched = noteChanged;
       const lineKeyedBy = updatedSession.timestamp !== session.timestamp
+        || updatedSession.startTime !== session.startTime
+        || updatedSession.endTime !== session.endTime
+        || updatedSession.focusDuration !== session.focusDuration
         || updatedSession.duration !== session.duration
         || updatedSession.dungeonId !== session.dungeonId;
 
@@ -2213,13 +2285,18 @@ useCallback((amount: number) => {
     if (session.dungeonId !== 'free_study') {
       const dungeon = dungeons.find(d => d.id === session.dungeonId);
       if (dungeon) {
-        const addedProgress = getAddedProgress(state.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, state.standardSessionMinutes, state.standardRestMinutes);
         const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
-        const newCompleted = Math.max(0, dungeon.completedSessions - addedProgress);
         const newTotalFocusTime = Math.max(0, (dungeon.totalFocusTime || 0) - actualDuration);
         let newStatus = dungeon.status;
 
-        if (dungeon.status === 'completed' && !dungeon.isOpenEnded && newCompleted < dungeon.totalSessions) {
+        const timePerRoom = getSessionUnitMinutes({
+          standardSessionMinutes: state.standardSessionMinutes,
+          standardRestMinutes: state.standardRestMinutes,
+          includeRestTimeInTasks: state.includeRestTimeInTasks
+        });
+        const targetMinutes = getDungeonTargetMinutes(dungeon, timePerRoom);
+
+        if (dungeon.status === 'completed' && !dungeon.isOpenEnded && newTotalFocusTime < targetMinutes) {
           newStatus = 'active';
           if (dungeon.rewardXP > 0) xpToReverse += dungeon.rewardXP;
           if (dungeon.rewardCoins > 0) coinsToReverse += dungeon.rewardCoins;
@@ -2231,7 +2308,7 @@ useCallback((amount: number) => {
           });
         }
 
-        dungeonTarget = { ...dungeon, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime, status: newStatus };
+        dungeonTarget = { ...dungeon, totalFocusTime: newTotalFocusTime, status: newStatus };
       }
     }
 
@@ -2315,7 +2392,7 @@ useCallback((amount: number) => {
 
       // Decrement dailySessions if the session was today
       const todayStr = getSettlementDay(now, prev.timeSettings);
-      const sessionDay = getSettlementDay(new Date(session.timestamp), prev.timeSettings);
+      const sessionDay = getSettlementDay(new Date(getSessionEndTime(session)), prev.timeSettings);
 
       if (sessionDay === todayStr) {
         const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
@@ -2467,7 +2544,10 @@ useCallback((amount: number) => {
      * StrictMode.
      */
     const daySessions = state.history.filter(
-      s => s.timestamp && getSettlementDay(new Date(s.timestamp), state.timeSettings) === date
+      s => {
+        const endIso = getSessionEndTime(s);
+        return endIso && getSettlementDay(new Date(endIso), state.timeSettings) === date;
+      }
     );
     const reconciled = reconcileDayNotes(
       daySessions,
@@ -2578,7 +2658,7 @@ useCallback((amount: number) => {
       const newPatchedDays = [...(prev.patchedDays || []), dateStr];
       const dates = new Set<string>();
       prev.history.forEach(session => {
-        let sessionDate = new Date(session.timestamp);
+        let sessionDate = new Date(getSessionEndTime(session));
         if (prev.timezone) {
           try {
             sessionDate = new Date(sessionDate.toLocaleString('en-US', { timeZone: prev.timezone }));
@@ -2678,6 +2758,44 @@ useCallback((amount: number) => {
     if (isSub) {
       if (!canMoveSubDungeonToParent(itemId, newParentId, dungeons, majorDungeons)) return;
       saveDungeonHistory();
+
+      // When a task first gains a child (becomes a parent), its own accumulated
+      // time can no longer live on the parent itself — parents don't track time.
+      // If it had any focus time recorded, copy it into a same-named child that
+      // carries the history forward, then clear the parent's own counters.
+      const parentTarget = dungeons.find(d => d.id === newParentId);
+      const parentAlreadyHasChildren = dungeons.some(d => d.parentId === newParentId);
+      const parentHasTime = !!parentTarget && (parentTarget.totalFocusTime || 0) > 0;
+
+      if (parentTarget && !parentAlreadyHasChildren && parentHasTime) {
+        const copiedChild: Dungeon = {
+          ...parentTarget,
+          id: generateUniqueId(),
+          parentId: parentTarget.id,
+          // Carry the recorded time and target forward into this child.
+          totalFocusTime: parentTarget.totalFocusTime,
+          targetMinutes: parentTarget.targetMinutes,
+          isOpenEnded: parentTarget.isOpenEnded,
+        };
+        const clearedParent: Dungeon = {
+          ...parentTarget,
+          totalFocusTime: 0,
+          targetMinutes: undefined,
+          isOpenEnded: false,
+          status: parentTarget.status === 'completed' ? 'active' : parentTarget.status,
+          completedAt: undefined,
+        };
+        setDungeons(prev => {
+          const next = prev.map(d => {
+            if (d.id === itemId) return { ...d, parentId: newParentId };
+            if (d.id === newParentId) return clearedParent;
+            return d;
+          });
+          return [...next, copiedChild];
+        });
+        return;
+      }
+
       setDungeons(dungeons.map(d => d.id === itemId ? { ...d, parentId: newParentId } : d));
     } else {
       const isMajor = majorDungeons.find(m => m.id === itemId);
@@ -2691,8 +2809,9 @@ useCallback((amount: number) => {
           parentId: newParentId,
           rewards: isMajor.rewards,
           completedAt: isMajor.completedAt,
-          totalSessions: 1,
-          completedSessions: isMajor.status === 'completed' ? 1 : 0,
+          targetMinutes: undefined,
+          totalFocusTime: 0,
+          isOpenEnded: true,
           rewardCoins: 0,
           rewardXP: 0,
           rewardText: '',
@@ -2707,49 +2826,216 @@ useCallback((amount: number) => {
   }, [dungeons, majorDungeons, saveDungeonHistory]);
 
 
-  const bulkCreateSessions = useCallback((data: { count: number, objectiveId: string, startTime: string, endTime: string, focusDuration?: number, restDuration?: number }) => {
-    const start = new Date(data.startTime).getTime();
-    const end = new Date(data.endTime).getTime();
-    const count = data.count;
-    
-    setState(prev => {
-      let newState = { ...prev };
-      const newSessions: StudySession[] = [];
-      
-      for (let i = 0; i < count; i++) {
-        const randomTimestamp = new Date(start + Math.random() * (end - start)).toISOString();
-        const focus = data.focusDuration ?? 25;
-        const rest = data.restDuration ?? 5;
-        const duration = focus + rest;
-        
-        // Plan A: Bulk added sessions do not grant game rewards.
-        const session: StudySession = {
-          id: Math.random().toString(36).substr(2, 9),
-          dungeonId: data.objectiveId || 'free_study',
-          duration,
+  const bulkCreateSessions = useCallback((data: BulkCreatePayload) => {
+    const resolvedEntries: BulkCreateEntry[] = [];
+    if (Array.isArray(data.entries) && data.entries.length > 0) {
+      resolvedEntries.push(...data.entries);
+    } else if (data.count && data.count > 0 && data.startTime) {
+      // Legacy fallback: place sessions sequentially rather than scattering randomly
+      const startMs = new Date(data.startTime).getTime();
+      const focus = Math.max(1, data.focusDuration ?? 25);
+      const rest = Math.max(0, data.restDuration ?? 5);
+      const cycleMs = (focus + rest) * 60_000;
+      const focusMs = focus * 60_000;
+      for (let i = 0; i < data.count; i++) {
+        const sMs = startMs + i * cycleMs;
+        resolvedEntries.push({
+          objectiveId: data.objectiveId || 'free_study',
+          startTime: new Date(sMs).toISOString(),
+          endTime: new Date(sMs + focusMs).toISOString(),
           focusDuration: focus,
           restDuration: rest,
-          distractions: { internal: 0, external: 0, unavoidable: 0 },
-          timestamp: randomTimestamp,
-          coinsEarned: 0,
-          xpEarned: 0,
-          tags: getEffectiveDungeonTagIds(data.objectiveId || 'free_study', dungeons, majorDungeons)
-        };
-        
-        newSessions.push(session);
+        });
       }
-      
-      newState.history = [...newState.history, ...newSessions].sort((a, b) => 
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    }
+
+    if (resolvedEntries.length === 0) return;
+
+    const now = getNow();
+    const todayStr = getSettlementDay(now, state.timeSettings);
+    const resetHour = state.timeSettings?.night.end || 0;
+    const grantRewards = Boolean(data.grantRewards);
+
+    const newSessions: StudySession[] = [];
+    let totalCoinsEarned = 0;
+    let totalXpEarned = 0;
+    let todayProgressToAdd = 0;
+    const dungeonTimeToAdd: Record<string, number> = {};
+
+    resolvedEntries.forEach((entry, idx) => {
+      const dungeonId = entry.objectiveId || 'free_study';
+      const focus = Math.max(0, Math.round(Number(entry.focusDuration) || 0));
+      const rest = Math.max(0, Math.round(Number(entry.restDuration) || 0));
+      const duration = focus + rest;
+      const endDate = new Date(entry.endTime);
+      const safeEndDate = Number.isNaN(endDate.getTime()) ? now : endDate;
+      const endIso = safeEndDate.toISOString();
+      const startDate = new Date(entry.startTime);
+      const startIso = !Number.isNaN(startDate.getTime())
+        ? startDate.toISOString()
+        : inferSessionStartTime(endIso, focus, duration);
+
+      let localEnd = new Date(safeEndDate);
+      if (state.timezone) {
+        try {
+          localEnd = new Date(safeEndDate.toLocaleString('en-US', { timeZone: state.timezone }));
+        } catch {}
+      }
+      const assignedDateStr = getSettlementDay(localEnd, state.timeSettings);
+      const addedProgress = getAddedProgress(
+        state.includeRestTimeInTasks,
+        focus || duration,
+        rest,
+        state.standardSessionMinutes,
+        state.standardRestMinutes
       );
-      
-      // Update quests tracking since new sessions are in history
-      const now = getNow();
+
+      let coinsEarned = 0;
+      let xpEarned = 0;
+      if (grantRewards) {
+        let baseXP = 100;
+        let baseCoins = 10;
+        if (state.devModeEnabled) {
+          baseXP = state.devXpMode === 'random'
+            ? Math.floor((state.devMinXP ?? 50) + Math.random() * ((state.devMaxXP ?? 150) - (state.devMinXP ?? 50) + 1))
+            : (state.devBaseXP ?? 100);
+          baseCoins = state.devCoinMode === 'fixed'
+            ? (state.devBaseCoins ?? 10)
+            : Math.floor((state.devMinCoins ?? 5) + Math.random() * ((state.devMaxCoins ?? 15) - (state.devMinCoins ?? 5) + 1));
+        } else {
+          baseCoins = Math.floor(Math.random() * 11) + 5;
+        }
+        if (state.activeTalents.includes('a1')) baseXP *= 1.1;
+        if (state.activeTalents.includes('b1')) baseCoins *= 1.15;
+        const progressMultiplier = Math.max(1, Math.floor(addedProgress));
+        xpEarned = Math.floor(baseXP * progressMultiplier);
+        coinsEarned = Math.ceil(baseCoins * progressMultiplier);
+        totalXpEarned += xpEarned;
+        totalCoinsEarned += coinsEarned;
+      }
+
+      const trimmedNote = entry.note?.trim() || undefined;
+      const entryDistractions = entry.distractions
+        ? {
+            internal: Math.max(0, Math.round(Number(entry.distractions.internal) || 0)),
+            external: Math.max(0, Math.round(Number(entry.distractions.external) || 0)),
+            unavoidable: Math.max(0, Math.round(Number(entry.distractions.unavoidable) || 0)),
+          }
+        : { internal: 0, external: 0, unavoidable: 0 };
+      const session: StudySession = {
+        id: `${Math.random().toString(36).slice(2, 9)}${idx.toString(36)}`,
+        dungeonId,
+        duration,
+        focusDuration: focus,
+        restDuration: rest,
+        distractions: entryDistractions,
+        timestamp: endIso,
+        startTime: startIso,
+        endTime: endIso,
+        assignedDateStr,
+        coinsEarned,
+        xpEarned,
+        note: trimmedNote,
+        tags: getEffectiveDungeonTagIds(dungeonId, dungeons, majorDungeons),
+      };
+      newSessions.push(session);
+
+      if (assignedDateStr === todayStr) {
+        todayProgressToAdd += addedProgress;
+      }
+
+      if (dungeonId !== 'free_study') {
+        const targetDungeon = dungeons.find((d) => d.id === dungeonId);
+        if (targetDungeon) {
+          const inPeriod = !targetDungeon.isRoutine || isInCurrentRoutinePeriod(targetDungeon, endIso, resetHour);
+          if (inPeriod) {
+            const effectiveMins = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+            dungeonTimeToAdd[dungeonId] = (dungeonTimeToAdd[dungeonId] || 0) + effectiveMins;
+          }
+        }
+      }
+    });
+
+    // Update affected dungeons outside setState updater (StrictMode-safe)
+    const timePerRoom = getSessionUnitMinutes({
+      standardSessionMinutes: state.standardSessionMinutes,
+      standardRestMinutes: state.standardRestMinutes,
+      includeRestTimeInTasks: state.includeRestTimeInTasks,
+    });
+    const dungeonTargets = new Map<string, Dungeon>();
+    dungeons.forEach((d) => {
+      const addedMins = dungeonTimeToAdd[d.id];
+      if (!addedMins) return;
+      const newTotalFocusTime = (d.totalFocusTime || 0) + addedMins;
+      const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
+      const isCompleted = !d.isOpenEnded && targetMinutes > 0 && newTotalFocusTime >= targetMinutes;
+      dungeonTargets.set(d.id, {
+        ...d,
+        totalFocusTime: newTotalFocusTime,
+        status: isCompleted ? 'completed' : d.status,
+        completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt,
+      });
+    });
+
+    if (dungeonTargets.size > 0) {
+      setDungeons((prevDungeons) => prevDungeons.map((d) => dungeonTargets.get(d.id) || d));
+    }
+
+    setState((prev) => {
+      const mergedHistory = [...prev.history, ...newSessions].sort(
+        (a, b) => new Date(getSessionEndTime(b)).getTime() - new Date(getSessionEndTime(a)).getTime()
+      );
+      let newState: AppState = {
+        ...prev,
+        history: mergedHistory,
+      };
+
+      if (todayProgressToAdd > 0) {
+        newState.dailySessions = (prev.dailySessions || 0) + todayProgressToAdd;
+      }
+
+      if (totalCoinsEarned > 0) {
+        newState = processTransaction(
+          { ...newState, coins: prev.coins + totalCoinsEarned },
+          'coins',
+          totalCoinsEarned,
+          `Backfill Sessions (${newSessions.length})`
+        );
+      }
+
+      const { streak, lastStudyDate } = recalculateStreakAndLastStudyDate(mergedHistory, prev.timeSettings);
+      newState.streak = streak;
+      newState.lastStudyDate = lastStudyDate;
+
+      // Mirror any notes written on backfilled sessions into their day's journal
+      const sessionsWithNotes = newSessions.filter((s) => s.note && s.note.trim().length > 0);
+      if (sessionsWithNotes.length > 0) {
+        const nameOf = (dungeonId: string) => resolveDungeonName(dungeonId, dungeons, majorDungeons);
+        const logs: Record<string, DailyLog> = { ...(newState.dailyLogs || {}) };
+        sessionsWithNotes.forEach((s) => {
+          const day = s.assignedDateStr || getSettlementDay(new Date(getSessionEndTime(s)), prev.timeSettings);
+          const key = keyForSession(s, nameOf);
+          const currentReflection = logs[day]?.reflection || '';
+          const nextReflection = upsertNoteLine(currentReflection, key, s.note || '');
+          if (nextReflection !== currentReflection) {
+            logs[day] = {
+              rating: 3,
+              ...(logs[day] || {}),
+              reflection: nextReflection,
+            };
+          }
+        });
+        newState.dailyLogs = logs;
+      }
+
       newState = recalculateQuestProgressFromHistory(newState, now);
-      
       return newState;
     });
-  }, [getNow, dungeons, majorDungeons]);
+
+    if (totalXpEarned > 0) {
+      addXP(totalXpEarned);
+    }
+  }, [state, dungeons, majorDungeons, setDungeons, getNow, addXP]);
 
   const bulkDeleteSessions = useCallback((data: { startTime?: string; endTime?: string; sessionIds?: string[] }) => {
     /**
@@ -2770,7 +3056,7 @@ useCallback((amount: number) => {
       const start = new Date(data.startTime).getTime();
       const end = new Date(data.endTime).getTime();
       sessionsToDelete = state.history.filter((s) => {
-        const ts = new Date(s.timestamp).getTime();
+        const ts = new Date(getSessionEndTime(s)).getTime();
         return ts >= start && ts <= end;
       });
     }
@@ -2783,7 +3069,6 @@ useCallback((amount: number) => {
     let totalCoinsToReverse = 0;
     let totalTalentPointsToReverse = 0;
 
-    const dungeonProgressToReverse: Record<string, number> = {};
     const dungeonTimeToReverse: Record<string, number> = {};
 
     sessionsToDelete.forEach((session) => {
@@ -2791,24 +3076,28 @@ useCallback((amount: number) => {
       if (session.coinsEarned > 0) totalCoinsToReverse += session.coinsEarned;
 
       if (session.dungeonId && session.dungeonId !== 'free_study') {
-        const addedProgress = getAddedProgress(state.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, state.standardSessionMinutes, state.standardRestMinutes);
         const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
 
-        dungeonProgressToReverse[session.dungeonId] = (dungeonProgressToReverse[session.dungeonId] || 0) + addedProgress;
         dungeonTimeToReverse[session.dungeonId] = (dungeonTimeToReverse[session.dungeonId] || 0) + actualDuration;
       }
     });
 
+    const timePerRoom = getSessionUnitMinutes({
+      standardSessionMinutes: state.standardSessionMinutes,
+      standardRestMinutes: state.standardRestMinutes,
+      includeRestTimeInTasks: state.includeRestTimeInTasks
+    });
+
     const dungeonTargets = new Map<string, Dungeon>();
     dungeons.forEach((d) => {
-      const progress = dungeonProgressToReverse[d.id];
+      const progress = dungeonTimeToReverse[d.id];
       if (!progress) return;
 
-      const newCompleted = Math.max(0, d.completedSessions - progress);
-      const newTotalFocusTime = Math.max(0, (d.totalFocusTime || 0) - (dungeonTimeToReverse[d.id] || 0));
+      const newTotalFocusTime = Math.max(0, (d.totalFocusTime || 0) - progress);
       let newStatus = d.status;
+      const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
 
-      if (d.status === 'completed' && !d.isOpenEnded && newCompleted < d.totalSessions) {
+      if (d.status === 'completed' && !d.isOpenEnded && newTotalFocusTime < targetMinutes) {
         newStatus = 'active';
         if (d.rewardXP > 0) totalXpToReverse += d.rewardXP;
         if (d.rewardCoins > 0) totalCoinsToReverse += d.rewardCoins;
@@ -2820,7 +3109,7 @@ useCallback((amount: number) => {
         });
       }
 
-      dungeonTargets.set(d.id, { ...d, completedSessions: newCompleted, totalFocusTime: newTotalFocusTime, status: newStatus });
+      dungeonTargets.set(d.id, { ...d, totalFocusTime: newTotalFocusTime, status: newStatus });
     });
 
     if (dungeonTargets.size > 0) {
@@ -2904,7 +3193,7 @@ useCallback((amount: number) => {
       prev.history
         .filter(session => sessionIdsToDelete.has(session.id))
         .forEach(session => {
-          const sessionDay = getSettlementDay(new Date(session.timestamp), prev.timeSettings);
+          const sessionDay = getSettlementDay(new Date(getSessionEndTime(session)), prev.timeSettings);
           if (sessionDay === todayStr) {
             const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
             todaySessionsProgressToReverse += addedProgress;
@@ -2926,26 +3215,214 @@ useCallback((amount: number) => {
   }, [state, dungeons, setDungeons, getNow]);
 
   const bulkUpdateSessions = useCallback((sessionIds: string[], updates: Partial<StudySession> | ((session: StudySession) => Partial<StudySession>)) => {
-    setState(prev => {
-      const idSet = new Set(sessionIds);
-      let newState = { ...prev };
-      
-      const newHistory = prev.history.map(s => {
-        if (!idSet.has(s.id)) return s;
-        const currentUpdates = typeof updates === 'function' ? updates(s) : updates;
-        const updated = { ...s, ...currentUpdates };
-        if (currentUpdates.focusDuration !== undefined || currentUpdates.restDuration !== undefined) {
-          const focus = currentUpdates.focusDuration !== undefined ? currentUpdates.focusDuration : (s.focusDuration || 0);
-          const rest = currentUpdates.restDuration !== undefined ? currentUpdates.restDuration : (s.restDuration || 0);
-          updated.duration = focus + rest;
+    if (!sessionIds || sessionIds.length === 0) return;
+    const idSet = new Set(sessionIds);
+    const affectedBefore = state.history.filter((s) => idSet.has(s.id));
+    if (affectedBefore.length === 0) return;
+
+    const now = getNow();
+    const todayStr = getSettlementDay(now, state.timeSettings);
+    const resetHour = state.timeSettings?.night.end || 0;
+
+    const timePerRoom = getSessionUnitMinutes({
+      standardSessionMinutes: state.standardSessionMinutes,
+      standardRestMinutes: state.standardRestMinutes,
+      includeRestTimeInTasks: state.includeRestTimeInTasks,
+    });
+
+    const getProgress = (sess: StudySession) =>
+      getAddedProgress(
+        state.includeRestTimeInTasks,
+        sess.focusDuration || sess.duration,
+        sess.restDuration,
+        state.standardSessionMinutes,
+        state.standardRestMinutes
+      );
+
+    // Pre-compute updated sessions and all derived deltas outside setState (StrictMode-safe)
+    const updatedById = new Map<string, StudySession>();
+    const dungeonDeltaMinutes: Record<string, number> = {};
+    let dailySessionsDiff = 0;
+
+    affectedBefore.forEach((session) => {
+      const rawUpdates = typeof updates === 'function' ? updates(session) : updates;
+      const normalizedUpdates: Partial<StudySession> = { ...rawUpdates };
+
+      if (normalizedUpdates.endTime !== undefined && normalizedUpdates.timestamp === undefined) {
+        normalizedUpdates.timestamp = normalizedUpdates.endTime;
+      } else if (normalizedUpdates.timestamp !== undefined && normalizedUpdates.endTime === undefined) {
+        normalizedUpdates.endTime = normalizedUpdates.timestamp;
+        if (normalizedUpdates.startTime === undefined) {
+          const oldEndMs = new Date(getSessionEndTime(session)).getTime();
+          const newEndMs = new Date(normalizedUpdates.timestamp).getTime();
+          const oldStartMs = new Date(getSessionStartTime(session)).getTime();
+          if (Number.isFinite(oldEndMs) && Number.isFinite(newEndMs) && Number.isFinite(oldStartMs)) {
+            normalizedUpdates.startTime = new Date(oldStartMs + (newEndMs - oldEndMs)).toISOString();
+          } else {
+            normalizedUpdates.startTime = inferSessionStartTime(
+              normalizedUpdates.timestamp,
+              normalizedUpdates.focusDuration ?? session.focusDuration,
+              normalizedUpdates.duration ?? session.duration
+            );
+          }
         }
-        return updated;
+      }
+
+      const updated: StudySession = { ...session, ...normalizedUpdates };
+      if (normalizedUpdates.focusDuration !== undefined || normalizedUpdates.restDuration !== undefined) {
+        const focus = normalizedUpdates.focusDuration !== undefined ? normalizedUpdates.focusDuration : (session.focusDuration || 0);
+        const rest = normalizedUpdates.restDuration !== undefined ? normalizedUpdates.restDuration : (session.restDuration || 0);
+        updated.duration = focus + rest;
+      }
+
+      const oldEndTime = getSessionEndTime(session);
+      const newEndTime = getSessionEndTime(updated);
+      const oldSessionDay = getSettlementDay(new Date(oldEndTime), state.timeSettings);
+      const newSessionDay = getSettlementDay(new Date(newEndTime), state.timeSettings);
+      if ((normalizedUpdates.endTime !== undefined || normalizedUpdates.timestamp !== undefined) && oldSessionDay !== newSessionDay) {
+        updated.assignedDateStr = newSessionDay;
+      }
+
+      if (normalizedUpdates.dungeonId !== undefined && normalizedUpdates.dungeonId !== session.dungeonId) {
+        updated.tags = getEffectiveDungeonTagIds(updated.dungeonId || 'free_study', dungeons, majorDungeons);
+      }
+
+      updatedById.set(session.id, updated);
+
+      // Accumulate dungeon time deltas
+      const oldDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+      const newDuration = getSessionEffectiveMinutes(updated, !!state.includeRestTimeInTasks);
+
+      if (session.dungeonId && session.dungeonId !== 'free_study') {
+        const oldDungeon = dungeons.find((d) => d.id === session.dungeonId);
+        if (oldDungeon) {
+          const wasInPeriod = !oldDungeon.isRoutine || isInCurrentRoutinePeriod(oldDungeon, oldEndTime, resetHour);
+          if (wasInPeriod) {
+            dungeonDeltaMinutes[oldDungeon.id] = (dungeonDeltaMinutes[oldDungeon.id] || 0) - oldDuration;
+          }
+        }
+      }
+      if (updated.dungeonId && updated.dungeonId !== 'free_study') {
+        const newDungeon = dungeons.find((d) => d.id === updated.dungeonId);
+        if (newDungeon) {
+          const nowInPeriod = !newDungeon.isRoutine || isInCurrentRoutinePeriod(newDungeon, newEndTime, resetHour);
+          if (nowInPeriod) {
+            dungeonDeltaMinutes[newDungeon.id] = (dungeonDeltaMinutes[newDungeon.id] || 0) + newDuration;
+          }
+        }
+      }
+
+      // Accumulate dailySessions diff
+      const oldProgress = getProgress(session);
+      const newProgress = getProgress(updated);
+      if (oldSessionDay === todayStr && newSessionDay === todayStr) {
+        dailySessionsDiff += newProgress - oldProgress;
+      } else if (oldSessionDay === todayStr && newSessionDay !== todayStr) {
+        dailySessionsDiff -= oldProgress;
+      } else if (oldSessionDay !== todayStr && newSessionDay === todayStr) {
+        dailySessionsDiff += newProgress;
+      }
+    });
+
+    // Apply dungeon updates once
+    const dungeonTargets = new Map<string, Dungeon>();
+    dungeons.forEach((d) => {
+      const delta = dungeonDeltaMinutes[d.id];
+      if (!delta) return;
+      const newFocusTime = Math.max(0, (d.totalFocusTime || 0) + delta);
+      const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
+      const isCompleted = !d.isOpenEnded && targetMinutes > 0 && newFocusTime >= targetMinutes;
+      const nextStatus: Dungeon['status'] = isCompleted
+        ? 'completed'
+        : d.status === 'completed' && !d.isOpenEnded && newFocusTime < targetMinutes
+          ? 'active'
+          : d.status;
+      if (newFocusTime !== (d.totalFocusTime || 0) || nextStatus !== d.status) {
+        dungeonTargets.set(d.id, {
+          ...d,
+          totalFocusTime: newFocusTime,
+          status: nextStatus,
+          completedAt: isCompleted && d.status !== 'completed' ? now.toISOString() : d.completedAt,
+        });
+      }
+    });
+
+    if (dungeonTargets.size > 0) {
+      setDungeons((prevDungeons) => prevDungeons.map((d) => dungeonTargets.get(d.id) || d));
+    }
+
+    setState((prev) => {
+      const newHistory = prev.history.map((s) => updatedById.get(s.id) || s);
+      let newState: AppState = { ...prev, history: newHistory };
+
+      if (dailySessionsDiff !== 0) {
+        newState.dailySessions = Math.max(0, (prev.dailySessions || 0) + dailySessionsDiff);
+      }
+
+      const { streak, lastStudyDate } = recalculateStreakAndLastStudyDate(newHistory, prev.timeSettings);
+      newState.streak = streak;
+      newState.lastStudyDate = lastStudyDate;
+
+      // Keep journal note lines in sync for moved/reassigned/edited sessions
+      const nameOf = (dungeonId: string) => resolveDungeonName(dungeonId, dungeons, majorDungeons);
+      let logsTouched = false;
+      const logs: Record<string, DailyLog> = { ...(prev.dailyLogs || {}) };
+
+      affectedBefore.forEach((session) => {
+        const updated = updatedById.get(session.id);
+        if (!updated) return;
+
+        const noteChanged = (updated.note || '').trim() !== (session.note || '').trim();
+        const lineKeyedBy =
+          updated.startTime !== session.startTime ||
+          updated.endTime !== session.endTime ||
+          updated.timestamp !== session.timestamp ||
+          updated.focusDuration !== session.focusDuration ||
+          updated.duration !== session.duration ||
+          updated.dungeonId !== session.dungeonId;
+
+        if (!noteChanged && !lineKeyedBy) return;
+        if (!noteChanged && !(updated.note || '').trim() && !(session.note || '').trim()) return;
+
+        const beforeDay = getSettlementDay(new Date(getSessionEndTime(session)), prev.timeSettings);
+        const afterDay = getSettlementDay(new Date(getSessionEndTime(updated)), prev.timeSettings);
+        const beforeKey = keyForSession(session, nameOf);
+        const afterKey = keyForSession(updated, nameOf);
+        const lineMoved =
+          beforeDay !== afterDay ||
+          beforeKey.timeStr !== afterKey.timeStr ||
+          beforeKey.durationMin !== afterKey.durationMin ||
+          beforeKey.dungeonName !== afterKey.dungeonName;
+
+        if (lineMoved && logs[beforeDay]) {
+          const oldReflection = logs[beforeDay].reflection || '';
+          const stripped = removeNoteLine(oldReflection, beforeKey);
+          if (stripped !== oldReflection) {
+            logs[beforeDay] = { ...logs[beforeDay], reflection: stripped };
+            logsTouched = true;
+          }
+        }
+
+        const targetReflection = logs[afterDay]?.reflection || '';
+        const nextReflection = upsertNoteLine(targetReflection, afterKey, updated.note || '');
+        if (nextReflection !== targetReflection) {
+          logs[afterDay] = {
+            rating: 3,
+            ...(logs[afterDay] || {}),
+            reflection: nextReflection,
+          };
+          logsTouched = true;
+        }
       });
 
-      newState.history = newHistory;
+      if (logsTouched) {
+        newState.dailyLogs = logs;
+      }
+
+      newState = recalculateQuestProgressFromHistory(newState, now);
       return newState;
     });
-  }, []);
+  }, [state, dungeons, majorDungeons, setDungeons, getNow]);
 
   return {
     state,

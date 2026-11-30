@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sword, Coffee, Play, Pause, RotateCcw, SkipForward, Trophy, Zap, Coins, Brain, Wind, Package, PenLine } from 'lucide-react';
-import { cn, type DungeonProgress } from '../../lib/utils';
+import { cn, getSessionEndTime, type DungeonProgress } from '../../lib/utils';
 import { Dungeon, RewardCard, StudySession } from '../../types';
 import { useTimerStore } from '../../hooks/useTimerStore';
 import { resolveNoteTargetSession } from '../../lib/sessionJournalSync';
@@ -218,7 +218,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
     if (!target) return;
     onSaveNote(
       target.id,
-      new Date(target.timestamp).getTime(),
+      new Date(getSessionEndTime(target)).getTime(),
       target.duration,
       currentDungeon?.name || 'Free Study',
       newNote

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { 
   Target, 
   ChevronRight, 
@@ -61,12 +61,32 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
     });
   }, [majorDungeons, includeCompleted, filterMode]);
 
-  // Expand all by default when loaded or searching
+  // Expand all by default when loaded or searching. The previous effect reset
+  // `expandedNodes` on every `activeMajors`/`activeDungeons` reference change —
+  // those are `useMemo` arrays that get recreated whenever `dungeons` changes,
+  // which happens on the very "select a target" action that closes this panel.
+  // The reset then raced the closing panel and re-expanded everything, and in
+  // the `matchTriggerWidth` caller it also re-measured the anchor width, which
+  // together read as a one-frame page jitter. Debounce it to the actual set of
+  // node ids: only re-initialise when that set changes, and only expand the
+  // nodes that are not already tracked, so a user's manual collapse survives a
+  // parent re-render.
+  const trackedIdSetRef = useRef<string | null>(null);
   React.useEffect(() => {
-    const initialExpanded: Record<string, boolean> = {};
-    activeMajors.forEach(m => { initialExpanded[m.id] = true; });
-    activeDungeons.forEach(d => { initialExpanded[d.id] = true; });
-    setExpandedNodes(initialExpanded);
+    const ids = [
+      ...activeMajors.map((m) => m.id),
+      ...activeDungeons.map((d) => d.id),
+    ];
+    const signature = ids.join('\u0000');
+    if (trackedIdSetRef.current === signature) return;
+    trackedIdSetRef.current = signature;
+    setExpandedNodes((prev) => {
+      const next: Record<string, boolean> = { ...prev };
+      ids.forEach((id) => {
+        if (!(id in next)) next[id] = true;
+      });
+      return next;
+    });
   }, [activeMajors, activeDungeons]);
 
   const toggleExpand = (id: string, e: React.MouseEvent) => {
@@ -133,8 +153,14 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
           )}
           style={{ paddingLeft: `${Math.max(8, depthLevel * 14)}px` }}
           onClick={() => {
-            onSelect({ id: tier.id, name: tier.name, parentName, depth: tierDepth });
-            if (onClose) onClose();
+            if (hasChildren) {
+              // A tier with children is a summary node — expand/collapse it
+              // instead of picking it as an active timer target.
+              setExpandedNodes(prev => ({ ...prev, [tier.id]: !prev[tier.id] }));
+            } else {
+              onSelect({ id: tier.id, name: tier.name, parentName, depth: tierDepth });
+              if (onClose) onClose();
+            }
           }}
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -183,11 +209,12 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
                   </span>
                 );
               }
-              const displayCompleted = Math.round(stats.completedSessions);
-              const displayTotal = Math.round(stats.totalSessions);
+              const fmt = (mins: number) => mins < 60
+                ? `${Math.round(mins)}m`
+                : `${Math.floor(mins / 60)}h${mins % 60 ? ` ${Math.round(mins % 60)}m` : ''}`;
               return (
                 <span className={stats.hasChildren ? "text-indigo-300/90" : "text-slate-500 group-hover:text-indigo-300"}>
-                  {displayCompleted}/{displayTotal}
+                  {fmt(stats.completedMinutes)}/{fmt(stats.targetMinutes)}
                 </span>
               );
             })()}

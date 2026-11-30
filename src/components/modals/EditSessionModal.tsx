@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
-import { X, Edit2, Check, Clock, Brain, Wind, Zap, Hash, RotateCcw, Target, ChevronDown } from 'lucide-react';
+import { X, Edit2, Check, Clock, Brain, Wind, Zap, Hash, RotateCcw, Target, ChevronDown, PencilLine } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { StudySession, Dungeon, MajorDungeon } from '../../types';
-import { cn } from '../../lib/utils';
+import { cn, getSessionStartTime, getSessionEndTime } from '../../lib/utils';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 
@@ -28,7 +28,12 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
   allHashtags = []
 }) => {
   const [dungeonId, setDungeonId] = useState('free_study');
-  const [timestamp, setTimestamp] = useState('');
+  const [startTimeInput, setStartTimeInput] = useState('');
+  const [endTimeInput, setEndTimeInput] = useState('');
+  const [initialStartTimeInput, setInitialStartTimeInput] = useState('');
+  const [initialEndTimeInput, setInitialEndTimeInput] = useState('');
+  const [flashedField, setFlashedField] = useState<'start' | 'end' | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
   const [focusDuration, setFocusDuration] = useState<number>(25);
   const [restDuration, setRestDuration] = useState<number>(5);
   const [internalDistractions, setInternalDistractions] = useState<number>(0);
@@ -37,13 +42,29 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
   const [note, setNote] = useState('');
 
   useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (session && isOpen) {
       setDungeonId(session.dungeonId || 'free_study');
       try {
-        setTimestamp(format(parseISO(session.timestamp), "yyyy-MM-dd'T'HH:mm"));
+        const initStart = format(parseISO(getSessionStartTime(session)), "yyyy-MM-dd'T'HH:mm");
+        const initEnd = format(parseISO(getSessionEndTime(session)), "yyyy-MM-dd'T'HH:mm");
+        setStartTimeInput(initStart);
+        setEndTimeInput(initEnd);
+        setInitialStartTimeInput(initStart);
+        setInitialEndTimeInput(initEnd);
       } catch {
-        setTimestamp(format(new Date(), "yyyy-MM-dd'T'HH:mm"));
+        const fallback = format(new Date(), "yyyy-MM-dd'T'HH:mm");
+        setStartTimeInput(fallback);
+        setEndTimeInput(fallback);
+        setInitialStartTimeInput(fallback);
+        setInitialEndTimeInput(fallback);
       }
+      setFlashedField(null);
       setFocusDuration(session.focusDuration !== undefined ? session.focusDuration : (session.duration || 0));
       setRestDuration(session.restDuration !== undefined ? session.restDuration : 0);
       setInternalDistractions(session.distractions?.internal || 0);
@@ -54,6 +75,14 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
   }, [session, isOpen]);
 
   if (!isOpen || !session) return null;
+
+  const isTimeRangeInvalid = Boolean(
+    startTimeInput &&
+    endTimeInput &&
+    !Number.isNaN(new Date(startTimeInput).getTime()) &&
+    !Number.isNaN(new Date(endTimeInput).getTime()) &&
+    new Date(endTimeInput).getTime() < new Date(startTimeInput).getTime()
+  );
 
   const selectedDungeon = dungeonId !== 'free_study'
     ? (dungeons.find(d => d.id === dungeonId) || majorDungeons.find(m => m.id === dungeonId))
@@ -66,24 +95,32 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
   const formattedRate = distractionRate < 0.1 ? distractionRate.toFixed(2) : (distractionRate >= 10 ? Math.round(distractionRate).toString() : distractionRate.toFixed(1));
 
   const handleSave = () => {
+    if (isTimeRangeInvalid) return;
+
     const updatedDistractions = {
       internal: Number(internalDistractions) || 0,
       external: Number(externalDistractions) || 0,
       unavoidable: Number(unavoidableDistractions) || 0
     };
 
-    let isoTimestamp = session.timestamp;
+    let isoStartTime = getSessionStartTime(session);
+    let isoEndTime = getSessionEndTime(session);
     try {
-      if (timestamp) {
-        isoTimestamp = new Date(timestamp).toISOString();
+      if (startTimeInput) {
+        isoStartTime = new Date(startTimeInput).toISOString();
+      }
+      if (endTimeInput) {
+        isoEndTime = new Date(endTimeInput).toISOString();
       }
     } catch (e) {
-      console.error('Invalid timestamp format:', e);
+      console.error('Invalid session time format:', e);
     }
 
     onSave(session.id, {
       dungeonId,
-      timestamp: isoTimestamp,
+      startTime: isoStartTime,
+      endTime: isoEndTime,
+      timestamp: isoEndTime,
       focusDuration: Number(focusDuration) || 0,
       restDuration: Number(restDuration) || 0,
       duration: totalDuration,
@@ -103,6 +140,44 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
     setInternalDistractions(0);
     setExternalDistractions(0);
     setUnavoidableDistractions(0);
+  };
+
+  const triggerFlash = (field: 'start' | 'end') => {
+    setFlashedField(field);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashedField(null), 900);
+  };
+
+  const canCalcFromEnd = Boolean(endTimeInput && !Number.isNaN(new Date(endTimeInput).getTime()));
+  const canCalcFromStart = Boolean(startTimeInput && !Number.isNaN(new Date(startTimeInput).getTime()));
+  const isStartChanged = startTimeInput !== initialStartTimeInput;
+  const isEndChanged = endTimeInput !== initialEndTimeInput;
+
+  const handleAutoStartFromEnd = () => {
+    if (!canCalcFromEnd) return;
+    const endMs = new Date(endTimeInput).getTime();
+    const focusMin = Math.max(0, Number(focusDuration) || 0);
+    setStartTimeInput(format(new Date(endMs - focusMin * 60_000), "yyyy-MM-dd'T'HH:mm"));
+    triggerFlash('start');
+  };
+
+  const handleAutoEndFromStart = () => {
+    if (!canCalcFromStart) return;
+    const startMs = new Date(startTimeInput).getTime();
+    const focusMin = Math.max(0, Number(focusDuration) || 0);
+    setEndTimeInput(format(new Date(startMs + focusMin * 60_000), "yyyy-MM-dd'T'HH:mm"));
+    triggerFlash('end');
+  };
+
+  const canCalcFocusFromSpan = canCalcFromStart && canCalcFromEnd && !isTimeRangeInvalid;
+
+  const handleAutoFocusFromSpan = () => {
+    if (!canCalcFocusFromSpan) return;
+    const startMs = new Date(startTimeInput).getTime();
+    const endMs = new Date(endTimeInput).getTime();
+    const spanMins = Math.round((endMs - startMs) / 60_000);
+    const restMins = Math.max(0, Number(restDuration) || 0);
+    setFocusDuration(Math.max(0, spanMins - restMins));
   };
 
   return createPortal(
@@ -214,16 +289,72 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-300 flex items-center gap-2">
-                    <Clock size={15} className="text-indigo-400" />
-                    Start Time
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-300 flex items-center gap-2">
+                      <Clock size={15} className="text-indigo-400" />
+                      Start Time
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleAutoStartFromEnd}
+                      disabled={!canCalcFromEnd}
+                      title={`Calculate from End Time (−${Math.max(0, Number(focusDuration) || 0)}m Focus)`}
+                      className="text-xs text-slate-500 hover:text-indigo-400 transition-colors font-medium flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <PencilLine size={12} />
+                      Auto from End
+                    </button>
+                  </div>
                   <input
                     type="datetime-local"
-                    value={timestamp}
-                    onChange={(e) => setTimestamp(e.target.value)}
-                    className="w-full bg-slate-950/70 border border-slate-800 rounded-xl py-2.5 px-3.5 text-sm text-white focus:border-indigo-500 outline-none transition-all font-mono"
+                    value={startTimeInput}
+                    onChange={(e) => setStartTimeInput(e.target.value)}
+                    className={cn(
+                      "w-full bg-slate-950/70 border rounded-xl py-2.5 px-3.5 text-sm outline-none transition-all font-mono",
+                      isStartChanged || flashedField === 'start'
+                        ? "text-indigo-400 font-semibold border-indigo-500/50 focus:border-indigo-500"
+                        : "text-white border-slate-800 focus:border-indigo-500",
+                      flashedField === 'start' && "ring-2 ring-indigo-500/30"
+                    )}
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-300 flex items-center gap-2">
+                      <Clock size={15} className="text-emerald-400" />
+                      End Time
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleAutoEndFromStart}
+                      disabled={!canCalcFromStart}
+                      title={`Calculate from Start Time (+${Math.max(0, Number(focusDuration) || 0)}m Focus)`}
+                      className="text-xs text-slate-500 hover:text-indigo-400 transition-colors font-medium flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <PencilLine size={12} />
+                      Auto from Start
+                    </button>
+                  </div>
+                  <input
+                    type="datetime-local"
+                    value={endTimeInput}
+                    onChange={(e) => setEndTimeInput(e.target.value)}
+                    className={cn(
+                      "w-full bg-slate-950/70 border rounded-xl py-2.5 px-3.5 text-sm outline-none transition-all font-mono",
+                      isTimeRangeInvalid
+                        ? "text-rose-400 font-semibold border-rose-500/70 focus:border-rose-500"
+                        : isEndChanged || flashedField === 'end'
+                          ? "text-emerald-400 font-semibold border-emerald-500/50 focus:border-emerald-500"
+                          : "text-white border-slate-800 focus:border-emerald-500",
+                      !isTimeRangeInvalid && flashedField === 'end' && "ring-2 ring-emerald-500/30"
+                    )}
+                  />
+                  {isTimeRangeInvalid && (
+                    <p className="text-[11px] text-rose-400 font-medium">
+                      End time cannot be earlier than start time.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -231,9 +362,21 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
               <div className="bg-slate-800/20 rounded-2xl p-4 sm:p-5 border border-slate-700/30 space-y-5">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-indigo-400 block">
-                      Focus Time (min)
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-indigo-400">
+                        Focus Time (min)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAutoFocusFromSpan}
+                        disabled={!canCalcFocusFromSpan}
+                        title="Calculate as End − Start − Rest"
+                        className="text-xs text-slate-500 hover:text-indigo-400 transition-colors font-medium flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <PencilLine size={12} />
+                        Auto
+                      </button>
+                    </div>
                     <SpinnerInput
                       value={focusDuration}
                       onChange={(val) => setFocusDuration(typeof val === 'number' ? Math.max(0, val) : 0)}
@@ -399,7 +542,13 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
               <button
                 type="button"
                 onClick={handleSave}
-                className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-widest text-sm transition-all shadow-lg shadow-indigo-500/20 flex items-center justify-center gap-2 shrink-0"
+                disabled={isTimeRangeInvalid}
+                className={cn(
+                  "w-full py-4 rounded-2xl font-black uppercase tracking-widest text-sm transition-all flex items-center justify-center gap-2 shrink-0",
+                  isTimeRangeInvalid
+                    ? "bg-slate-800 text-slate-500 cursor-not-allowed"
+                    : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-500/20"
+                )}
               >
                 <Check size={18} />
                 Save Changes

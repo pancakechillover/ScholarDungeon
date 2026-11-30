@@ -1,5 +1,5 @@
 import { StudySession, Team, TeamMember } from '../types';
-import { getSessionEffectiveMinutes } from './utils';
+import { getSessionEffectiveMinutes, getSessionEndTime } from './utils';
 
 export function getCycleKey(targetType?: string, resetTimeStr = '00:00', date: Date = new Date()): string {
   const type = targetType || 'total_time';
@@ -112,8 +112,9 @@ export function calculateUserCycleFocus(
   const endTime = end.getTime();
 
   const matchingMinutes = history.reduce((acc, s) => {
-    if (!s.timestamp) return acc;
-    const sessionTime = new Date(s.timestamp).getTime();
+    const endIso = getSessionEndTime(s);
+    if (!endIso) return acc;
+    const sessionTime = new Date(endIso).getTime();
     if (sessionTime >= startTime && sessionTime < endTime) {
       return acc + getSessionEffectiveMinutes(s, includeRestTimeInTasks);
     }

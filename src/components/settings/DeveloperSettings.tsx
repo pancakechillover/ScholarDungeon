@@ -17,7 +17,7 @@ interface DeveloperSettingsProps {
   /** Removes sessions together, so counters are reversed once, not per record. */
   onDeleteSessions?: (sessionIds: string[]) => void;
   /** Rewrites only timestamps; used by the audit's "adjust times" option. */
-  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string; startTime?: string; endTime?: string }[]) => void;
 }
 
 export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({

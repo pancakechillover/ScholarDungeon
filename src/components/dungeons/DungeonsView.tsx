@@ -40,7 +40,7 @@ interface DungeonsViewProps {
   unclaimedAchievementsCount: number;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   handleCreateMajor: (name: string, description: string, rewards?: DungeonReward[], isRoutine?: boolean, routineType?: 'daily' | 'weekly' | 'monthly', deadline?: string, tags?: string[]) => void;
-  handleCreateSub: (dungeon: Omit<Dungeon, 'id' | 'completedSessions' | 'status'>) => void;
+  handleCreateSub: (dungeon: Omit<Dungeon, 'id' | 'totalSessions' | 'completedSessions' | 'status'>) => void;
   handleUpdateMajor: (id: string, updates: Partial<MajorDungeon>) => void;
   handleUpdateSub: (id: string, updates: Partial<Dungeon>) => void;
   handleDeleteMajor: (id: string) => void;

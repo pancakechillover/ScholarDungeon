@@ -9,7 +9,7 @@ import remarkGfm from 'remark-gfm';
 import { format } from 'date-fns';
 import { DailyLog, ReflectionTemplate, AppState } from '../../../types';
 import { MOOD_OPTIONS } from '../../../constants';
-import { cn, getSessionEffectiveMinutes, getSettlementDay } from '../../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSettlementDay, getSessionEndTime } from '../../../lib/utils';
 import { getEffectiveTargetFocusMinutes } from '../../../lib/workstationUtils';
 import { playSound } from '../../../lib/sound';
 import { MoodSelector } from '../../common/MoodSelector';
@@ -130,8 +130,9 @@ export const DailyRecordCard: React.FC<DailyRecordCardProps> = ({
   // Compute day stats (Focus time, distractions, target hours) for dateStr
   const dayStats = useMemo(() => {
     const sessions = (state.history || []).filter(s => {
-      if (!s.timestamp) return false;
-      return getSettlementDay(new Date(s.timestamp), state.timeSettings) === dateStr;
+      const endIso = getSessionEndTime(s);
+      if (!endIso) return false;
+      return getSettlementDay(new Date(endIso), state.timeSettings) === dateStr;
     });
 
     let effectiveMinutes = 0;

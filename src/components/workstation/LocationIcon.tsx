@@ -21,22 +21,27 @@ export interface LocationIconOption {
   name: string;
   Icon: LucideIcon;
   colorClass: string;
+  hex: string;
 }
 
 export const LOCATION_ICON_OPTIONS: LocationIconOption[] = [
-  { id: 'home', name: 'Home / Room', Icon: Home, colorClass: 'text-amber-500' },
-  { id: 'building', name: 'Lab / Office', Icon: Building2, colorClass: 'text-indigo-400' },
-  { id: 'book', name: 'Library / Study', Icon: BookOpen, colorClass: 'text-emerald-400' },
-  { id: 'coffee', name: 'Cafe / Break', Icon: Coffee, colorClass: 'text-orange-400' },
-  { id: 'laptop', name: 'Tech / Desk', Icon: Laptop, colorClass: 'text-sky-400' },
-  { id: 'briefcase', name: 'Work / Business', Icon: Briefcase, colorClass: 'text-purple-400' },
-  { id: 'graduation-cap', name: 'Campus / School', Icon: GraduationCap, colorClass: 'text-rose-400' },
-  { id: 'trees', name: 'Park / Outdoor', Icon: Trees, colorClass: 'text-emerald-500' },
-  { id: 'sparkles', name: 'Focus / Quiet', Icon: Sparkles, colorClass: 'text-amber-400' },
-  { id: 'compass', name: 'Base / Studio', Icon: Compass, colorClass: 'text-teal-400' },
-  { id: 'atom', name: 'Science / Research', Icon: Atom, colorClass: 'text-cyan-400' },
-  { id: 'map-pin', name: 'General / Other', Icon: MapPin, colorClass: 'text-slate-400' },
+  { id: 'home', name: 'Home / Room', Icon: Home, colorClass: 'text-amber-500', hex: '#f59e0b' },
+  { id: 'building', name: 'Lab / Office', Icon: Building2, colorClass: 'text-indigo-400', hex: '#6366f1' },
+  { id: 'book', name: 'Library / Study', Icon: BookOpen, colorClass: 'text-emerald-400', hex: '#10b981' },
+  { id: 'coffee', name: 'Cafe / Break', Icon: Coffee, colorClass: 'text-orange-400', hex: '#f97316' },
+  { id: 'laptop', name: 'Tech / Desk', Icon: Laptop, colorClass: 'text-sky-400', hex: '#0ea5e9' },
+  { id: 'briefcase', name: 'Work / Business', Icon: Briefcase, colorClass: 'text-purple-400', hex: '#a855f7' },
+  { id: 'graduation-cap', name: 'Campus / School', Icon: GraduationCap, colorClass: 'text-rose-400', hex: '#fb7185' },
+  { id: 'trees', name: 'Park / Outdoor', Icon: Trees, colorClass: 'text-emerald-500', hex: '#059669' },
+  { id: 'sparkles', name: 'Focus / Quiet', Icon: Sparkles, colorClass: 'text-amber-400', hex: '#eab308' },
+  { id: 'compass', name: 'Base / Studio', Icon: Compass, colorClass: 'text-teal-400', hex: '#14b8a6' },
+  { id: 'atom', name: 'Science / Research', Icon: Atom, colorClass: 'text-cyan-400', hex: '#06b6d4' },
+  { id: 'map-pin', name: 'General / Other', Icon: MapPin, colorClass: 'text-slate-400', hex: '#94a3b8' },
 ];
+
+export function resolveLocationHex(locName?: string, customIcons?: Record<string, string>): string {
+  return resolveLocationIconOption(locName, customIcons).hex;
+}
 
 export function resolveLocationIconOption(locName?: string, customIcons?: Record<string, string>): LocationIconOption {
   if (locName && customIcons && customIcons[locName]) {

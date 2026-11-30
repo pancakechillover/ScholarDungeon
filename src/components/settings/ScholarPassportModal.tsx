@@ -624,6 +624,19 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                 </button>
               </div>
             </div>
+          ) : isAuthenticated && !syncCheckResult && (isVerifying || isSyncing) ? (
+            /* Loading Cloud Archive state — spinner while the comparison is fetched */
+            <div className="py-12 flex flex-col items-center justify-center gap-4">
+              <RefreshCw size={28} className="animate-spin text-indigo-400" />
+              <div className="text-center space-y-1">
+                <p className="text-sm font-bold text-white">
+                  {isVerifying ? 'Comparing Cloud Archive...' : 'Loading Cloud Archive...'}
+                </p>
+                <p className="text-xs text-slate-400">
+                  Retrieving your saved progress from the server
+                </p>
+              </div>
+            </div>
           ) : isAuthenticated && syncCheckResult ? (
             /* Cloud vs Local Comparison View */
             <div className="space-y-4">

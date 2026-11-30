@@ -203,3 +203,39 @@ test('a session created after the timer one wins, so the box edits the top row',
 test('empty history has no note target', () => {
   assert.strictEqual(resolveNoteTargetSession([], 'anything'), null);
 });
+
+test('new bullet format prints start–end span, configured focus minutes, and pipe separators', () => {
+  // Paused mid-session: wall-clock span is 40m (14:00–14:40), but configured focus is 25m
+  const paused = session({
+    startTime: '2026-03-02T06:00:00.000Z',
+    endTime: '2026-03-02T06:40:00.000Z',
+    timestamp: '2026-03-02T06:40:00.000Z',
+    focusDuration: 25,
+    restDuration: 5,
+    duration: 30,
+  });
+  const key = keyOf(paused);
+  const startClock = formatNoteTime(paused.startTime!);
+  const endClock = formatNoteTime(paused.endTime!);
+  assert.strictEqual(buildNotePrefix(key), `- ${startClock}–${endClock} 25m | 单词 | `);
+
+  const day = upsertNoteLine('', key, '中间暂停了15分钟 | 还能继续');
+  assert.strictEqual(day, `- ${startClock}–${endClock} 25m | 单词 | 中间暂停了15分钟 | 还能继续`);
+  assert.strictEqual(extractNoteForSession(day, key), '中间暂停了15分钟 | 还能继续');
+
+  const edited = day.replace('中间暂停了15分钟 | 还能继续', '改后的笔记');
+  const next = reconcileDayNotes([paused], edited, nameOf);
+  assert.strictEqual(next?.[0].note, '改后的笔记');
+});
+
+test('legacy journal lines with dashes keep reconciling against migrated start/end sessions', () => {
+  const migrated = session({
+    startTime: '2026-03-02T06:10:00.000Z',
+    endTime: '2026-03-02T06:35:00.000Z',
+    timestamp: '2026-03-02T06:35:00.000Z',
+  });
+  const legacyDay = `- ${formatNoteTime(migrated.endTime!)} - 25m - 单词 - 旧日记内容`;
+  assert.strictEqual(extractNoteForSession(legacyDay, keyOf(migrated)), '旧日记内容');
+  const next = reconcileDayNotes([migrated], legacyDay, nameOf);
+  assert.strictEqual(next?.[0].note, '旧日记内容');
+});

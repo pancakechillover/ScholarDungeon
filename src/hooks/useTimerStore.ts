@@ -21,12 +21,14 @@ export interface LastCompletedSessionInfo {
 
 interface TimerStore {
   timeLeft: number;
+  runStartTime: number | null;
   distractions: DistractionsState;
   activeRewardSession: ActiveRewardSession | null;
   showFocusPrompt: boolean;
   studyNote: string;
   lastCompletedSession: LastCompletedSessionInfo | null;
   setTimeLeft: (time: number) => void;
+  setRunStartTime: (ms: number | null) => void;
   _setDistractions: (distractions: DistractionsState | ((prev: DistractionsState) => DistractionsState)) => void;
   setActiveRewardSession: (session: ActiveRewardSession | null) => void;
   setShowFocusPrompt: (show: boolean) => void;
@@ -35,6 +37,17 @@ interface TimerStore {
 }
 
 const defaultDistractions = { internal: 0, external: 0, unavoidable: 0 };
+
+const loadRunStartTime = (): number | null => {
+  try {
+    const raw = localStorage.getItem('timer_runStartTime');
+    if (!raw) return null;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+};
 
 const loadLastCompletedSession = (): LastCompletedSessionInfo | null => {
   try {
@@ -47,6 +60,7 @@ const loadLastCompletedSession = (): LastCompletedSessionInfo | null => {
 
 export const useTimerStore = create<TimerStore>((set) => ({
   timeLeft: parseInt(localStorage.getItem('timer_timeLeft') || '1500', 10),
+  runStartTime: loadRunStartTime(),
   distractions: JSON.parse(localStorage.getItem('timer_distractions') || JSON.stringify(defaultDistractions)),
   activeRewardSession: null,
   showFocusPrompt: false,
@@ -55,6 +69,15 @@ export const useTimerStore = create<TimerStore>((set) => ({
   setTimeLeft: (time) => {
     localStorage.setItem('timer_timeLeft', time.toString());
     set({ timeLeft: time });
+  },
+  setRunStartTime: (ms) => {
+    if (ms !== null && Number.isFinite(ms)) {
+      localStorage.setItem('timer_runStartTime', Math.floor(ms).toString());
+      set({ runStartTime: Math.floor(ms) });
+    } else {
+      localStorage.removeItem('timer_runStartTime');
+      set({ runStartTime: null });
+    }
   },
   _setDistractions: (newDistractions) => set((state) => {
     const value = typeof newDistractions === 'function' ? newDistractions(state.distractions) : newDistractions;

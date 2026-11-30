@@ -1,4 +1,5 @@
 import { Dungeon, MajorDungeon, StudySession } from '../types';
+import { getSessionStartTime, getSessionEndTime } from './utils';
 
 /**
  * Session notes and the daily journal are the same text.
@@ -6,15 +7,18 @@ import { Dungeon, MajorDungeon, StudySession } from '../types';
  * Finishing a focus session lets you write a note; that note is stored on the
  * session and mirrored into the day's journal as a plain Markdown bullet:
  *
- *   - 14:35 - 25m - 单词 - 能记3组单词，第三组开始走神
+ *   - 14:10–14:35 25m | 单词 | 能记3组单词，第三组开始走神
  *
- * The bullet is the only place the two meet, so both directions go through
- * this module: the session writes the line, and editing the line writes the
- * session. No hidden markers — the user asked for the line to stay editable as
- * ordinary Markdown. Matching is therefore done on the numbers in the line
- * (time, minutes, dungeon name), falling back to the time alone, and a line
- * that has been rewritten beyond recognition is left untouched rather than
- * guessed at.
+ * The prefix carries the run's start and end clock times, then its duration,
+ * then the dungeon name, separated from the note by " | ". Legacy lines
+ * written before start/end time existed used a single end time and dashes:
+ *
+ *   - 14:35 - 25m - 单词 - note text
+ *
+ * Both are parsed so old journals keep reconciling. The bullet is the only
+ * place the two meet, so both directions go through this module. No hidden
+ * markers — the line stays editable as ordinary Markdown, and matching is done
+ * on the numbers (time, minutes, dungeon name), falling back to the time alone.
  */
 
 export interface NoteLineKey {
@@ -30,8 +34,17 @@ export function formatNoteTime(timestamp: string | number | Date): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+/** A run's "start–end" clock span for the note prefix. */
+export function formatNoteSpan(session: Pick<StudySession, 'timestamp' | 'startTime' | 'endTime'>): string {
+  const start = formatNoteTime(getSessionStartTime(session));
+  const end = formatNoteTime(getSessionEndTime(session));
+  if (!start) return end;
+  if (!end || start === end) return start;
+  return `${start}–${end}`;
+}
+
 export function buildNotePrefix(key: NoteLineKey): string {
-  return `- ${key.timeStr} - ${key.durationMin}m - ${key.dungeonName} - `;
+  return `- ${key.timeStr} ${key.durationMin}m | ${key.dungeonName} | `;
 }
 
 export function resolveDungeonName(
@@ -48,24 +61,42 @@ export function resolveDungeonName(
 }
 
 export function keyForSession(
-  session: Pick<StudySession, 'timestamp' | 'duration' | 'focusDuration' | 'restDuration' | 'dungeonId'>,
+  session: Pick<StudySession, 'timestamp' | 'startTime' | 'endTime' | 'duration' | 'focusDuration' | 'restDuration' | 'dungeonId'>,
   dungeonNameOf: (dungeonId: string) => string
 ): NoteLineKey {
+  const focusMin =
+    session.focusDuration !== undefined && session.focusDuration !== null
+      ? Number(session.focusDuration)
+      : Number(session.duration);
   return {
-    timeStr: formatNoteTime(session.timestamp),
-    durationMin: Number(session.duration) || 0,
+    timeStr: formatNoteSpan(session),
+    durationMin: Number.isFinite(focusMin) ? focusMin : 0,
     dungeonName: dungeonNameOf(session.dungeonId),
   };
 }
 
-// - 14:35 - 25m - 单词 - note text
+// - 14:10–14:35 25m | 单词 | note text
+// - 14:35 - 25m - 单词 - note text        ← legacy format (kept for old journals)
 // - 02:35 PM - 25m - 单词 - note text
-// - 下午02:35 - 25m - 单词 - note text   ← zh-CN, what the app actually writes
+// - 下午02:35 - 25m - 单词 - note text     ← zh-CN, what the app actually writes
 //
 // The clock is spelled by toLocaleTimeString, so the prefix can carry a day
 // period before the digits and an AM/PM after them. Both are tolerated; the
 // digits themselves are the only part compared.
-const NOTE_LINE_RE = /^-\s*(\D{0,3}\d{1,2}:\d{2}(?:\s*[AP]M)?)\s*-\s*(\d+)m\s*-\s*(.+?)\s*-\s?(.*)$/i;
+const CLOCK_PATTERN = String.raw`\D{0,3}\d{1,2}:\d{2}(?:\s*[AP]M)?`;
+const TIME_SPAN_PATTERN = `${CLOCK_PATTERN}(?:\\s*[-–—]\\s*${CLOCK_PATTERN})?`;
+
+// New format: `- 14:10–14:35 25m | 单词 | note`
+const NEW_NOTE_LINE_RE = new RegExp(
+  `^-\\s*(${TIME_SPAN_PATTERN})\\s+(\\d+)m\\s*\\|\\s*(.+?)\\s*\\|\\s?(.*)$`,
+  'i'
+);
+
+// Legacy format: `- 14:35 - 25m - 单词 - note` (single end time, dash separators)
+const LEGACY_NOTE_LINE_RE = new RegExp(
+  `^-\\s*(${TIME_SPAN_PATTERN})\\s*-\\s*(\\d+)m\\s*-\\s*(.+?)\\s*-\\s?(.*)$`,
+  'i'
+);
 
 interface ParsedNoteLine {
   index: number;
@@ -75,10 +106,16 @@ interface ParsedNoteLine {
   text: string;
 }
 
+/** The last clock in a time string is the run's end time (a span ends with it). */
+function endClockOf(time: string): string {
+  const m = time.match(/\d{1,2}:\d{2}(?:\s*[AP]M)?/gi);
+  return m && m.length ? m[m.length - 1].replace(/\s+/g, ' ').trim() : time.trim();
+}
+
 function parseNoteLines(reflection: string): ParsedNoteLine[] {
   const out: ParsedNoteLine[] = [];
   reflection.split('\n').forEach((line, index) => {
-    const m = line.match(NOTE_LINE_RE);
+    const m = line.match(NEW_NOTE_LINE_RE) || line.match(LEGACY_NOTE_LINE_RE);
     if (!m) return;
     out.push({
       index,
@@ -93,8 +130,13 @@ function parseNoteLines(reflection: string): ParsedNoteLine[] {
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** Same clock, however the locale spelled the spaces around AM/PM. */
-const sameTime = (a: string, b: string) => norm(a) === norm(b);
+/**
+ * A key's time and a parsed line's time match when they share the same *end*
+ * clock. New keys carry a "start–end" span; legacy lines carry only the end
+ * time — both resolve to the same last clock.
+ */
+const sameEndClock = (keyTime: string, lineTime: string) =>
+  norm(endClockOf(keyTime)) === norm(endClockOf(lineTime));
 
 /**
  * Exact match on time + minutes + dungeon first, then the same time alone —
@@ -109,12 +151,12 @@ function findParsedLine(
   const free = parsed.filter((p) => !used.has(p.index));
   const exact = free.find(
     (p) =>
-      sameTime(p.time, key.timeStr) &&
+      sameEndClock(key.timeStr, p.time) &&
       p.minutes === key.durationMin &&
       norm(p.dungeon) === norm(key.dungeonName)
   );
   if (exact) return exact;
-  const sameClock = free.filter((p) => sameTime(p.time, key.timeStr));
+  const sameClock = free.filter((p) => sameEndClock(key.timeStr, p.time));
   return sameClock.length === 1 ? sameClock[0] : null;
 }
 
@@ -197,7 +239,7 @@ export function resolveNoteTargetSession(
 ): StudySession | null {
   if (!history || history.length === 0) return null;
 
-  const time = (s: StudySession) => new Date(s.timestamp).getTime() || 0;
+  const time = (s: StudySession) => new Date(getSessionEndTime(s)).getTime() || 0;
   let newest = history[0];
   for (const s of history) if (time(s) > time(newest)) newest = s;
 

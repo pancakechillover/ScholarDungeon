@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { TimePicker } from '../common/TimePicker';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
-import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes } from '../../lib/utils';
+import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
@@ -254,6 +254,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
 
   // Calculate importable tasks: Yesterday's uncompleted agenda + Active expeditions with deadlines
   const importableTasks = useMemo(() => {
+    const timePerRoom = getSessionUnitMinutes(state);
     const targetDate = new Date(todayStr);
     const yesterdayDateStr = format(subDays(targetDate, 1), 'yyyy-MM-dd');
     const existingDungeonIds = new Set(startDayTodos.map(t => t.dungeonId).filter(Boolean));
@@ -302,7 +303,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
     // 2. Uncompleted expeditions with a deadline
     const activeDungeonsWithDeadline = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
-      if (d.completedSessions >= d.totalSessions && d.totalSessions > 0) return false;
+      if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
       const hasDeadline = (d.deadline && d.deadline.trim() !== '') || (parentMajor?.deadline && parentMajor.deadline.trim() !== '');
@@ -323,7 +324,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
     // 3. Uncompleted expeditions with routine attribute
     const activeRoutineDungeons = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
-      if (d.completedSessions >= d.totalSessions && d.totalSessions > 0) return false;
+      if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
       return Boolean(d.isRoutine || parentMajor?.isRoutine);
@@ -482,7 +483,9 @@ useMemo(() => {
   const streakData = useMemo(() => {
     const dates = new Set<string>();
     state.history.forEach(session => {
-      let sessionDate = new Date(session.timestamp);
+      const endIso = getSessionEndTime(session);
+      if (!endIso) return;
+      let sessionDate = new Date(endIso);
       if (state.timezone) {
         try {
           sessionDate = new Date(sessionDate.toLocaleString('en-US', { timeZone: state.timezone }));

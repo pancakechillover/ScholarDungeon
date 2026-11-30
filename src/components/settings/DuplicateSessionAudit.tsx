@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { AlertTriangle, CheckCircle2, Clock, CopyX, FileText, ScanSearch, Trash2 } from 'lucide-react';
 import type { StudySession } from '../../types';
-import { cn } from '../../lib/utils';
-import { findDuplicateSessionGroups, planTimeAdjustments } from '../../lib/duplicateSessions';
+import { cn, getSessionEndTime } from '../../lib/utils';
+import { findDuplicateSessionGroups, planTimeAdjustments, type TimeAdjustment } from '../../lib/duplicateSessions';
 import { ConfirmModal } from '../modals/ConfirmModal';
 
 interface DuplicateSessionAuditProps {
@@ -12,14 +12,15 @@ interface DuplicateSessionAuditProps {
   dungeonNameOf: (dungeonId: string) => string;
   /** Deletes in one go: reversing the counters session by session would drift. */
   onDeleteSessions: (sessionIds: string[]) => void;
-  /** Rewrites only timestamps, leaving XP, gold, dungeon and day untouched. */
-  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
+  /** Rewrites only session times, leaving XP, gold, dungeon and day untouched. */
+  onAdjustSessions?: (updates: TimeAdjustment[]) => void;
 }
 
 /** The seconds are the whole point on a duplicate pair. */
 const clockOf = (session: StudySession, pattern = 'HH:mm:ss'): string => {
-  const d = parseISO(session.timestamp);
-  return Number.isNaN(d.getTime()) ? session.timestamp : format(d, pattern);
+  const endIso = getSessionEndTime(session);
+  const d = parseISO(endIso);
+  return Number.isNaN(d.getTime()) ? endIso : format(d, pattern);
 };
 
 const noteOf = (session: StudySession): string => (session.note || '').trim();

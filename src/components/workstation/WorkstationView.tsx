@@ -25,7 +25,7 @@ import {
   differenceInMinutes 
 } from 'date-fns';
 import { AppState, WorkstationInterval } from '../../types';
-import { cn, formatDuration, getSessionEffectiveMinutes, getSettlementDay } from '../../lib/utils';
+import { cn, formatDuration, getSessionEffectiveMinutes, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { 
   getWorkstationLocations,
   getWorkstationTotalMinutes, 
@@ -96,7 +96,10 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
 
   // Focus duration on selected date
   const selectedDateFocusMinutes = (state.history || [])
-    .filter(s => getSettlementDay(new Date(s.timestamp), state.timeSettings) === selectedDate)
+    .filter(s => {
+      const endIso = getSessionEndTime(s);
+      return endIso && getSettlementDay(new Date(endIso), state.timeSettings) === selectedDate;
+    })
     .reduce((acc, s) => acc + getSessionEffectiveMinutes(s, state.includeRestTimeInTasks ?? false), 0);
 
   const totalPresenceMinutes = getWorkstationTotalMinutes(selectedDate, state, now);

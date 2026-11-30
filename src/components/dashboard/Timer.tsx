@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sword, Play, Pause, RotateCcw, SkipForward, Trophy, Coins, Zap, Flame, Coffee, Sparkles, Clock, Brain, Wind, PenLine } from 'lucide-react';
 import { TreasureChestIcon } from '../icons/TreasureChestIcon';
 import { RewardCard, StudySession, Dungeon } from '../../types';
-import { cn } from '../../lib/utils';
+import { cn, getSessionEndTime } from '../../lib/utils';
 import { triggerSimpleConfetti } from '../../lib/effects';
 import { createWorkerTimer } from '../../lib/workerTimer';
 import { useBackgroundKeepAlive } from '../../lib/keepAlive';
@@ -23,8 +23,8 @@ interface TimerProps {
   _history: StudySession[];
   standardSessionMinutes?: number;
   pendingRewardChest?: { session: StudySession; choices: RewardCard[]; }[];
-  onComplete: (duration: number, focusDuration?: number, restDuration?: number, distractions?: { internal: number; external: number; unavoidable: number }) => StudySession | null;
-  onRestComplete?: () => void;
+  onComplete: (duration: number, focusDuration?: number, restDuration?: number, distractions?: { internal: number; external: number; unavoidable: number }, startTimeMs?: number) => StudySession | null;
+  onRestComplete?: (sessionId?: string, restEndMs?: number) => void;
   onInventoryAdd: (id: string) => void;
   _onReroll: () => void;
   onRewardSelect: (reward: RewardCard, sessionId: string) => void;
@@ -238,7 +238,7 @@ export const Timer = React.memo<TimerProps>(({
     if (explicitSession) {
       onSaveNote(
         explicitSession.id,
-        new Date(explicitSession.timestamp).getTime(),
+        new Date(getSessionEndTime(explicitSession)).getTime(),
         explicitSession.duration,
         currentDungeon?.name || 'Free Study',
         newNote
@@ -252,7 +252,7 @@ export const Timer = React.memo<TimerProps>(({
     if (!target) return;
     onSaveNote(
       target.id,
-      new Date(target.timestamp).getTime(),
+      new Date(getSessionEndTime(target)).getTime(),
       target.duration,
       currentDungeon?.name || 'Free Study',
       newNote
@@ -263,7 +263,7 @@ export const Timer = React.memo<TimerProps>(({
     if (studyNote.trim() && onSaveNote) {
       onSaveNote(
         session.id,
-        new Date(session.timestamp).getTime(),
+        new Date(getSessionEndTime(session)).getTime(),
         session.duration,
         currentDungeon?.name || 'Free Study',
         studyNote.trim()
@@ -298,14 +298,20 @@ export const Timer = React.memo<TimerProps>(({
     cancelSkipCharge(); // Ensure skip is cleared on complete
 
     if (isResting) {
-      // Finished rest
+      // Finished rest — advance the just-completed session's endTime to now
+      // so the recorded span covers the full focus + rest block.
+      const restEndMs = Date.now();
+      const prevCompleted = useTimerStore.getState().lastCompletedSession;
+      if (prevCompleted) {
+        setLastCompletedSession({ ...prevCompleted, timestamp: restEndMs });
+      }
       setIsResting(false);
       setStudyNote('');
       setDuration(focusDuration);
       setTimeLeft(focusDuration * 60);
       
       if (onRestComplete) {
-        onRestComplete();
+        onRestComplete(prevCompleted?.id, restEndMs);
       }
       
       let safeLoopCount = loopCount;
@@ -324,6 +330,7 @@ export const Timer = React.memo<TimerProps>(({
           setEndTime(null);
         } else {
           // Automatically start the next loop
+          useTimerStore.getState().setRunStartTime(Date.now());
           setIsActive(true);
           setEndTime(Date.now() + focusDuration * 60 * 1000);
         }
@@ -343,12 +350,14 @@ export const Timer = React.memo<TimerProps>(({
         external: Number(liveDistractions.external) || 0,
         unavoidable: Number(liveDistractions.unavoidable) || 0
       };
-      const session = onComplete(actualDuration, actualFocusDuration, actualRestDuration, recordedDistractions);
+      const runStartMs = useTimerStore.getState().runStartTime ?? undefined;
+      const session = onComplete(actualDuration, actualFocusDuration, actualRestDuration, recordedDistractions, runStartMs);
+      useTimerStore.getState().setRunStartTime(null);
       useTimerStore.getState()._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
       if (session) {
         setLastCompletedSession({
           id: session.id,
-          timestamp: new Date(session.timestamp).getTime(),
+          timestamp: new Date(getSessionEndTime(session)).getTime(),
           duration: session.duration,
           dungeonName: currentDungeon?.name || 'Free Study'
         });
@@ -434,6 +443,7 @@ export const Timer = React.memo<TimerProps>(({
             setIsActive(false);
             setEndTime(null);
           } else {
+            useTimerStore.getState().setRunStartTime(Date.now());
             setIsActive(true);
             setEndTime(Date.now() + focusDuration * 60 * 1000);
           }
@@ -575,6 +585,12 @@ export const Timer = React.memo<TimerProps>(({
       if (!isResting && isLooping && loopTarget > 0 && loopCount >= loopTarget) {
         setLoopCount(0);
       }
+      // Record the focus run start only when transitioning from idle → running
+      // during focus. Resuming after a pause keeps the original start time, and
+      // rest periods never overwrite it.
+      if (!isResting && useTimerStore.getState().runStartTime === null) {
+        useTimerStore.getState().setRunStartTime(Date.now());
+      }
       setIsActive(true);
       setEndTime(Date.now() + timeLeft * 1000);
       onTimerStart?.();
@@ -590,6 +606,7 @@ export const Timer = React.memo<TimerProps>(({
     setTimeLeft(focusDuration * 60);
     setLoopCount(0);
     setStudyNote('');
+    useTimerStore.getState().setRunStartTime(null);
     _setDistractions({ internal: 0, external: 0, unavoidable: 0 });
   };
 
@@ -1274,6 +1291,7 @@ export const Timer = React.memo<TimerProps>(({
                     onClick={() => {
                       setShowFocusPrompt(false);
                       setStoreFocusPrompt(false);
+                      useTimerStore.getState().setRunStartTime(Date.now());
                       setIsActive(true);
                       setEndTime(Date.now() + focusDuration * 60 * 1000);
                       onTimerStart?.();

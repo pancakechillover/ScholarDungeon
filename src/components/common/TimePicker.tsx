@@ -33,7 +33,9 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
     if (value && value.includes(':')) {
       const parts = value.split(':');
       setHours(parts[0].padStart(2, '0'));
-      setMinutes(parts[1].padStart(2, '0'));
+      // Snap minutes to 5-min granularity for display (legacy values may be off-grid).
+      const snappedM = (Math.round((parseInt(parts[1], 10) || 0) / 5) * 5) % 60;
+      setMinutes(String(snappedM).padStart(2, '0'));
     }
   }, [value]);
 
@@ -118,7 +120,9 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
       }
 
       if (minRef.current) {
-        const targetIndex = 60 + parseInt(mVal, 10);
+        // Minutes snap to 5-min granularity: 12 unique values per cycle.
+        const minStep = Math.round(parseInt(mVal, 10) / 5) % 12;
+        const targetIndex = 12 + minStep;
         const targetScrollTop = (targetIndex - 1) * 36;
         minRef.current.scrollTo({
           top: targetScrollTop,
@@ -188,20 +192,20 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
     if (!minRef.current) return;
     const scrollTop = minRef.current.scrollTop;
     
-    // Total cycle is 60 * 36 = 2160px
-    if (scrollTop < 800) {
-      minRef.current.scrollTop = scrollTop + 2160;
+    // Total cycle is 12 * 36 = 432px
+    if (scrollTop < 150) {
+      minRef.current.scrollTop = scrollTop + 432;
       return;
     }
-    if (scrollTop > 4500) {
-      minRef.current.scrollTop = scrollTop - 2160;
+    if (scrollTop > 750) {
+      minRef.current.scrollTop = scrollTop - 432;
       return;
     }
 
     if (isScrollingToActive.current) return;
 
     const centeredIndex = Math.round(scrollTop / 36) + 1;
-    const currentMin = String(centeredIndex % 60).padStart(2, '0');
+    const currentMin = String((centeredIndex % 12) * 5).padStart(2, '0');
     
     if (currentMin !== minutes) {
        setMinutes(currentMin);
@@ -238,9 +242,9 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
     if (Math.abs(minWheelAcc.current) >= threshold) {
       const dir = minWheelAcc.current > 0 ? 1 : -1;
       minWheelAcc.current = 0;
-      const step = e.shiftKey ? 5 : 1;
       const cur = parseInt(minutes, 10) || 0;
-      const next = (cur + dir * step + 60) % 60;
+      const stepIndex = Math.round(cur / 5);
+      const next = ((stepIndex + dir + 12) % 12) * 5;
       const formatted = String(next).padStart(2, '0');
       setMinutes(formatted);
       onChange(`${hours}:${formatted}`);
@@ -269,7 +273,8 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
 
   const handlePrevMin = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const prev = (parseInt(minutes, 10) - 1 + 60) % 60;
+    const stepIndex = Math.round((parseInt(minutes, 10) || 0) / 5);
+    const prev = ((stepIndex - 1 + 12) % 12) * 5;
     const formatted = String(prev).padStart(2, '0');
     setMinutes(formatted);
     onChange(`${hours}:${formatted}`);
@@ -278,7 +283,8 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
 
   const handleNextMin = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const next = (parseInt(minutes, 10) + 1) % 60;
+    const stepIndex = Math.round((parseInt(minutes, 10) || 0) / 5);
+    const next = ((stepIndex + 1) % 12) * 5;
     const formatted = String(next).padStart(2, '0');
     setMinutes(formatted);
     onChange(`${hours}:${formatted}`);
@@ -289,7 +295,8 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
     e.stopPropagation();
     const now = new Date();
     const formattedH = String(now.getHours()).padStart(2, '0');
-    const formattedM = String(now.getMinutes()).padStart(2, '0');
+    const snappedM = Math.floor(now.getMinutes() / 5) * 5;
+    const formattedM = String(snappedM).padStart(2, '0');
     setHours(formattedH);
     setMinutes(formattedM);
     onChange(`${formattedH}:${formattedM}`);
@@ -315,7 +322,9 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
 
   const selectPreset = (e: React.MouseEvent, time: string) => {
     e.stopPropagation();
-    const [h, m] = time.split(':');
+    const [h, rawM] = time.split(':');
+    // Snap to 5-min granularity (legacy presets may hold non-multiple-of-5 minutes).
+    const m = String((Math.round((parseInt(rawM, 10) || 0) / 5) * 5) % 60).padStart(2, '0');
     setHours(h);
     setMinutes(m);
     onChange(`${h}:${m}`);
@@ -323,7 +332,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({ value, onChange, classNa
   };
 
   const ALL_HOURS_INFINITE = Array.from({length: 72}, (_, i) => String(i % 24).padStart(2, '0'));
-  const ALL_MINS_INFINITE = Array.from({length: 180}, (_, i) => String(i % 60).padStart(2, '0'));
+  const ALL_MINS_INFINITE = Array.from({length: 36}, (_, i) => String((i % 12) * 5).padStart(2, '0'));
 
   return (
     <>

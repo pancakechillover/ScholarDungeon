@@ -1,4 +1,5 @@
 import type { StudySession } from '../types';
+import { getSessionEndTime } from './utils';
 
 /**
  * One run of the timer is one session, however many times it says it finished.
@@ -43,8 +44,8 @@ export function findSessionRecordedAround(
       const otherFocus = Number(session.focusDuration ?? session.duration);
       if (otherFocus !== Number(focusDuration)) return false;
     }
-    const startedAt = new Date(session.timestamp).getTime();
-    if (!Number.isFinite(startedAt)) return false;
-    return Math.abs(atMs - startedAt) <= SAME_RUN_WINDOW_MS;
+    const endedAt = new Date(getSessionEndTime(session)).getTime();
+    if (!Number.isFinite(endedAt)) return false;
+    return Math.abs(atMs - endedAt) <= SAME_RUN_WINDOW_MS;
   });
 }

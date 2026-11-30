@@ -19,7 +19,9 @@ import {
   X,
   Settings as SettingsIcon,
   Calendar,
-  Sun
+  Sun,
+  Check,
+  ChevronDown
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -35,10 +37,16 @@ import { TreasureChestIcon } from '../icons/TreasureChestIcon';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { PopoverPortal } from '../common/PopoverPortal';
 import { WorkstationView } from '../workstation/WorkstationView';
+import { LocationIcon } from '../workstation/LocationIcon';
+import { ManageLocationsModal } from '../workstation/ManageLocationsModal';
+import { useWorkstation } from '../../hooks/useWorkstation';
+import { getWorkstationLocations } from '../../lib/workstationUtils';
+import { getEffectiveTimerLocation } from '../../lib/timeBreakdownUtils';
 import { TALENTS } from '../../constants';
-import { cn, getSessionEffectiveMinutes, getSessionSettlementDate, getSettlementDay, getDayStartHour, getDungeonProgress } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSessionSettlementDate, getSettlementDay, getDayStartHour, getDungeonProgress, getSessionEndTime } from '../../lib/utils';
 import { playSound } from '../../lib/sound';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
+import type { BulkCreatePayload } from '../../lib/bulkSessions';
 
 interface ExploreViewProps {
   state: AppState;
@@ -80,14 +88,14 @@ interface ExploreViewProps {
   setShowCoinRain: (show: boolean) => void;
   showBuildDetails: boolean;
   setShowBuildDetails: (show: boolean) => void;
-  completeSession: (dungeonId: string | null, duration: number, fDur?: number, rDur?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }) => any;
+  completeSession: (dungeonId: string | null, duration: number, fDur?: number, rDur?: number, customTimestamp?: number, distractions?: { internal: number; external: number; unavoidable: number }, assignedDateStr?: string, startTimeMs?: number, location?: string) => any;
   selectReward: (reward: any, sessionId: string) => void;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   syncToCloud: (forceOverwrite?: boolean, specificState?: AppState, syncMethod?: 'Manual' | 'Immediate' | 'Interval polling' | 'Visibility API Active') => void;
   updateSession: (id: string, updates: any) => void;
   deleteSession: (id: string) => void;
   claimDailyTalentReward: (talentId: string) => void;
-  bulkCreateSessions: (data: { count: number, objectiveId: string, startTime: string, endTime: string, focusDuration?: number, restDuration?: number }) => void;
+  bulkCreateSessions: (data: BulkCreatePayload) => void;
   bulkDeleteSessions: (data: { startTime?: string, endTime?: string, sessionIds?: string[] }) => void;
   bulkUpdateSessions?: (sessionIds: string[], updates: any) => void;
   setPipVictorySummary: (val: { xp: number, coins: number, ts: number } | null) => void;
@@ -166,6 +174,76 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   setShowStartOfDayModal
 }) => {
   const [showChestModal, setShowChestModal] = React.useState(false);
+  const [showLocationMenu, setShowLocationMenu] = React.useState(false);
+  const [showManageLocations, setShowManageLocations] = React.useState(false);
+  const locPillRef = React.useRef<HTMLDivElement>(null);
+  const locMenuRef = React.useRef<HTMLDivElement>(null);
+  const [locMenuPos, setLocMenuPos] = React.useState<{ top: number; left: number } | null>(null);
+
+  const workstationLocations = React.useMemo(
+    () => getWorkstationLocations(state),
+    [state.workstationLocations]
+  );
+  const effectiveTimerLocation = React.useMemo(
+    () => getEffectiveTimerLocation(state),
+    [state.activeWorkstationSession, state.lastSessionLocation, state.workstationLocations]
+  );
+  const { switchLocation } = useWorkstation({
+    state,
+    setState,
+    syncToCloud,
+    defaultLocation: workstationLocations[0] || 'Home',
+  });
+
+  const handleSelectTimerLocation = React.useCallback(
+    (loc: string) => {
+      setState((prev) => ({ ...prev, lastSessionLocation: loc }));
+      if (state.activeWorkstationSession && state.activeWorkstationSession.location !== loc) {
+        switchLocation(loc);
+      } else {
+        playSound('click', state.soundVolume, state.soundEnabled);
+      }
+      setShowLocationMenu(false);
+    },
+    [setState, state.activeWorkstationSession, state.soundEnabled, state.soundVolume, switchLocation]
+  );
+
+  React.useEffect(() => {
+    if (!showLocationMenu) return;
+    const updatePos = () => {
+      if (!locPillRef.current) return;
+      const rect = locPillRef.current.getBoundingClientRect();
+      const menuW = Math.min(248, window.innerWidth - 24);
+      let left = rect.right - menuW;
+      if (left < 12) left = 12;
+      if (left + menuW > window.innerWidth - 12) left = window.innerWidth - 12 - menuW;
+      const top = rect.bottom + 8;
+      setLocMenuPos({ top, left });
+    };
+    updatePos();
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (
+        locPillRef.current &&
+        !locPillRef.current.contains(target) &&
+        locMenuRef.current &&
+        !locMenuRef.current.contains(target)
+      ) {
+        setShowLocationMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside, true);
+    document.addEventListener('touchstart', handleOutside, true);
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside, true);
+      document.removeEventListener('touchstart', handleOutside, true);
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+    };
+  }, [showLocationMenu]);
+
   // Hover opens after a short dwell, the pointer may travel onto the card, and
   // a click pins it. Same contract as every other card on the stats page.
   const talentTip = useAnchoredPopover({ openDelay: 120 });
@@ -189,7 +267,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     const todayStr = getSettlementDay(now, state.timeSettings);
     let sum = 0;
     state.history.forEach(s => {
-      if (s.timestamp && getSessionSettlementDate(s, state.timeSettings) === todayStr) {
+      if (getSessionEndTime(s) && getSessionSettlementDate(s, state.timeSettings) === todayStr) {
         sum += getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks);
       }
     });
@@ -377,8 +455,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         critChance={state.devModeEnabled ? (state.devCritChance ?? 0.05) : 0.05}
         critMultiplier={state.devModeEnabled ? (state.devCritMultiplier ?? 5) : 5}
         onTimerStart={handleTimerStart}
-        onComplete={(duration, fDur, rDur, distractions) => {
-          const result = completeSession(state.currentDungeonId || null, duration, fDur, rDur, undefined, distractions);
+        onComplete={(duration, fDur, rDur, distractions, startTimeMs) => {
+          const result = completeSession(state.currentDungeonId || null, duration, fDur, rDur, undefined, distractions, undefined, startTimeMs, effectiveTimerLocation);
           playSound('success', state.soundVolume, state.soundEnabled);
           if (result && (state.account?.token || state.secretCode)) {
             syncToCloud(false, undefined, 'Manual');
@@ -394,8 +472,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           
           return result;
         }}
-        onRestComplete={() => {
+        onRestComplete={(sessionId, restEndMs) => {
           playSound('success', state.soundVolume, state.soundEnabled);
+          if (sessionId && restEndMs) {
+            const endIso = new Date(restEndMs).toISOString();
+            updateSession(sessionId, { endTime: endIso, timestamp: endIso });
+          }
         }}
         onInventoryAdd={(id) => setState(prev => ({ ...prev, inventory: [...prev.inventory, id] }))}
         _onReroll={() => setState(prev => ({ ...prev, dailyRerollUsed: true }))}
@@ -635,6 +717,95 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 sm:gap-2">
+                    {/* Lightweight Session Location Pill (defaults to active check-in or last used; 0 clicks when staying put) */}
+                    <div ref={locPillRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowLocationMenu((v) => !v)}
+                        title={
+                          state.activeWorkstationSession
+                            ? `Active check-in at ${effectiveTimerLocation} — click to switch location`
+                            : `Session location: ${effectiveTimerLocation} — click to switch`
+                        }
+                        className={cn(
+                          'h-8 sm:h-9 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer max-w-[140px] sm:max-w-[172px]',
+                          showLocationMenu || state.activeWorkstationSession
+                            ? 'bg-indigo-500/15 border-indigo-500/35 text-slate-100'
+                            : 'bg-slate-800/80 border-slate-700/50 text-slate-300 hover:border-indigo-500/30 hover:text-slate-100'
+                        )}
+                      >
+                        <LocationIcon
+                          locName={effectiveTimerLocation}
+                          customIcons={state.workstationLocationIcons}
+                          size={13}
+                        />
+                        <span className="truncate">{effectiveTimerLocation}</span>
+                        {state.activeWorkstationSession && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0 animate-pulse" />
+                        )}
+                        <ChevronDown size={11} className="opacity-60 shrink-0" />
+                      </button>
+
+                      {showLocationMenu && locMenuPos && typeof document !== 'undefined' && createPortal(
+                        <div
+                          ref={locMenuRef}
+                          style={{ top: locMenuPos.top, left: locMenuPos.left, width: Math.min(248, window.innerWidth - 24) }}
+                          className="fixed z-[9990] rounded-2xl border border-slate-700/80 bg-slate-900 text-slate-100 shadow-2xl p-2.5 space-y-2 tb-pop-enter"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Session Location
+                            </span>
+                            {state.activeWorkstationSession && (
+                              <span className="text-[9px] font-mono font-bold text-indigo-400 uppercase">
+                                Live Check-In
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto custom-scrollbar">
+                            {workstationLocations.map((loc) => {
+                              const active = loc === effectiveTimerLocation;
+                              return (
+                                <button
+                                  key={loc}
+                                  type="button"
+                                  onClick={() => handleSelectTimerLocation(loc)}
+                                  className={cn(
+                                    'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer whitespace-nowrap',
+                                    active
+                                      ? 'bg-indigo-500/20 border-indigo-500/60 text-slate-100'
+                                      : 'bg-slate-800/60 border-slate-700/50 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                                  )}
+                                >
+                                  <LocationIcon
+                                    locName={loc}
+                                    customIcons={state.workstationLocationIcons}
+                                    size={12}
+                                  />
+                                  <span>{loc}</span>
+                                  {active && <Check size={11} className="text-indigo-400 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="pt-1.5 border-t border-slate-800 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowLocationMenu(false);
+                                setShowManageLocations(true);
+                              }}
+                              className="text-[11px] font-bold text-indigo-400 hover:underline px-1 cursor-pointer"
+                            >
+                              + Manage Locations
+                            </button>
+                          </div>
+                        </div>,
+                        document.body
+                      )}
+                    </div>
+
                     {state.pendingRewardChest && state.pendingRewardChest.length > 0 && (
                       <button 
                         onClick={() => setShowChestModal(true)}
@@ -1040,6 +1211,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       )}
     </motion.div>
     )}
+    <ManageLocationsModal
+      isOpen={showManageLocations}
+      onClose={() => setShowManageLocations(false)}
+      state={state}
+      setState={setState}
+      syncToCloud={syncToCloud}
+    />
   </>
   );
 };

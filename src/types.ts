@@ -50,10 +50,19 @@ export interface Dungeon {
   id: string;
   name: string;
   description?: string;
-  totalSessions: number;
-  completedSessions: number;
-  isOpenEnded?: boolean;
+  /**
+   * Target length in minutes. Open-ended tasks have none. This replaces the old
+   * session-count target (`totalSessions`); minutes are the single unit of both
+   * target and progress now.
+   */
+  targetMinutes?: number;
+  /**
+   * Progress in minutes. Replaces `completedSessions` (a session count). One
+   * session's worth of minutes is still added here unconditionally on every
+   * completion, so this stays the reliable cumulative figure.
+   */
   totalFocusTime?: number;
+  isOpenEnded?: boolean;
   rewardCoins: number;
   rewardXP: number;
   rewardText: string;
@@ -67,6 +76,13 @@ export interface Dungeon {
   lastRoutineReset?: string;
   deadline?: string; // YYYY-MM-DD
   tags?: string[];
+
+  // ---- Legacy fields, read-only for backward compatibility ----
+  // These used to drive target/progress as session counts. They are no longer
+  // written, but old saves still carry them; the conversion helpers in
+  // src/lib/utils.ts turn them into minutes on read. Do not write these.
+  totalSessions?: number;
+  completedSessions?: number;
 }
 
 export interface MajorDungeon {
@@ -212,6 +228,12 @@ export interface ActiveWorkstationSession {
   startTime: string;
   location?: string;
   note?: string;
+}
+
+export interface TimeBreakdownIntervalEdit {
+  startMin?: number;
+  endMin?: number;
+  location?: string;
 }
 
 export interface EfficiencyRatingConfig {
@@ -397,6 +419,12 @@ export interface AppState {
   workstationLocations?: string[];
   workstationLocationIcons?: Record<string, string>;
   workstationMaxSessionMinutes?: number;
+  /** Last location chosen on the Timer pill; reused automatically on subsequent sessions. */
+  lastSessionLocation?: string;
+  /** Threshold (minutes) for auto-merging adjacent same-location focus sessions into an On-Desk interval. */
+  timeBreakdownMergeGapMins?: 15 | 30 | 45 | 60;
+  /** User edits to auto-inferred On-Desk intervals, keyed by settlement dateStr -> blockId. */
+  timeBreakdownIntervalEdits?: Record<string, Record<string, TimeBreakdownIntervalEdit>>;
   limitedMentalEffort?: boolean;
   // Custom Time Mocking
   customTimeEnabled?: boolean;
@@ -424,16 +452,13 @@ export interface AppState {
   // Record View Options
   statsViewOpts?: {
     showDailyBar?: boolean;
-    showDailyDonut?: boolean;
     showWeeklyBar?: boolean;
-    showWeeklyDonut?: boolean;
     showRoutineTracker?: boolean;
+    showTimeBreakdown?: boolean;
     showWorkstationTracker?: boolean;
     showSleepTracker?: boolean;
     showTagTracker?: boolean;
     showHeatmap?: boolean;
-    dailyDonutMode?: '24h' | 'compact' | 'tags';
-    weeklyDonutMode?: 'time_of_day' | 'day_of_week' | 'tags';
     hiddenRoutines?: string[];
     averageCalculationBase?: 'active_days' | 'total_days';
     yAxisMaxMode?: 'dynamic' | 'fixed';
@@ -469,7 +494,16 @@ export interface StudySession {
   focusDuration?: number; // focus minutes
   restDuration?: number;
   distractions?: { internal: number; external: number; unavoidable: number };
-  timestamp: string;
+  /** ISO — when the focus run actually started (survives pause/resume). */
+  startTime?: string;
+  /** ISO — when the run finished (including rest when enabled). */
+  endTime?: string;
+  /**
+   * Legacy field (previously held the end time). Kept optional for backward
+   * compatibility with pre-v3 saves; all readers go through
+   * `getSessionStartTime` / `getSessionEndTime` in src/lib/utils.ts.
+   */
+  timestamp?: string;
   coinsEarned: number;
   xpEarned: number;
   rewardName?: string;
@@ -479,6 +513,8 @@ export interface StudySession {
   period?: string;
   assignedDateStr?: string;
   tags?: string[];
+  /** Desk / study location where this session took place (e.g. "Home", "Lab", "Library"). */
+  location?: string;
   triggeredTalents?: {
     flowExperience?: { xp: number; coins: number };
     perfectTheory?: { xp: number; coins: number };

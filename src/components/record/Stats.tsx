@@ -6,7 +6,7 @@ import {
   eachDayOfInterval
 } from 'date-fns';
 import { StudySession, AppState, Dungeon, MajorDungeon, ChartLayerSelection } from '../../types';
-import { cn, getSessionEffectiveMinutes, getSettlementDay } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { 
   BarChart2, Share2, LayoutTemplate
 } from 'lucide-react';
@@ -21,8 +21,7 @@ import { StatsActivityHeatmap } from './stats/StatsActivityHeatmap';
 import { StatsDailySection } from './stats/StatsDailySection';
 import { StatsWeeklySection } from './stats/StatsWeeklySection';
 import { StatsSleepTrackerSection } from './stats/StatsSleepTrackerSection';
-import { StatsWorkstationSection } from './stats/StatsWorkstationSection';
-import { StatsTagAnalyticsSection } from './stats/StatsTagAnalyticsSection';
+import { StatsTimeBreakdownSection } from './stats/StatsTimeBreakdownSection';
 import { SharedPopoverContent } from './stats/SharedPopoverContent';
 import { DEFAULT_CHART_LAYERS } from './stats/ChartLayerFilterDropdown';
 import { getSessionEffectiveTagIds } from '../../lib/tags';
@@ -150,18 +149,18 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
   
   const viewOpts: NonNullable<AppState['statsViewOpts']> = state.statsViewOpts || {
     showDailyBar: true,
-    showDailyDonut: false,
     showWeeklyBar: true,
-    showWeeklyDonut: false,
     showRoutineTracker: true,
+    showTimeBreakdown: true,
     showSleepTracker: true,
     showTagTracker: true,
     showHeatmap: true,
-    dailyDonutMode: 'compact' as const,
-    weeklyDonutMode: 'time_of_day' as const,
     averageCalculationBase: 'total_days' as const,
     yAxisMaxMode: 'dynamic' as const,
   };
+  const showTimeBreakdown =
+    viewOpts.showTimeBreakdown ??
+    (viewOpts.showTagTracker ?? viewOpts.showWorkstationTracker ?? true);
   
   const getInitialPeakDate = () => {
     // Single source of truth: today's settlement label decides the date to open on
@@ -308,8 +307,9 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
     const res: Record<string, { highlight?: boolean; star?: boolean }> = {};
     if (state.history) {
       for (const session of state.history) {
-        if (!session.timestamp) continue;
-        const when = new Date(session.timestamp);
+        const endIso = getSessionEndTime(session);
+        if (!endIso) continue;
+        const when = new Date(endIso);
         if (isNaN(when.getTime())) continue;
         // The calendar cell a session belongs to is its settlement day, not the
         // calendar date of its timestamp. Truncating the ISO string put a 01:00
@@ -461,7 +461,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
     let dayTotalDistractions = 0;
 
     daySessions.forEach(s => {
-      const p = s.period || getPeriod(new Date(s.timestamp));
+      const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
       const amount = Math.max(1, getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks));
       if (p in counts) {
         counts[p as keyof typeof counts] += amount;
@@ -592,7 +592,8 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
 
   const processedHistory = useMemo(() => {
     return (history || []).map(s => {
-      const validDate = s.timestamp && !isNaN(new Date(s.timestamp).getTime()) ? new Date(s.timestamp) : new Date();
+      const endIso = getSessionEndTime(s);
+      const validDate = endIso && !isNaN(new Date(endIso).getTime()) ? new Date(endIso) : new Date();
       const info = getPeriodInfo(validDate);
       return {
         ...s,
@@ -709,7 +710,7 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
     };
 
     currentDailySessions.forEach(s => {
-      const p = s.period || getPeriod(new Date(s.timestamp));
+      const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
       const amount = Math.max(0, getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks));
       if (p in dailyCounts) {
         dailyCounts[p as keyof typeof dailyCounts] += amount;
@@ -781,7 +782,7 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
   const dailySessions = getSessionsForDate(dailyDate);
   const dailyCounts = { Morning: 0, Afternoon: 0, Night: 0, Other: 0 };
   dailySessions.forEach(s => {
-    const p = s.period || getPeriod(new Date(s.timestamp));
+    const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
     if (p in dailyCounts) {
       dailyCounts[p as keyof typeof dailyCounts]++;
     } else {
@@ -872,7 +873,7 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
       let dayTotalDistractions = 0;
 
       daySessions.forEach(s => {
-        const p = s.period || getPeriod(new Date(s.timestamp));
+        const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
         const amount = Math.max(1, getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks));
         if (p in counts) {
           counts[p as keyof typeof counts] += amount;
@@ -1057,15 +1058,22 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
         )}
       </div>
 
-      {(viewOpts.showTagTracker ?? true) && (
-        <StatsTagAnalyticsSection
-          history={state.history}
+      {showTimeBreakdown && (
+        <StatsTimeBreakdownSection
+          state={state}
+          setState={
+            setState ||
+            ((updater) => {
+              if (!onUpdateState) return;
+              const next = typeof updater === 'function' ? updater(state) : updater;
+              onUpdateState(next);
+            })
+          }
+          syncToCloud={syncToCloud}
+          updateSession={updateSession}
           dungeons={dungeons}
           majorDungeons={majorDungeons}
           tags={state.tags || []}
-          includeRestTimeInStats={!!state.includeRestTimeInTasks}
-          timeSettings={state.timeSettings}
-          timezone={state.timezone}
           dateIndicators={dateIndicators}
         />
       )}
@@ -1099,24 +1107,6 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
             )}
           />
         </div>
-      )}
-
-      {(viewOpts.showWorkstationTracker ?? true) && (
-        <StatsWorkstationSection
-          state={state}
-          setState={
-            setState ||
-            ((updater) => {
-              if (!onUpdateState) return;
-              const next = typeof updater === 'function' ? updater(state) : updater;
-              onUpdateState(next);
-            })
-          }
-          syncToCloud={syncToCloud}
-          dungeons={dungeons}
-          majorDungeons={majorDungeons}
-          dateIndicators={dateIndicators}
-        />
       )}
 
       {(viewOpts.showSleepTracker ?? true) && (

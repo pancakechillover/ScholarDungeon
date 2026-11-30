@@ -21,7 +21,6 @@ import {
 import { AppState, StudySession, ReflectionTemplate, ChartLayerSelection } from '../../../types';
 import { DatePicker } from '../../common/DatePicker';
 import { StatsOverviewCards } from './StatsOverviewCards';
-import { DailyPieChart } from '../DailyPieChart';
 import { DailyRecordCard } from './DailyRecordCard';
 import { ChartLayerFilterDropdown, DEFAULT_CHART_LAYERS } from './ChartLayerFilterDropdown';
 import { PopoverPortal } from '../../common/PopoverPortal';
@@ -228,9 +227,6 @@ export const StatsDailySection: React.FC<StatsDailySectionProps> = ({
   handleChartClick,
   dailyTimeAxis,
   formatTimeTick,
-  dailySessions,
-  dungeons = [],
-  majorDungeons = [],
   state,
   currentLog,
   showReflection,
@@ -527,23 +523,6 @@ export const StatsDailySection: React.FC<StatsDailySectionProps> = ({
           </div>
         )}
         
-        {(viewOpts.showDailyDonut) && (
-          <DailyPieChart 
-            date={dailyDate} 
-            sessions={dailySessions} 
-            dungeons={dungeons} 
-            majorDungeons={majorDungeons} 
-            tags={state.tags || []}
-            mode={viewOpts.dailyDonutMode || 'compact'} 
-            onChangeMode={
-              onUpdateState
-                ? (nextMode) => onUpdateState({ statsViewOpts: { ...viewOpts, dailyDonutMode: nextMode } })
-                : undefined
-            }
-            includeRestTimeInTasks={!!state.includeRestTimeInTasks}
-            timeSettings={state.timeSettings}
-          />
-        )}
       </div>
 
       {/* Daily Log Section */}

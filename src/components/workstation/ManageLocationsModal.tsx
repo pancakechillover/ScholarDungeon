@@ -90,6 +90,14 @@ export const ManageLocationsModal: React.FC<ManageLocationsModalProps> = ({
   const handleUpdateLocation = (index: number) => {
     const trimmed = editingLocName.trim();
     if (!trimmed) return;
+    // Prevent renaming into a duplicate of another existing location
+    if (
+      locations.some(
+        (loc, i) => i !== index && loc.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      return;
+    }
     const oldName = locations[index];
     const updated = [...locations];
     updated[index] = trimmed;
@@ -98,10 +106,48 @@ export const ManageLocationsModal: React.FC<ManageLocationsModalProps> = ({
       const updatedIcons = { ...(prev.workstationLocationIcons || {}) };
       if (oldName !== trimmed) delete updatedIcons[oldName];
       updatedIcons[trimmed] = editingLocIcon;
+
+      const renamed = oldName !== trimmed;
+      const updatedHistory = renamed
+        ? (prev.history || []).map((s) => (s.location === oldName ? { ...s, location: trimmed } : s))
+        : prev.history;
+
+      const updatedLogs = renamed && prev.workstationLogs
+        ? Object.fromEntries(
+            Object.entries(prev.workstationLogs).map(([d, list]) => [
+              d,
+              list.map((iv) => (iv.location === oldName ? { ...iv, location: trimmed } : iv)),
+            ])
+          )
+        : prev.workstationLogs;
+
+      const updatedEdits = renamed && prev.timeBreakdownIntervalEdits
+        ? Object.fromEntries(
+            Object.entries(prev.timeBreakdownIntervalEdits).map(([d, map]) => [
+              d,
+              Object.fromEntries(
+                Object.entries(map).map(([bid, ed]) => [
+                  bid,
+                  ed.location === oldName ? { ...ed, location: trimmed } : ed,
+                ])
+              ),
+            ])
+          )
+        : prev.timeBreakdownIntervalEdits;
+
       return commit({
         ...prev,
         workstationLocations: updated,
         workstationLocationIcons: updatedIcons,
+        history: updatedHistory,
+        workstationLogs: updatedLogs,
+        timeBreakdownIntervalEdits: updatedEdits,
+        lastSessionLocation:
+          renamed && prev.lastSessionLocation === oldName ? trimmed : prev.lastSessionLocation,
+        activeWorkstationSession:
+          renamed && prev.activeWorkstationSession?.location === oldName
+            ? { ...prev.activeWorkstationSession, location: trimmed }
+            : prev.activeWorkstationSession,
       });
     });
 
@@ -114,14 +160,52 @@ export const ManageLocationsModal: React.FC<ManageLocationsModalProps> = ({
     if (locations.length <= 1) return;
     const locToDelete = locations[index];
     const updated = locations.filter((_, i) => i !== index);
+    const fallback = updated[0];
 
     setState((prev) => {
       const updatedIcons = { ...(prev.workstationLocationIcons || {}) };
       delete updatedIcons[locToDelete];
+
+      const updatedHistory = (prev.history || []).map((s) =>
+        s.location === locToDelete ? { ...s, location: fallback } : s
+      );
+
+      const updatedLogs = prev.workstationLogs
+        ? Object.fromEntries(
+            Object.entries(prev.workstationLogs).map(([d, list]) => [
+              d,
+              list.map((iv) => (iv.location === locToDelete ? { ...iv, location: fallback } : iv)),
+            ])
+          )
+        : prev.workstationLogs;
+
+      const updatedEdits = prev.timeBreakdownIntervalEdits
+        ? Object.fromEntries(
+            Object.entries(prev.timeBreakdownIntervalEdits).map(([d, map]) => [
+              d,
+              Object.fromEntries(
+                Object.entries(map).map(([bid, ed]) => [
+                  bid,
+                  ed.location === locToDelete ? { ...ed, location: fallback } : ed,
+                ])
+              ),
+            ])
+          )
+        : prev.timeBreakdownIntervalEdits;
+
       return commit({
         ...prev,
         workstationLocations: updated,
         workstationLocationIcons: updatedIcons,
+        history: updatedHistory,
+        workstationLogs: updatedLogs,
+        timeBreakdownIntervalEdits: updatedEdits,
+        lastSessionLocation:
+          prev.lastSessionLocation === locToDelete ? fallback : prev.lastSessionLocation,
+        activeWorkstationSession:
+          prev.activeWorkstationSession?.location === locToDelete
+            ? { ...prev.activeWorkstationSession, location: fallback }
+            : prev.activeWorkstationSession,
       });
     });
 

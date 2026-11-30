@@ -39,7 +39,7 @@ import remarkGfm from 'remark-gfm';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
 import { playSound } from '../../lib/sound';
 import { getSageAdvice } from '../../services/sageService';
-import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getSessionSettlementDate, getDayStartHour } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getSessionSettlementDate, getDayStartHour, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime } from '../../lib/utils';
 import { DurationText } from '../common/DurationText';
 import { ExpeditionPlanPreview } from '../expedition/ExpeditionPlanPreview';
 import { ConfirmModal } from '../modals/ConfirmModal';
@@ -170,7 +170,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const todayStr = getSettlementDay(localNow, state.timeSettings);
     
     return state.history
-      .filter(s => s.timestamp && getSessionSettlementDate(s, state.timeSettings) === todayStr)
+      .filter(s => getSessionEndTime(s) && getSessionSettlementDate(s, state.timeSettings) === todayStr)
       .reduce((acc, s) => acc + getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks), 0);
   }, [state.history, state.timezone, state.timeSettings, state.includeRestTimeInTasks]);
 
@@ -424,7 +424,16 @@ useMemo(() => {
                             <h4 className={cn("text-xs font-bold truncate pr-2", "text-white")}>{d.name}</h4>
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-bold">
-                            <span className={"text-slate-500"}>{Math.round(d.completedSessions)} / {d.totalSessions} Sessions</span>
+                            <span className={"text-slate-500"}>
+                              {(() => {
+                                const tpr = getSessionUnitMinutes(state);
+                                const fmt = (m: number) => m < 60 ? `${Math.round(m)}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${Math.round(m % 60)}m` : ''}`;
+                                const done = getDungeonCompletedMinutes(d, tpr);
+                                const target = getDungeonTargetMinutes(d, tpr);
+                                if (d.isOpenEnded) return `${fmt(done)} tracked`;
+                                return `${fmt(done)} / ${fmt(target)}`;
+                              })()}
+                            </span>
                             <span className={isPast ? "text-rose-500" : ("text-indigo-400")}>
                                {isPast ? "OVERDUE" : "EXPEDITION TIER"}
                             </span>

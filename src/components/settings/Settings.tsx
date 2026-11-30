@@ -138,7 +138,7 @@ export interface SettingsProps {
   /** Used by the Developer panel's duplicate audit. */
   onDeleteSessions?: (sessionIds: string[]) => void;
   /** Used by the duplicate audit's "adjust times" option. */
-  onAdjustSessions?: (updates: { sessionId: string; timestamp: string }[]) => void;
+  onAdjustSessions?: (updates: { sessionId: string; timestamp: string; startTime?: string; endTime?: string }[]) => void;
 }
 
 export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () => void }>(({
@@ -454,7 +454,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
             </div>
           </div>
         )}
-        <div className={cn('max-w-[760px]', activeTab === 'menu' && 'hidden lg:block')}>
+        <div className={cn(activeTab === 'menu' && 'hidden lg:block')}>
           {searchResultsNode}
           <div className={cn('space-y-8', searchResultsNode && 'hidden')}>
             {/* Mobile only — on desktop the rail already shows where you are. */}
@@ -681,32 +681,32 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                       </div>
                       
                       <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500 text-sm font-bold uppercase tracking-wider">Author</span>
-                          <span className="text-white font-bold">Karakn</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-slate-500 text-sm font-bold uppercase tracking-wider leading-none">Author</span>
+                          <span className="text-white font-bold leading-none">Karakn</span>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500 text-sm font-bold uppercase tracking-wider">Email</span>
-                          <a href="mailto:pankechill@outlool.com" className="text-indigo-400 hover:text-indigo-300 transition-colors font-mono text-sm">pankechill@outlool.com</a>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-slate-500 text-sm font-bold uppercase tracking-wider leading-none">Email</span>
+                          <a href="mailto:pankechill@outlool.com" className="text-indigo-400 hover:text-indigo-300 transition-colors font-mono text-sm leading-none">pankechill@outlool.com</a>
                         </div>
                         <div className="pt-4 space-y-3">
                           <a 
                             href="https://github.com/pancakechillover/ScholarDungeon" 
                             target="_blank" 
                             rel="noopener noreferrer"
-                            className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-700 hover:border-indigo-500 transition-all group"
+                            className="flex items-center justify-between gap-3 p-3 bg-slate-900 rounded-xl border border-slate-700 hover:border-indigo-500 transition-all group"
                           >
-                            <span className="text-slate-300 text-sm font-bold">GitHub Repository</span>
-                            <ChevronRight size={16} className="text-slate-500 group-hover:text-indigo-400 transition-colors" />
+                            <span className="text-slate-300 text-sm font-bold leading-none">GitHub Repository</span>
+                            <ChevronRight size={16} className="text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" />
                           </a>
                           <a 
                             href="https://github.com/pancakechillover/ScholarDungeon/blob/main/README.md" 
                             target="_blank" 
                             rel="noopener noreferrer"
-                            className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-700 hover:border-indigo-500 transition-all group"
+                            className="flex items-center justify-between gap-3 p-3 bg-slate-900 rounded-xl border border-slate-700 hover:border-indigo-500 transition-all group"
                           >
-                            <span className="text-slate-300 text-sm font-bold">Documentation (README)</span>
-                            <ChevronRight size={16} className="text-slate-500 group-hover:text-indigo-400 transition-colors" />
+                            <span className="text-slate-300 text-sm font-bold leading-none">Documentation (README)</span>
+                            <ChevronRight size={16} className="text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" />
                           </a>
                         </div>
                       </div>
