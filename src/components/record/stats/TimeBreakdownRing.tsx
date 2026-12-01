@@ -218,7 +218,12 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
   const hoverCloseTimer = useRef<number | null>(null);
   const pointerInPopoverRef = useRef(false);
 
-  const showLoc = showLocRing;
+  // A location layer with nothing to show would paint an empty ring and, worse,
+  // take the tag ring down with it (the tag slices only exist inside the location
+  // loop). When the range carries no location at all, fall back to tags-only.
+  const hasAnyLoc =
+    range === '7d' ? agg.dayRows.some((d) => d.locs.length > 0) : agg.locList.length > 0;
+  const showLoc = showLocRing && hasAnyLoc;
   const showTag = showTagRing;
   const bothRings = showLoc && showTag;
 
@@ -366,8 +371,11 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
         const drVal = showIdle ? dr.presence : dr.focus;
         if (drVal <= 0) return;
         const initRatio = initSpan / Math.max(1, rangeSpan);
+        // A week can mix located and unlocated days; a day without locations keeps
+        // its tag ring instead of vanishing.
+        const dayHasLoc = showLoc && dr.locs.length > 0;
 
-        if (showLoc) {
+        if (dayHasLoc) {
           let cur = rangeStart;
           let initCur = initStart;
           dr.locs.forEach((L, lIdx) => {
@@ -434,7 +442,7 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
         }
 
         if (showTag) {
-          if (showLoc) {
+          if (dayHasLoc) {
             let locCur = rangeStart;
             let locInitCur = initStart;
             dr.locs.forEach((L, lIdx) => {

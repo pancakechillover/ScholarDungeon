@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.1';
+export const APP_VERSION = 'v9.9.2';
 export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '16:37:38';
+export const LAST_UPDATE_TIME = '16:49:30';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.2',
+    date: '2026-12-01',
+    time: '16:49:30',
+    title: 'Version 9.9.2',
+    items: [
+      { category: 'Record', description: 'Fixed the Time Breakdown ring going blank when the location layer had no data: the tag ring is drawn on its own instead of disappearing with the empty location ring, in the 7-Day dial, 30-Day and All-Time views.' }
+    ]
+  },
   {
     version: 'v9.9.1',
     date: '2026-12-01',
