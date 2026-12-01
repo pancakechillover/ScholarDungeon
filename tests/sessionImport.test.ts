@@ -320,6 +320,32 @@ test('accepts spoken durations', () => {
   assert.equal(parseDurationCell('个半小时'), 90);
 });
 
+test('two rows of the same paste that overlap each other are caught', () => {
+  const text = [
+    'Date\tStart\tEnd',
+    '2026-12-01\t14:00\t15:00',
+    '2026-12-01\t14:30\t15:30',
+    '2026-12-01\t16:00\t16:30',
+  ].join('\n');
+  const res = parseSessionImport(text, ctx);
+  assert.equal(res.rows[0].selected, true);
+  assert.equal(res.rows[1].selected, false);
+  assert.ok(res.rows[1].issues.some((i) => i.includes('overlaps row 2')));
+  assert.equal(res.rows[2].selected, true);
+});
+
+test('a row that only clashes with history does not veto the next row', () => {
+  const text = ['Date\tStart\tEnd', '2026-12-01\t10:00\t11:00', '2026-12-01\t10:30\t10:45'].join('\n');
+  const res = parseSessionImport(text, ctx, {
+    existing: [{ startIso: localIso(10, 0), endIso: localIso(10, 10) }],
+  });
+  assert.equal(res.rows[0].selected, false);
+  assert.ok(res.rows[0].issues.some((i) => i.includes('existing session')));
+  // Row 3 overlaps row 2, but row 2 is already out of the running, and row 3
+  // itself never touches the stored session at 10:00-10:10.
+  assert.equal(res.rows[1].selected, true);
+});
+
 test('the time-log sample goes through the same parser without special casing', () => {
   const text = buildTimeLogTemplate('2026-12-01', { category: 'Study' });
   assert.equal(text.split('\n')[0], '日期\t开始\t结束\t时长\t事件\t分类');

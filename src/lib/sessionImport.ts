@@ -556,6 +556,8 @@ export function parseSessionImport(
 
   const rows: ImportRow[] = [];
   let dropped = 0;
+  /** Rows already accepted from this paste, used to spot self-overlaps. */
+  const batch: { rowNumber: number; startIso: string; endIso: string }[] = [];
 
   body.forEach((raw, i) => {
     const rowNumber = i + (hasHeader ? 2 : 1);
@@ -668,6 +670,22 @@ export function parseSessionImport(
         row.selected = false;
         row.issues.push('overlaps an existing session');
       }
+    }
+
+    // Two rows of the same paste can collide with each other, which no amount of
+    // comparing against history would catch. The earlier row wins; the later one
+    // is flagged and left unchecked.
+    if (row.startIso && row.endIso) {
+      if (!row.conflictsWith) {
+        const clash = batch.find((b) => overlapLabel(row, b));
+        if (clash) {
+          row.conflictsWith = clash.startIso;
+          row.selected = false;
+          row.issues.push(`overlaps row ${clash.rowNumber} above`);
+        }
+      }
+      // A row already fighting with history does not get to veto later rows too.
+      if (!row.conflictsWith) batch.push({ rowNumber, startIso: row.startIso, endIso: row.endIso });
     }
 
     rows.push(row);

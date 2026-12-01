@@ -1,33 +1,17 @@
 {
-  "version": "v9.9.0",
+  "version": "v9.9.1",
   "date": "2026-12-01",
   "latestRelease": {
-    "version": "v9.9.0",
+    "version": "v9.9.1",
     "date": "2026-12-01",
-    "time": "16:23:15",
-    "title": "Version 9.9.0",
+    "time": "16:37:38",
+    "title": "Version 9.9.1",
     "items": [
       {
         "category": "Explore",
-        "description": "Added Bulk Session Import: paste from Excel/CSV/Markdown or load a file, with automatic header detection for both the session sheet and a time-log sheet, per-row objective override, overlap detection against existing records, and an optional XP/Gold grant toggle."
-      },
-      {
-        "category": "Explore",
-        "description": "Import reads 12-hour and Chinese clock styles (下午2点半, 9点, 1435), single-cell spans (14:00-14:45, 下午2点到3点半), spoken durations (半小时, 一个半小时) and a 分心 column listing internal/external/unavoidable kinds."
-      },
-      {
-        "category": "Settings",
-        "description": "Added an optional 24-hour clock used by every time picker, session row and timestamp in the app."
-      },
-      {
-        "category": "Record",
-        "description": "Restored Routine pause: pausing a task pauses the routines under it, with their resets and to-dos held until it resumes."
-      },
-      {
-        "category": "Dungeons",
-        "description": "Fixed the \"Invalid Input\" error that blocked every task edit on saves whose tasks carry totalSessions instead of targetMinutes."
+        "description": "Bulk import now also catches rows inside the same paste that overlap each other, keeping the earlier row and flagging the later one instead of writing both."
       }
     ]
   },
-  "timestamp": 1796113412698
+  "timestamp": 1796114270182
 }

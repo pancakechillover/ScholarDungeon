@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.0';
+export const APP_VERSION = 'v9.9.1';
 export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '16:23:15';
+export const LAST_UPDATE_TIME = '16:37:38';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.1',
+    date: '2026-12-01',
+    time: '16:37:38',
+    title: 'Version 9.9.1',
+    items: [
+      { category: 'Explore', description: 'Bulk import now also catches rows inside the same paste that overlap each other, keeping the earlier row and flagging the later one instead of writing both.' }
+    ]
+  },
   {
     version: 'v9.9.0',
     date: '2026-12-01',
