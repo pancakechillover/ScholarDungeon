@@ -1,17 +1,21 @@
 {
-  "version": "v9.9.2",
+  "version": "v9.9.3",
   "date": "2026-12-01",
   "latestRelease": {
-    "version": "v9.9.2",
+    "version": "v9.9.3",
     "date": "2026-12-01",
-    "time": "16:49:30",
-    "title": "Version 9.9.2",
+    "time": "21:18:04",
+    "title": "Version 9.9.3",
     "items": [
       {
         "category": "Record",
-        "description": "Fixed the Time Breakdown ring going blank when the location layer had no data: the tag ring is drawn on its own instead of disappearing with the empty location ring, in the 7-Day dial, 30-Day and All-Time views."
+        "description": "Time Breakdown no longer drops minutes that were logged without a location. A day that is only partly located now gets a neutral \"Unlocated\" band on the outer ring, and the tags of those minutes are drawn on the inner ring instead of vanishing."
+      },
+      {
+        "category": "Record",
+        "description": "Same fix for the 30-Day and All-Time rings, which used to stop short of a full circle and hid every tag family that only appeared in unlocated time."
       }
     ]
   },
-  "timestamp": 1796115018362
+  "timestamp": 1796131538303
 }

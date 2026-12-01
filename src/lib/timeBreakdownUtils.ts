@@ -335,6 +335,8 @@ export interface TimeBreakdownAggregation {
   totalSessions: number;
   tagEntries: TagBreakdownRow[];
   locList: LocationBreakdownRow[];
+  /** Desk minutes in range that carry no location (they draw as the neutral band). */
+  unlocatedPresence: number;
   dayRows: DaySummaryRow[];
   dayBlocks: DeskBlock[];
   allKnownLocations: string[];
@@ -1131,6 +1133,7 @@ export function aggregateTimeBreakdown({
     totalSessions,
     tagEntries,
     locList,
+    unlocatedPresence: Math.max(0, totalPresence - locatedTotalPresence),
     dayRows,
     dayBlocks,
     allKnownLocations,

@@ -43,6 +43,14 @@ const DUAL_IN_R1 = 86; // mid = 76, width = 20
 const SINGLE_R0 = 76;
 const SINGLE_R1 = 106; // mid = 91, width = 30
 
+/**
+ * Slate-500 for minutes that were logged without any location. Deliberately NOT
+ * the `map-pin` fallback (#94A3B8) — unmatched location names (e.g. 中文 names
+ * that dodge the English keyword matcher) already render in that grey, and the
+ * two bands would be indistinguishable.
+ */
+const UNLOCATED_HEX = '#64748b';
+
 export interface RingSliceDef {
   id: string;
   kind: 'arc' | 'sector';
@@ -375,6 +383,30 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
         // its tag ring instead of vanishing.
         const dayHasLoc = showLoc && dr.locs.length > 0;
 
+        // Part of a day can also be logged *without* a location while the rest is
+        // located. Those minutes still belong on the dial, so they get their own
+        // neutral segment rather than leaving the ring half empty.
+        const unlocFocus = Math.max(0, dr.focus - dr.locs.reduce((a, L) => a + L.focus, 0));
+        const unlocPresence = Math.max(0, dr.presence - dr.locs.reduce((a, L) => a + L.presence, 0));
+        const unlocVal = showIdle ? unlocPresence : unlocFocus;
+        const unlocIdle = Math.max(0, unlocPresence - unlocFocus);
+        const showUnloc = dayHasLoc && unlocVal > 0.5;
+        const unlocTags: Record<string, number> = {};
+        if (showUnloc) {
+          // dr.tags is the whole day; subtracting what the locations already claim
+          // leaves the tag split of the location-less part.
+          const locTagSum: Record<string, number> = {};
+          dr.locs.forEach((L) => {
+            Object.entries(L.tags).forEach(([tId, mins]) => {
+              locTagSum[tId] = (locTagSum[tId] || 0) + mins;
+            });
+          });
+          Object.entries(dr.tags).forEach(([tId, mins]) => {
+            const rest = mins - (locTagSum[tId] || 0);
+            if (rest > 0) unlocTags[tId] = rest;
+          });
+        }
+
         if (dayHasLoc) {
           let cur = rangeStart;
           let initCur = initStart;
@@ -439,6 +471,58 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
               },
             });
           });
+
+          if (showUnloc) {
+            const span = (unlocVal / drVal) * rangeSpan;
+            const iSpan = (unlocVal / drVal) * initSpan;
+            const padL = segGap / 2;
+            const sDeg = cur + padL;
+            const eDeg = cur + span;
+            const cS = initCur + padL * initRatio;
+            const cE = initCur + iSpan;
+            if (eDeg - sDeg >= 0.7) {
+              const childTags = new Set(Object.keys(unlocTags));
+              if (unlocIdle > 0) childTags.add('Idle');
+              list.push({
+                id: `wday-${dr.idx}-loc-unlocated`,
+                kind: 'sector',
+                ring: 'outer',
+                dayIdx: dr.idx,
+                loc: 'Unlocated',
+                childTags,
+                startDeg: sDeg,
+                endDeg: eDeg,
+                midDeg: (sDeg + eDeg) / 2,
+                initS: cS,
+                initE: cE,
+                cornerR,
+                baseR0: OUT_R0,
+                baseR1: OUT_R1,
+                expR0: OUT_R0 - 1.5,
+                expR1: OUT_R1 + 6,
+                fill: UNLOCATED_HEX,
+                accentColor: UNLOCATED_HEX,
+                glowColor: `${UNLOCATED_HEX}66`,
+                hubLabel: `${dr.short} · Unlocated`,
+                hubValue: formatDurationPlain(unlocFocus),
+                hubSub: 'logged without a location',
+                popover: {
+                  type: 'wday-loc',
+                  dayIdx: dr.idx,
+                  dayShort: dr.short,
+                  dateStr: dr.dateStr,
+                  loc: 'Unlocated',
+                  presence: unlocPresence,
+                  focus: unlocFocus,
+                  idle: unlocIdle,
+                  conv:
+                    unlocPresence > 0
+                      ? Math.min(100, Math.round((unlocFocus / unlocPresence) * 100))
+                      : 0,
+                },
+              });
+            }
+          }
         }
 
         if (showTag) {
@@ -568,6 +652,117 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
                 });
               });
             });
+            if (showUnloc) {
+              const span = (unlocVal / drVal) * rangeSpan;
+              const iSpan = (unlocVal / drVal) * initSpan;
+              const padL = segGap / 2;
+              const ts = locCur + padL;
+              const te = locCur + span;
+              const tis = locInitCur + padL * initRatio;
+              const tie = locInitCur + iSpan;
+
+              const children: Array<{
+                isIdle: boolean;
+                tagId: string;
+                tagName: string;
+                mins: number;
+                fill: string;
+                accent: string;
+                glow: string;
+              }> = Object.entries(unlocTags)
+                .sort((a, b) => b[1] - a[1])
+                .map(([tId, mins]) => {
+                  const info = getTagInfo(tId);
+                  return {
+                    isIdle: false,
+                    tagId: tId,
+                    tagName: info.name,
+                    mins,
+                    fill: info.hex,
+                    accent: info.hex,
+                    glow: `${info.hex}66`,
+                  };
+                });
+              if (showIdle && unlocIdle > 0) {
+                children.push({
+                  isIdle: true,
+                  tagId: 'Idle',
+                  tagName: 'Idle',
+                  mins: unlocIdle,
+                  fill: 'url(#tbHatchPattern)',
+                  accent: UNLOCATED_HEX,
+                  glow: 'rgba(148,163,184,0.45)',
+                });
+              }
+
+              const innerSubGap = extractedIdx !== null ? 1.8 : 0.9;
+              let subCur = ts;
+              let subInitCur = tis;
+              children.forEach((ch, cIdx) => {
+                const frac = ch.mins / (unlocVal || 1);
+                const cSpan = frac * (te - ts);
+                const cISpan = frac * (tie - tis);
+                const cPadL =
+                  children.length === 1 && te - ts >= 359 ? 0 : cIdx === 0 ? 0 : innerSubGap / 2;
+                const cPadR =
+                  children.length === 1 && te - ts >= 359
+                    ? 0
+                    : cIdx === children.length - 1
+                      ? 0
+                      : innerSubGap / 2;
+                const sDeg = subCur + cPadL;
+                const eDeg = subCur + cSpan - cPadR;
+                const cS = subInitCur + cPadL * initRatio;
+                const cE = subInitCur + cISpan - cPadR * initRatio;
+                subCur += cSpan;
+                subInitCur += cISpan;
+                if (eDeg - sDeg < 0.6) return;
+
+                const pctOfDay = dr.presence ? (ch.mins / dr.presence) * 100 : 0;
+                const weekRow = agg.tagEntries.find((r) => r.tagId === ch.tagId);
+                list.push({
+                  id: `wday-${dr.idx}-loc-unlocated-tag-${ch.tagId}`,
+                  kind: 'sector',
+                  ring: 'inner',
+                  parentId: `wday-${dr.idx}-loc-unlocated`,
+                  dayIdx: dr.idx,
+                  loc: 'Unlocated',
+                  tagId: ch.tagId,
+                  startDeg: sDeg,
+                  endDeg: eDeg,
+                  midDeg: (sDeg + eDeg) / 2,
+                  initS: cS,
+                  initE: cE,
+                  cornerR,
+                  baseR0: IN_R0,
+                  baseR1: IN_R1,
+                  expR0: IN_R0 - 4,
+                  expR1: IN_R1 + 4.5,
+                  fill: ch.fill,
+                  accentColor: ch.accent,
+                  glowColor: ch.glow,
+                  hubLabel: `${ch.tagName} · Unlocated`,
+                  hubValue: formatDurationPlain(ch.mins),
+                  hubSub: `${dr.short} · ${pctOfDay.toFixed(0)}% of day`,
+                  popover: {
+                    type: 'wday-tag',
+                    dayIdx: dr.idx,
+                    dayShort: dr.short,
+                    dateStr: dr.dateStr,
+                    loc: 'Unlocated',
+                    tagId: ch.tagId,
+                    tagName: ch.tagName,
+                    tagHex: ch.accent,
+                    mins: ch.mins,
+                    pctOfDay,
+                    dayFocus: dr.focus,
+                    dayConv: dr.conv,
+                    weekTotal: weekRow?.mins,
+                    isIdle: ch.isIdle,
+                  },
+                });
+              });
+            }
           } else {
             const children: Array<{
               isIdle: boolean;
@@ -965,6 +1160,157 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
               });
             }
           });
+
+          // Minutes logged without a location still carry tags. Dropping them both
+          // truncates the ring (the arc would stop short of 360) and hides every tag
+          // family that only ever shows up in unlocated time.
+          const unlocPresence = Math.max(
+            0,
+            agg.presence - agg.locList.reduce((a, L) => a + L.presence, 0)
+          );
+          const unlocFocus = Math.max(0, agg.focus - agg.locList.reduce((a, L) => a + L.focus, 0));
+          const unlocVal = !showTag || showIdle ? unlocPresence : unlocFocus;
+          const unlocIdle = Math.max(0, unlocPresence - unlocFocus);
+          if (unlocVal > 0.5) {
+            const span = (unlocVal / denom) * 360;
+            const sDeg = cursor + LOC_GAP / 2;
+            const eDeg = cursor + span;
+            cursor += span;
+            if (eDeg - sDeg >= 0.8) {
+              const locId = 'loc-unlocated';
+              const claimed: Record<string, number> = {};
+              agg.locList.forEach((L) => {
+                Object.entries(L.tags).forEach(([tId, mins]) => {
+                  claimed[tId] = (claimed[tId] || 0) + mins;
+                });
+              });
+              const restTags = agg.tagEntries
+                .map((r) => ({ tagId: r.tagId, name: r.name, hex: r.hex, mins: r.mins - (claimed[r.tagId] || 0), row: r }))
+                .filter((r) => r.mins > 0)
+                .sort((a, b) => b.mins - a.mins);
+              const childTags = new Set(restTags.map((r) => r.tagId));
+              if (unlocIdle > 0) childTags.add('Idle');
+              const unlocConv =
+                unlocPresence > 0 ? Math.min(100, Math.round((unlocFocus / unlocPresence) * 100)) : 0;
+
+              list.push({
+                id: locId,
+                kind: 'sector',
+                ring: 'outer',
+                loc: 'Unlocated',
+                childTags,
+                startDeg: sDeg,
+                endDeg: eDeg,
+                midDeg: (sDeg + eDeg) / 2,
+                cornerR: 5.5,
+                baseR0: OUT_R0,
+                baseR1: OUT_R1,
+                expR0: OUT_R0 - 1.5,
+                expR1: OUT_R1 + 7,
+                fill: UNLOCATED_HEX,
+                accentColor: UNLOCATED_HEX,
+                glowColor: `${UNLOCATED_HEX}66`,
+                hubLabel: 'Unlocated',
+                hubValue: `${unlocConv}%`,
+                hubSub: `${formatDurationPlain(unlocFocus)} / ${formatDurationPlain(unlocPresence)}`,
+                popover: {
+                  type: 'share-loc',
+                  loc: 'Unlocated',
+                  presence: unlocPresence,
+                  focus: unlocFocus,
+                  idle: unlocIdle,
+                  conv: unlocConv,
+                  share: agg.presence > 0 ? (unlocPresence / agg.presence) * 100 : 0,
+                },
+              });
+
+              if (showTag) {
+                const innerSpanAvail = eDeg - sDeg;
+                let subCursor = sDeg;
+                const kids = restTags.map((r) => ({
+                  isIdle: false,
+                  tagId: r.tagId,
+                  tagName: r.name,
+                  mins: r.mins,
+                  fill: r.hex,
+                  accent: r.hex,
+                  glow: `${r.hex}66`,
+                  row: r.row,
+                }));
+                if (showIdle && unlocIdle > 0) {
+                  kids.push({
+                    isIdle: true,
+                    tagId: 'Idle',
+                    tagName: 'Idle',
+                    mins: unlocIdle,
+                    fill: 'url(#tbHatchPattern)',
+                    accent: UNLOCATED_HEX,
+                    glow: 'rgba(148,163,184,0.45)',
+                    row: undefined as (typeof agg.tagEntries)[number] | undefined,
+                  });
+                }
+                kids.forEach((ch, idx) => {
+                  const frac = ch.mins / (unlocVal || 1);
+                  const cSpan = frac * innerSpanAvail;
+                  const padL = idx === 0 ? 0 : SUB_GAP / 2;
+                  const padR = idx === kids.length - 1 ? 0 : SUB_GAP / 2;
+                  const is = subCursor + padL;
+                  const ie = subCursor + cSpan - padR;
+                  subCursor += cSpan;
+                  if (ie - is < 0.8) return;
+
+                  const pctOfLoc = unlocPresence ? (ch.mins / unlocPresence) * 100 : 0;
+                  const pctOfFocus = agg.focus ? (ch.mins / agg.focus) * 100 : 0;
+                  const pctDesk = agg.presence ? (ch.mins / agg.presence) * 100 : 0;
+                  const tagRow = ch.row || agg.tagEntries.find((r) => r.tagId === ch.tagId);
+
+                  list.push({
+                    id: `${locId}-${ch.tagId}`,
+                    kind: 'sector',
+                    ring: 'inner',
+                    parentId: locId,
+                    loc: 'Unlocated',
+                    tagId: ch.tagId,
+                    startDeg: is,
+                    endDeg: ie,
+                    midDeg: (is + ie) / 2,
+                    cornerR: 5,
+                    baseR0: IN_R0,
+                    baseR1: IN_R1,
+                    expR0: IN_R0 - 4,
+                    expR1: IN_R1 + 5,
+                    fill: ch.fill,
+                    accentColor: ch.accent,
+                    glowColor: ch.glow,
+                    hubLabel: ch.isIdle ? 'Idle · Unlocated' : ch.tagName,
+                    hubValue: ch.isIdle ? `${pctOfLoc.toFixed(0)}%` : formatDurationPlain(ch.mins),
+                    hubSub: ch.isIdle
+                      ? `${formatDurationPlain(ch.mins)} unused`
+                      : `${pctOfFocus.toFixed(1)}% focus · Unlocated`,
+                    popover: {
+                      type: 'share-tag',
+                      loc: 'Unlocated',
+                      tagId: ch.tagId,
+                      tagName: ch.tagName,
+                      tagHex: ch.accent,
+                      mins: ch.mins,
+                      pctFocus: pctOfFocus,
+                      pctLoc: pctOfLoc,
+                      pctDesk,
+                      sessions: tagRow?.sessions || 1,
+                      avgSession: tagRow?.avgSession || ch.mins,
+                      dph: tagRow?.dph || 0,
+                      distractions: tagRow?.distractions || 0,
+                      distInternal: tagRow?.distInternal || 0,
+                      distExternal: tagRow?.distExternal || 0,
+                      distUnavoidable: tagRow?.distUnavoidable || 0,
+                      isIdle: ch.isIdle,
+                    },
+                  });
+                });
+              }
+            }
+          }
         }
       }
     }

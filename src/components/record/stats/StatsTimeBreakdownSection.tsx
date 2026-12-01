@@ -1035,6 +1035,16 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
                   ))
                 )}
               </div>
+
+              {agg.unlocatedPresence > 0 && (
+                <p className="text-[10px] text-slate-500 leading-snug">
+                  <span
+                    className="inline-block w-2 h-2 rounded-sm align-middle mr-1"
+                    style={{ backgroundColor: '#64748b' }}
+                  />
+                  <DurationText minutes={agg.unlocatedPresence} /> logged without a location
+                </p>
+              )}
             </div>
           )}
         </div>

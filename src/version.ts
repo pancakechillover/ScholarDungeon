@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.2';
+export const APP_VERSION = 'v9.9.3';
 export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '16:49:30';
+export const LAST_UPDATE_TIME = '21:18:04';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,16 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.3',
+    date: '2026-12-01',
+    time: '21:18:04',
+    title: 'Version 9.9.3',
+    items: [
+      { category: 'Record', description: 'Time Breakdown no longer drops minutes that were logged without a location. A day that is only partly located now gets a neutral "Unlocated" band on the outer ring, and the tags of those minutes are drawn on the inner ring instead of vanishing.' },
+      { category: 'Record', description: 'Same fix for the 30-Day and All-Time rings, which used to stop short of a full circle and hid every tag family that only appeared in unlocated time.' }
+    ]
+  },
   {
     version: 'v9.9.2',
     date: '2026-12-01',
