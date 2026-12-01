@@ -1,21 +1,17 @@
 {
-  "version": "v9.9.3",
+  "version": "v9.9.4",
   "date": "2026-12-01",
   "latestRelease": {
-    "version": "v9.9.3",
+    "version": "v9.9.4",
     "date": "2026-12-01",
-    "time": "21:18:04",
-    "title": "Version 9.9.3",
+    "time": "21:35:41",
+    "title": "Version 9.9.4",
     "items": [
       {
         "category": "Record",
-        "description": "Time Breakdown no longer drops minutes that were logged without a location. A day that is only partly located now gets a neutral \"Unlocated\" band on the outer ring, and the tags of those minutes are drawn on the inner ring instead of vanishing."
-      },
-      {
-        "category": "Record",
-        "description": "Same fix for the 30-Day and All-Time rings, which used to stop short of a full circle and hid every tag family that only appeared in unlocated time."
+        "description": "The outer and inner rings of Time Breakdown are now the same width, so the two layers read as one unit. The gap between them, not the stroke weight, is what separates location from tag."
       }
     ]
   },
-  "timestamp": 1796131538303
+  "timestamp": 1796132202774
 }

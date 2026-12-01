@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.3';
+export const APP_VERSION = 'v9.9.4';
 export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '21:18:04';
+export const LAST_UPDATE_TIME = '21:35:41';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.4',
+    date: '2026-12-01',
+    time: '21:35:41',
+    title: 'Version 9.9.4',
+    items: [
+      { category: 'Record', description: 'The outer and inner rings of Time Breakdown are now the same width, so the two layers read as one unit. The gap between them, not the stroke weight, is what separates location from tag.' }
+    ]
+  },
   {
     version: 'v9.9.3',
     date: '2026-12-01',

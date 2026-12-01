@@ -36,10 +36,12 @@ const CY = 150;
 const SANS_STACK = `"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 
 // Unified ring geometry across Day (24h Clock), 7 Days (7-Day Dial), and 30d / All Time (Share Ring)
-const DUAL_OUT_R0 = 94;
-const DUAL_OUT_R1 = 108; // mid = 101, width = 14
-const DUAL_IN_R0 = 66;
-const DUAL_IN_R1 = 86; // mid = 76, width = 20
+// Both bands of a dual ring share one width (16) so the pair reads as a single unit;
+// the 8px gap between them is what separates the layers, not the stroke weight.
+const DUAL_OUT_R0 = 92;
+const DUAL_OUT_R1 = 108; // mid = 100, width = 16
+const DUAL_IN_R0 = 68;
+const DUAL_IN_R1 = 84; // mid = 76, width = 16
 const SINGLE_R0 = 76;
 const SINGLE_R1 = 106; // mid = 91, width = 30
 
