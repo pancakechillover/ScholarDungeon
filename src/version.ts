@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.4';
+export const APP_VERSION = 'v9.9.5';
 export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '21:35:41';
+export const LAST_UPDATE_TIME = '22:58:10';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,18 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.5',
+    date: '2026-12-01',
+    time: '22:58:10',
+    title: 'Version 9.9.5',
+    items: [
+      { category: 'Record', description: 'Removed the invented "Unlocated" band added in 9.9.3. A day with no located focus draws its tag ring on its own again, with no extra category, hub label or legend line.' },
+      { category: 'Record', description: 'Fixed days whose only location comes from an empty desk interval (presence but zero focus) being treated as located, which left the ring grey instead of showing tags.' },
+      { category: 'Record', description: 'In the 7-Day dial, the popover action now reads "Return to Day" and opens that date in the Day view.' },
+      { category: 'Record', description: 'Desk Intervals gained an Auto button: it fills locations that were never recorded, using where each tag is usually logged. Shown in Day view and in 7 Days once a day is focused.' }
+    ]
+  },
   {
     version: 'v9.9.4',
     date: '2026-12-01',

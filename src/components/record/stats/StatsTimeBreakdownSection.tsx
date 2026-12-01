@@ -16,6 +16,7 @@ import {
   Plus,
   Settings2,
   TrendingUp,
+  Wand2,
   Zap,
 } from 'lucide-react';
 import type { AppState, Dungeon, MajorDungeon, StudySession, Tag } from '../../../types';
@@ -23,10 +24,12 @@ import { cn, getDayStartHour, getSettlementDay } from '../../../lib/utils';
 import { getWorkstationLocations } from '../../../lib/workstationUtils';
 import {
   aggregateTimeBreakdown,
+  buildTagLocationHistory,
   DEFAULT_MERGE_GAP_MINS,
   DeskBlock,
   formatDurationPlain,
   formatMinutesHHMM,
+  guessUnlocatedBlockLocations,
   MergeGapOption,
   TimeBreakdownRange,
   UNTAGGED_HEX,
@@ -512,6 +515,47 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
     [agg.dayBlocks]
   );
 
+  // Auto location fill: learn "this tag usually happens at that place" from history,
+  // then fill the visible day's blocks that carry no location at all. Blocks whose
+  // tags have never been logged with a location stay untouched (grey band stays).
+  const tagLocationHistory = useMemo(
+    () => buildTagLocationHistory(state.history || [], dungeons, majorDungeons),
+    [state.history, dungeons, majorDungeons]
+  );
+
+  const autoLocGuesses = useMemo(
+    () => guessUnlocatedBlockLocations(agg.dayBlocks, tagLocationHistory),
+    [agg.dayBlocks, tagLocationHistory]
+  );
+
+  const handleAutoFillLocations = useCallback(() => {
+    const { guesses } = autoLocGuesses;
+    if (guesses.length === 0) return;
+    const byBlock = new Map(guesses.map((g) => [g.blockId, g.loc]));
+    const assign = new Map<string, string>();
+    agg.dayBlocks.forEach((b) => {
+      const loc = byBlock.get(b.id);
+      if (!loc) return;
+      b.items.forEach((f) => assign.set(f.id, loc));
+    });
+    if (assign.size === 0) return;
+    commitState((prev) => ({
+      ...prev,
+      history: (prev.history || []).map((s) =>
+        assign.has(s.id) ? { ...s, location: assign.get(s.id) } : s
+      ),
+    }));
+    // A freshly filled location must not be hidden by an active location filter.
+    if (selectedLocs.size > 0) {
+      const filled = new Set(guesses.map((g) => g.loc));
+      setSelectedLocs((prev) => {
+        const next = new Set(prev);
+        filled.forEach((loc) => next.add(loc));
+        return next;
+      });
+    }
+  }, [agg.dayBlocks, autoLocGuesses, commitState, selectedLocs]);
+
   const barTotal = showIdle ? agg.presence : agg.focus;
 
   return (
@@ -699,6 +743,11 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
             externalPinRequest={externalPinRequest}
             onHoverDaySlot={setHoveredDaySlot}
             onSelectWeekDay={(idx) => setFocusedWeekDay(idx)}
+            onJumpToDay={(dateStr) => {
+              setAnchorDateRaw(parseISO(dateStr));
+              setFocusedWeekDay(null);
+              setRange('day');
+            }}
             onEditBlock={(blk) => setIntervalModal({ open: true, mode: 'edit', block: blk })}
             onChangeSessionLocation={handleChangeSessionLocation}
             onChangeBlockLocation={handleChangeBlockLocation}
@@ -829,8 +878,8 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
             </div>
           </div>
 
-          {/* Bottom Contextual Card: Desk Intervals (Day) OR By Location (Multi-Day) */}
-          {range === 'day' ? (() => {
+          {/* Bottom Contextual Card: Desk Intervals (Day / focused 7-Day) OR By Location (Multi-Day) */}
+          {range === 'day' || (range === '7d' && focusedWeekDay !== null) ? (() => {
             const locatedDayBlocks = agg.dayBlocks.filter((b) => !b.unlocated && Boolean(b.loc));
             return (
             <div className="pt-3 border-t border-slate-800/50 flex flex-col gap-2 shrink-0">
@@ -856,6 +905,17 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
                     <Settings2 size={10} />
                     <span>Locations</span>
                   </button>
+                  {autoLocGuesses.guesses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleAutoFillLocations}
+                      title="Fill missing locations from each tag's history"
+                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-400 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Wand2 size={10} />
+                      <span>Auto ({autoLocGuesses.guesses.length})</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1035,16 +1095,6 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
                   ))
                 )}
               </div>
-
-              {agg.unlocatedPresence > 0 && (
-                <p className="text-[10px] text-slate-500 leading-snug">
-                  <span
-                    className="inline-block w-2 h-2 rounded-sm align-middle mr-1"
-                    style={{ backgroundColor: '#64748b' }}
-                  />
-                  <DurationText minutes={agg.unlocatedPresence} /> logged without a location
-                </p>
-              )}
             </div>
           )}
         </div>

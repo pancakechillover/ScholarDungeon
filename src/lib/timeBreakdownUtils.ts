@@ -335,8 +335,6 @@ export interface TimeBreakdownAggregation {
   totalSessions: number;
   tagEntries: TagBreakdownRow[];
   locList: LocationBreakdownRow[];
-  /** Desk minutes in range that carry no location (they draw as the neutral band). */
-  unlocatedPresence: number;
   dayRows: DaySummaryRow[];
   dayBlocks: DeskBlock[];
   allKnownLocations: string[];
@@ -1116,9 +1114,14 @@ export function aggregateTimeBreakdown({
       return b.mins - a.mins;
     });
 
-  // Day-mode filtered blocks (for 24h clock + Desk Intervals list)
+  // Per-day filtered blocks (for the 24h clock + Desk Intervals list).
+  // Day mode always has one; the 7-Day dial gets them once a day is focused, so the
+  // same edit surface (and Auto fill) is available without leaving the week view.
   const dayStr = dateStrList[0] || format(anchorDate, 'yyyy-MM-dd');
-  const rawDayBlocks = range === 'day' ? blocksByDate.get(dayStr) || [] : [];
+  const focusedDayStr =
+    range === '7d' && focusedWeekDay !== null ? dateStrList[focusedWeekDay] : null;
+  const blocksDayStr = range === 'day' ? dayStr : focusedDayStr;
+  const rawDayBlocks = blocksDayStr ? blocksByDate.get(blocksDayStr) || [] : [];
   const dayBlocks = rawDayBlocks.filter(
     (b) => locOk(b) && (selectedTags.size === 0 || b.items.some((f) => tagOk(f.tagId)))
   );
@@ -1133,9 +1136,97 @@ export function aggregateTimeBreakdown({
     totalSessions,
     tagEntries,
     locList,
-    unlocatedPresence: Math.max(0, totalPresence - locatedTotalPresence),
     dayRows,
     dayBlocks,
     allKnownLocations,
   };
+}
+
+// ==================== AUTO LOCATION FILL ====================
+
+export interface LocationGuess {
+  blockId: string;
+  dateStr: string;
+  loc: string;
+  /** Tag whose history produced the guess. */
+  tagId: string;
+  /** 0..1 — share of that tag's located minutes that sit at `loc`. */
+  share: number;
+}
+
+/**
+ * Learns "this tag usually happens at that location" from history.
+ * Only sessions that actually carry a location contribute, so the map stays
+ * honest even when most of the log predates location tracking.
+ */
+export function buildTagLocationHistory(
+  history: StudySession[],
+  dungeons: Dungeon[],
+  majorDungeons: MajorDungeon[]
+): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const s of history) {
+    const loc = s.location?.trim();
+    if (!loc) continue;
+    const tagId = getSessionEffectiveTagIds(s, dungeons, majorDungeons)[0];
+    if (!tagId) continue;
+    // Raw focus minutes are enough for weighting; rest-time policy doesn't matter here.
+    const mins =
+      (typeof s.focusDuration === 'number' ? s.focusDuration : (s.duration as number)) || 0;
+    if (!(mins > 0)) continue;
+    let dist = out.get(tagId);
+    if (!dist) {
+      dist = new Map<string, number>();
+      out.set(tagId, dist);
+    }
+    dist.set(loc, (dist.get(loc) || 0) + mins);
+  }
+  return out;
+}
+
+/**
+ * Fills locations for blocks that have none, using each block's dominant tag and
+ * where that tag usually gets logged. A block whose tags have no located history
+ * stays unresolved — leaving a grey band is better than inventing a location.
+ */
+export function guessUnlocatedBlockLocations(
+  blocks: DeskBlock[],
+  tagLoc: Map<string, Map<string, number>>
+): { guesses: LocationGuess[]; unresolved: number } {
+  const guesses: LocationGuess[] = [];
+  let unresolved = 0;
+  for (const b of blocks) {
+    if (b.unlocated !== true && b.loc) continue;
+    const byTag = new Map<string, number>();
+    b.items.forEach((f) => byTag.set(f.tagId, (byTag.get(f.tagId) || 0) + f.focusMins));
+    const rankedTags = Array.from(byTag.entries()).sort((x, y) => y[1] - x[1]);
+    let picked: LocationGuess | null = null;
+    for (const [tagId] of rankedTags) {
+      const dist = tagLoc.get(tagId);
+      if (!dist || dist.size === 0) continue;
+      let total = 0;
+      let bestLoc = '';
+      let bestMins = 0;
+      dist.forEach((mins, loc) => {
+        total += mins;
+        if (mins > bestMins) {
+          bestMins = mins;
+          bestLoc = loc;
+        }
+      });
+      if (bestLoc && total > 0) {
+        picked = {
+          blockId: b.id,
+          dateStr: b.dateStr,
+          loc: bestLoc,
+          tagId,
+          share: bestMins / total,
+        };
+        break;
+      }
+    }
+    if (picked) guesses.push(picked);
+    else unresolved += 1;
+  }
+  return { guesses, unresolved };
 }

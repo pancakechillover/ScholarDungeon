@@ -1,17 +1,29 @@
 {
-  "version": "v9.9.4",
+  "version": "v9.9.5",
   "date": "2026-12-01",
   "latestRelease": {
-    "version": "v9.9.4",
+    "version": "v9.9.5",
     "date": "2026-12-01",
-    "time": "21:35:41",
-    "title": "Version 9.9.4",
+    "time": "22:58:10",
+    "title": "Version 9.9.5",
     "items": [
       {
         "category": "Record",
-        "description": "The outer and inner rings of Time Breakdown are now the same width, so the two layers read as one unit. The gap between them, not the stroke weight, is what separates location from tag."
+        "description": "Removed the invented \"Unlocated\" band added in 9.9.3. A day with no located focus draws its tag ring on its own again, with no extra category, hub label or legend line."
+      },
+      {
+        "category": "Record",
+        "description": "Fixed days whose only location comes from an empty desk interval (presence but zero focus) being treated as located, which left the ring grey instead of showing tags."
+      },
+      {
+        "category": "Record",
+        "description": "In the 7-Day dial, the popover action now reads \"Return to Day\" and opens that date in the Day view."
+      },
+      {
+        "category": "Record",
+        "description": "Desk Intervals gained an Auto button: it fills locations that were never recorded, using where each tag is usually logged. Shown in Day view and in 7 Days once a day is focused."
       }
     ]
   },
-  "timestamp": 1796132202774
+  "timestamp": 1796137256226
 }
