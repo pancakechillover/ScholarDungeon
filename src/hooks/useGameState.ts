@@ -2809,7 +2809,7 @@ useCallback((amount: number) => {
     }
 
     if (isSub) {
-      if (!canMoveSubDungeonToParent(itemId, newParentId, dungeons, majorDungeons)) return;
+      if (!canMoveSubDungeonToParent(itemId, newParentId, dungeons, majorDungeons).valid) return;
       saveDungeonHistory();
 
       // When a task first gains a child (becomes a parent), its own accumulated

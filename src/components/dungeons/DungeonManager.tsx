@@ -1043,7 +1043,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
 
       const tier1Subs = dungeons.filter(d => d.parentId === major.id);
       for (const t1 of tier1Subs) {
-        if (editingSub && !canMoveSubDungeonToParent(editingSub.id, t1.id, dungeons, majorDungeons)) continue;
+        if (editingSub && !canMoveSubDungeonToParent(editingSub.id, t1.id, dungeons, majorDungeons).valid) continue;
         options.push({
           id: t1.id,
           name: t1.name,
@@ -1055,7 +1055,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
 
         const tier2Subs = dungeons.filter(d => d.parentId === t1.id);
         for (const t2 of tier2Subs) {
-          if (editingSub && !canMoveSubDungeonToParent(editingSub.id, t2.id, dungeons, majorDungeons)) continue;
+          if (editingSub && !canMoveSubDungeonToParent(editingSub.id, t2.id, dungeons, majorDungeons).valid) continue;
           options.push({
             id: t2.id,
             name: t2.name,
@@ -1787,6 +1787,26 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     } else if (editingSub) {
                       const origSub = dungeons.find(d => d.id === editingSub.id);
                       if (origSub && editingSub.parentId && origSub.parentId !== editingSub.parentId) {
+                        // Say WHY instead of swallowing the move: the picker no longer
+                        // offers illegal targets, but a stale modal (target deleted or
+                        // moved meanwhile) can still end up here.
+                        const check = canMoveSubDungeonToParent(
+                          editingSub.id,
+                          editingSub.parentId,
+                          dungeons,
+                          majorDungeons
+                        );
+                        if (!check.valid) {
+                          setModalConfig({
+                            isOpen: true,
+                            title: "Cannot Move",
+                            message: check.reason || "That destination is not allowed.",
+                            confirmText: "Got it",
+                            type: "warning",
+                            isAlert: true
+                          });
+                          return;
+                        }
                         onMoveItem(editingSub.id, editingSub.parentId);
                       }
                       onUpdateSub(editingSub.id, { 
@@ -1993,7 +2013,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   onDragStart?.();
                   setDungeons(prev => prev.map(d => {
                     if (!selectedIds.includes(d.id)) return d;
-                    if (!canMoveSubDungeonToParent(d.id, targetParentId, prev, majorDungeons)) return d;
+                    if (!canMoveSubDungeonToParent(d.id, targetParentId, prev, majorDungeons).valid) return d;
                     return { ...d, parentId: targetParentId };
                   }));
                   setBatchActionMode('none');

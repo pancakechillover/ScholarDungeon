@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.5';
-export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '22:58:10';
+export const APP_VERSION = 'v9.9.6';
+export const LAST_UPDATE_DATE = '2026-12-02';
+export const LAST_UPDATE_TIME = '00:48:30';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,16 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.6',
+    date: '2026-12-02',
+    time: '00:48:30',
+    title: 'Version 9.9.6',
+    items: [
+      { category: 'Explore', description: 'Moving a tier could break the tree: the guard that rejects illegal destinations treated the returned object as a boolean, so it never blocked anything. The picker also listed the sub-tiers of the item being moved, and moving into one created a parent/child loop that made both tasks vanish from the list.' },
+      { category: 'Explore', description: 'Illegal moves are now rejected with a reason instead of silently doing nothing, and the destination list no longer offers the descendants of the item being moved, or anything below Tier 3.' }
+    ]
+  },
   {
     version: 'v9.9.5',
     date: '2026-12-01',
