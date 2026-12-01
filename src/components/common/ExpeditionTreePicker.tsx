@@ -10,7 +10,7 @@ import {
   X
 } from 'lucide-react';
 import { Dungeon, MajorDungeon } from '../../types';
-import { cn, getDungeonHierarchyStats } from '../../lib/utils';
+import { cn, getDungeonHierarchyStats, isDungeonRoutinePaused } from '../../lib/utils';
 
 interface ExpeditionTreePickerProps {
   dungeons: Dungeon[];
@@ -44,16 +44,18 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   const activeDungeons = useMemo(() => {
     return dungeons.filter(d => {
       if (d.status === 'archived') return false;
+      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
       if (!includeCompleted || filterMode === 'active') {
         return d.status !== 'completed';
       }
       return true;
     });
-  }, [dungeons, includeCompleted, filterMode]);
+  }, [dungeons, majorDungeons, includeCompleted, filterMode]);
 
   const activeMajors = useMemo(() => {
     return majorDungeons.filter(m => {
       if (m.status === 'archived') return false;
+      if (m.isRoutine && m.isRoutinePaused) return false;
       if (!includeCompleted || filterMode === 'active') {
         return m.status !== 'completed';
       }

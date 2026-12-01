@@ -24,6 +24,7 @@ import {
   getActiveSessionDurationFormatted
 } from '../../lib/workstationUtils';
 import { playSound } from '../../lib/sound';
+import { TimePicker } from '../common/TimePicker';
 import { useWorkstation } from '../../hooks/useWorkstation';
 import { LocationIcon } from '../workstation/LocationIcon';
 
@@ -586,12 +587,12 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                     <label className="text-[11px] font-bold uppercase tracking-wider block mb-1 opacity-70">
                       Start Time (24H: {formStartTime || '--:--'})
                     </label>
-                    <input
-                      type="time"
+                    <TimePicker
                       value={formStartTime}
-                      onChange={e => setFormStartTime(e.target.value)}
+                      minuteStep={5}
+                      onChange={setFormStartTime}
                       className={cn(
-                        "w-full px-3 py-2 rounded-xl border text-xs font-mono font-bold outline-none focus:ring-2 focus:ring-indigo-500",
+                        "px-3 py-2 rounded-xl text-xs font-bold",
                         isDarkTheme ? "bg-slate-900 border-slate-700 text-white" : "bg-white border-slate-300 text-slate-900"
                       )}
                     />
@@ -601,12 +602,12 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                     <label className="text-[11px] font-bold uppercase tracking-wider block mb-1 opacity-70">
                       End Time (24H: {formEndTime || '--:--'})
                     </label>
-                    <input
-                      type="time"
+                    <TimePicker
                       value={formEndTime}
-                      onChange={e => setFormEndTime(e.target.value)}
+                      minuteStep={5}
+                      onChange={setFormEndTime}
                       className={cn(
-                        "w-full px-3 py-2 rounded-xl border text-xs font-mono font-bold outline-none focus:ring-2 focus:ring-indigo-500",
+                        "px-3 py-2 rounded-xl text-xs font-bold",
                         isDarkTheme ? "bg-slate-900 border-slate-700 text-white" : "bg-white border-slate-300 text-slate-900"
                       )}
                     />

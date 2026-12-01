@@ -9,6 +9,7 @@ import { DEFAULT_WORKSTATION_LOCATIONS } from '../../lib/workstationUtils';
 import { LocationIcon } from '../workstation/LocationIcon';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
+import { DateTime24Picker } from '../common/DateTime24Picker';
 
 interface EditSessionModalProps {
   session: StudySession | null;
@@ -314,17 +315,11 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
                       Auto from End
                     </button>
                   </div>
-                  <input
-                    type="datetime-local"
+                  <DateTime24Picker
                     value={startTimeInput}
-                    onChange={(e) => setStartTimeInput(e.target.value)}
-                    className={cn(
-                      "w-full bg-slate-950/70 border rounded-xl py-2.5 px-3.5 text-sm outline-none transition-all font-mono",
-                      isStartChanged || flashedField === 'start'
-                        ? "text-indigo-400 font-semibold border-indigo-500/50 focus:border-indigo-500"
-                        : "text-white border-slate-800 focus:border-indigo-500",
-                      flashedField === 'start' && "ring-2 ring-indigo-500/30"
-                    )}
+                    onChange={(val) => setStartTimeInput(val)}
+                    tone={isStartChanged || flashedField === 'start' ? 'indigo' : 'default'}
+                    flashed={flashedField === 'start'}
                   />
                 </div>
 
@@ -345,19 +340,17 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
                       Auto from Start
                     </button>
                   </div>
-                  <input
-                    type="datetime-local"
+                  <DateTime24Picker
                     value={endTimeInput}
-                    onChange={(e) => setEndTimeInput(e.target.value)}
-                    className={cn(
-                      "w-full bg-slate-950/70 border rounded-xl py-2.5 px-3.5 text-sm outline-none transition-all font-mono",
+                    onChange={(val) => setEndTimeInput(val)}
+                    tone={
                       isTimeRangeInvalid
-                        ? "text-rose-400 font-semibold border-rose-500/70 focus:border-rose-500"
+                        ? 'rose'
                         : isEndChanged || flashedField === 'end'
-                          ? "text-emerald-400 font-semibold border-emerald-500/50 focus:border-emerald-500"
-                          : "text-white border-slate-800 focus:border-emerald-500",
-                      !isTimeRangeInvalid && flashedField === 'end' && "ring-2 ring-emerald-500/30"
-                    )}
+                          ? 'emerald'
+                          : 'default'
+                    }
+                    flashed={!isTimeRangeInvalid && flashedField === 'end'}
                   />
                   {isTimeRangeInvalid && (
                     <p className="text-[11px] text-rose-400 font-medium">

@@ -439,10 +439,10 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
 
   const cloudState = syncCheckResult?.cloudData?.state || syncCheckResult?.cloudData;
   const cloudTimeStr = syncCheckResult?.cloudData?.lastUpdated
-    ? new Date(syncCheckResult.cloudData.lastUpdated).toLocaleString()
+    ? new Date(syncCheckResult.cloudData.lastUpdated).toLocaleString('en-GB', { hour12: false })
     : 'Unknown';
   const localTimeStr = state.lastUpdated
-    ? new Date(state.lastUpdated).toLocaleString()
+    ? new Date(state.lastUpdated).toLocaleString('en-GB', { hour12: false })
     : 'Unsaved';
 
   // Which browser/device each side came from. Chrome and Edge on one machine have
@@ -1184,7 +1184,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                       Last Cloud Sync
                     </span>
                     <span className="text-slate-300 font-mono text-[11px]">
-                      {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString() : 'Not synced yet'}
+                      {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString('en-GB', { hour12: false }) : 'Not synced yet'}
                     </span>
                   </div>
                   <div>

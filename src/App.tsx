@@ -43,7 +43,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, getDescendantDungeonIds } from './lib/utils';
+import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds } from './lib/utils';
 import { playSound } from './lib/sound';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
 import { CloudSyncModal } from './components/settings/CloudSyncModal';
@@ -780,17 +780,25 @@ function App() {
       state.syncProvider === 'WebDAV' ||
       state.syncProvider === 'Google Drive';
 
-    if (syncConfigured && hasUnsyncedChanges && !archivePromptOfferedRef.current) {
-      // Let the silent startup check settle the flag before interrupting. If it
-      // has not concluded yet, do nothing this render: the effect runs again
-      // when it does, and either the flag is gone or the comparison is real.
+    if (syncConfigured) {
+      // Wait for the silent startup check so any real cross-device conflict can
+      // surface first instead of racing Start of the Day.
       if (!isInitialSyncCheckDone && !startOfDaySyncWaitElapsed) return;
 
-      if (localStorage.getItem(ARCHIVE_PROMPT_DAY_KEY) !== todayStr) {
-        archivePromptOfferedRef.current = true;
-        localStorage.setItem(ARCHIVE_PROMPT_DAY_KEY, todayStr);
-        setShowCloudSync(true);
-        return;
+      // If checkCloudSync detected a real conflict (SyncDiffModal is open), hold
+      // off on Start of the Day until the user resolves it.
+      if (syncCheckResult) return;
+
+      // Only open ScholarPassportModal when auto-sync is explicitly 'manual'.
+      // In 'debounce' or 'interval' mode, morning daily/routine settlements mark
+      // hasUnsyncedChanges = true immediately and upload silently in the background.
+      if (autoSyncMode === 'manual' && hasUnsyncedChanges && !archivePromptOfferedRef.current) {
+        if (localStorage.getItem(ARCHIVE_PROMPT_DAY_KEY) !== todayStr) {
+          archivePromptOfferedRef.current = true;
+          localStorage.setItem(ARCHIVE_PROMPT_DAY_KEY, todayStr);
+          setShowCloudSync(true);
+          return;
+        }
       }
     }
 
@@ -805,9 +813,11 @@ function App() {
     state.account?.token,
     state.secretCode,
     state.syncProvider,
+    autoSyncMode,
     hasUnsyncedChanges,
     isInitialSyncCheckDone,
     startOfDaySyncWaitElapsed,
+    syncCheckResult,
     showCloudSync,
   ]);
 
@@ -1281,25 +1291,98 @@ function App() {
     [setDungeons, setMajorDungeons]
   );
 
+  const purgePausedRoutineTodos = useCallback((pausedTargetId: string) => {
+    const affectedIds = new Set<string>([pausedTargetId, ...getDescendantDungeonIds(pausedTargetId, dungeons)]);
+    const todayStr = getSettlementDay(new Date(), state.timeSettings);
+    setState(prev => {
+      const nextTodos = (prev.todayTodos || []).filter(t => {
+        if (!t.dungeonId || !affectedIds.has(t.dungeonId)) return true;
+        if (t.completed) return true;
+        const todoDate = t.date || todayStr;
+        return todoDate !== todayStr;
+      });
+      const clearCurrent = !isTimerActive && prev.currentDungeonId && affectedIds.has(prev.currentDungeonId);
+      if (nextTodos.length === (prev.todayTodos || []).length && !clearCurrent) return prev;
+      return {
+        ...prev,
+        todayTodos: nextTodos,
+        ...(clearCurrent ? { currentDungeonId: undefined } : {}),
+      };
+    });
+  }, [dungeons, state.timeSettings, isTimerActive, setState]);
+
   const handleUpdateMajor = (id: string, updates: Partial<MajorDungeon>) => {
+    const now = new Date();
+    const existing = majorDungeons.find(m => m.id === id);
+    const mergedPreview = existing ? { ...existing, ...updates } : undefined;
+    const justPaused = Boolean(existing && !existing.isRoutinePaused && mergedPreview?.isRoutine && mergedPreview?.isRoutinePaused);
+    const justResumed = Boolean(existing?.isRoutinePaused && mergedPreview?.isRoutine && !mergedPreview?.isRoutinePaused);
+    const needsResumeReset = Boolean(
+      justResumed && mergedPreview && shouldRoutineReset({ ...mergedPreview, isRoutinePaused: false }, now, state.timeSettings)
+    );
+
     setMajorDungeons(prev => prev.map(m => {
       if (m.id === id) {
-        const newMajor = { ...m, ...updates };
+        const newMajor: MajorDungeon = { ...m, ...updates };
+        if (!newMajor.isRoutine) {
+          newMajor.isRoutinePaused = false;
+        }
         if (newMajor.isRoutine && !m.isRoutine) {
-          newMajor.lastRoutineReset = new Date().toISOString();
+          newMajor.lastRoutineReset = now.toISOString();
+        } else if (needsResumeReset) {
+          newMajor.status = 'active';
+          newMajor.completedAt = undefined;
+          newMajor.lastRoutineReset = now.toISOString();
         }
         return newMajor;
       }
       return m;
     }));
+
+    if (needsResumeReset) {
+      const descIds = new Set(getDescendantDungeonIds(id, dungeons));
+      if (descIds.size > 0) {
+        setDungeons(prev => prev.map(d => descIds.has(d.id) ? {
+          ...d,
+          totalFocusTime: 0,
+          completedSessions: undefined,
+          status: 'active' as const,
+          completedAt: undefined,
+          lastRoutineReset: d.isRoutine ? now.toISOString() : d.lastRoutineReset
+        } : d));
+      }
+    }
+
+    if (justPaused) {
+      purgePausedRoutineTodos(id);
+    }
   };
 
   const handleUpdateSub = (id: string, updates: Partial<Dungeon>) => {
+    const now = new Date();
+    const existing = dungeons.find(d => d.id === id);
+    const mergedPreview = existing ? { ...existing, ...updates } : undefined;
+    const justPaused = Boolean(existing && !existing.isRoutinePaused && mergedPreview?.isRoutine && mergedPreview?.isRoutinePaused);
+    const justResumed = Boolean(existing?.isRoutinePaused && mergedPreview?.isRoutine && !mergedPreview?.isRoutinePaused);
+    const needsResumeReset = Boolean(
+      justResumed && mergedPreview && shouldRoutineReset({ ...mergedPreview, isRoutinePaused: false }, now, state.timeSettings)
+    );
+    const resumeCascadeIds = needsResumeReset ? new Set(getDescendantDungeonIds(id, dungeons)) : null;
+
     setDungeons(prev => prev.map(d => {
       if (d.id === id) {
-        const newSub = { ...d, ...updates };
+        const newSub: Dungeon = { ...d, ...updates };
+        if (!newSub.isRoutine) {
+          newSub.isRoutinePaused = false;
+        }
         if (newSub.isRoutine && !d.isRoutine) {
-          newSub.lastRoutineReset = new Date().toISOString();
+          newSub.lastRoutineReset = now.toISOString();
+        } else if (needsResumeReset) {
+          newSub.totalFocusTime = 0;
+          newSub.completedSessions = undefined;
+          newSub.status = 'active';
+          newSub.completedAt = undefined;
+          newSub.lastRoutineReset = now.toISOString();
         }
 
         // The completion flag used to be a frozen snapshot: once a dungeon hit
@@ -1307,7 +1390,7 @@ function App() {
         // "I need more time" left a green check and a green bar behind. Re-derive
         // it whenever the target length or the open-ended flag changes. Progress
         // is left exactly as it was — only the verdict is recomputed.
-        if (updates.targetMinutes !== undefined || updates.isOpenEnded !== undefined) {
+        if (!needsResumeReset && (updates.targetMinutes !== undefined || updates.isOpenEnded !== undefined)) {
           const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes: state.standardSessionMinutes, standardRestMinutes: state.standardRestMinutes, includeRestTimeInTasks: state.includeRestTimeInTasks });
           const verdict = recomputeDungeonCompletion(newSub, timePerRoom);
           newSub.status = verdict.status;
@@ -1316,8 +1399,22 @@ function App() {
 
         return newSub;
       }
+      if (resumeCascadeIds?.has(d.id)) {
+        return {
+          ...d,
+          totalFocusTime: 0,
+          completedSessions: undefined,
+          status: 'active' as const,
+          completedAt: undefined,
+          lastRoutineReset: d.isRoutine ? now.toISOString() : d.lastRoutineReset
+        };
+      }
       return d;
     }));
+
+    if (justPaused) {
+      purgePausedRoutineTodos(id);
+    }
   };
 
   const handleCreateSub = (dungeon: Omit<Dungeon, 'id' | 'totalSessions' | 'completedSessions' | 'status'>) => {
@@ -1466,7 +1563,7 @@ function App() {
         getDescendantDungeonIds(mId, dungeons).forEach(id => cascadeResetIds.add(id));
       });
       dungeons.forEach(d => {
-        if (shouldRoutineReset(d, now, state.timeSettings)) {
+        if (!isDungeonRoutinePaused(d.id, dungeons, majorDungeons) && shouldRoutineReset(d, now, state.timeSettings)) {
           getDescendantDungeonIds(d.id, dungeons).forEach(id => cascadeResetIds.add(id));
         }
       });

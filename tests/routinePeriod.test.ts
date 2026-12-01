@@ -19,6 +19,7 @@ import {
   getNextRoutineResetDate,
   shouldRoutineReset,
   getEffectiveRoutineSchedule,
+  isDungeonRoutinePaused,
 } from '../src/lib/utils';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
@@ -150,4 +151,34 @@ test('getEffectiveRoutineSchedule inherits routine schedule from parent sub-dung
 
   assert.strictEqual(getEffectiveRoutineSchedule(tier2, [tier1, tier2, independent], [major]), major);
   assert.strictEqual(getEffectiveRoutineSchedule(independent, [tier1, tier2, independent], [major]), null);
+});
+
+test('isDungeonRoutinePaused detects direct pause, paused ancestor routines, and suppresses shouldRoutineReset', () => {
+  const defaultTs = { night: { start: 20, end: 24 } };
+  const pausedDaily = {
+    ...daily(at(2026, 11, 28, 10)),
+    isRoutinePaused: true,
+  };
+  assert.strictEqual(shouldRoutineReset(pausedDaily, at(2026, 11, 29, 9, 0), defaultTs), false);
+  assert.strictEqual(shouldRoutineReset({ ...pausedDaily, isRoutinePaused: false }, at(2026, 11, 29, 9, 0), defaultTs), true);
+
+  const majors = [
+    { id: 'm_paused', isRoutine: true, isRoutinePaused: true },
+    { id: 'm_active', isRoutine: true, isRoutinePaused: false },
+  ];
+  const subs = [
+    { id: 's_under_paused_major', parentId: 'm_paused', isRoutine: false },
+    { id: 's_paused_sub', parentId: 'm_active', isRoutine: true, isRoutinePaused: true },
+    { id: 's_deep_child', parentId: 's_paused_sub', isRoutine: false },
+    { id: 's_active_child', parentId: 'm_active', isRoutine: false },
+    { id: 's_non_routine_flag', parentId: 'm_active', isRoutine: false, isRoutinePaused: true },
+  ];
+
+  assert.strictEqual(isDungeonRoutinePaused('m_paused', subs, majors), true);
+  assert.strictEqual(isDungeonRoutinePaused('m_active', subs, majors), false);
+  assert.strictEqual(isDungeonRoutinePaused('s_under_paused_major', subs, majors), true);
+  assert.strictEqual(isDungeonRoutinePaused('s_paused_sub', subs, majors), true);
+  assert.strictEqual(isDungeonRoutinePaused('s_deep_child', subs, majors), true);
+  assert.strictEqual(isDungeonRoutinePaused('s_active_child', subs, majors), false);
+  assert.strictEqual(isDungeonRoutinePaused('s_non_routine_flag', subs, majors), false);
 });

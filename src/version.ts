@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.8.1';
+export const APP_VERSION = 'v9.9.0';
 export const LAST_UPDATE_DATE = '2026-12-01';
-export const LAST_UPDATE_TIME = '01:00:00';
+export const LAST_UPDATE_TIME = '16:23:15';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,19 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.0',
+    date: '2026-12-01',
+    time: '16:23:15',
+    title: 'Version 9.9.0',
+    items: [
+      { category: 'Explore', description: 'Added Bulk Session Import: paste from Excel/CSV/Markdown or load a file, with automatic header detection for both the session sheet and a time-log sheet, per-row objective override, overlap detection against existing records, and an optional XP/Gold grant toggle.' },
+      { category: 'Explore', description: 'Import reads 12-hour and Chinese clock styles (下午2点半, 9点, 1435), single-cell spans (14:00-14:45, 下午2点到3点半), spoken durations (半小时, 一个半小时) and a 分心 column listing internal/external/unavoidable kinds.' },
+      { category: 'Settings', description: 'Added an optional 24-hour clock used by every time picker, session row and timestamp in the app.' },
+      { category: 'Record', description: 'Restored Routine pause: pausing a task pauses the routines under it, with their resets and to-dos held until it resumes.' },
+      { category: 'Dungeons', description: 'Fixed the "Invalid Input" error that blocked every task edit on saves whose tasks carry totalSessions instead of targetMinutes.' }
+    ]
+  },
   {
     version: 'v9.8.1',
     date: '2026-12-01',

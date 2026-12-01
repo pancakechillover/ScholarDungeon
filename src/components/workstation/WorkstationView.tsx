@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { TimePicker } from '../common/TimePicker';
 import { motion } from 'motion/react';
 import { 
   Building2, 
@@ -739,24 +740,24 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider block mb-1.5 opacity-70">
-                    Start Time (24H: {formStartTime || '--:--'})
+                    Start Time
                   </label>
-                  <input
-                    type="time"
+                  <TimePicker
                     value={formStartTime}
-                    onChange={e => setFormStartTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border text-sm font-mono font-bold outline-none focus:border-indigo-500 bg-slate-800 border-slate-700 text-slate-100"
+                    minuteStep={1}
+                    onChange={setFormStartTime}
+                    className="w-full px-3 py-2 rounded-xl text-sm font-mono font-bold bg-slate-800 border-slate-700 text-slate-100"
                   />
                 </div>
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider block mb-1.5 opacity-70">
-                    End Time (24H: {formEndTime || '--:--'})
+                    End Time
                   </label>
-                  <input
-                    type="time"
+                  <TimePicker
                     value={formEndTime}
-                    onChange={e => setFormEndTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border text-sm font-mono font-bold outline-none focus:border-indigo-500 bg-slate-800 border-slate-700 text-slate-100"
+                    minuteStep={1}
+                    onChange={setFormEndTime}
+                    className="w-full px-3 py-2 rounded-xl text-sm font-mono font-bold bg-slate-800 border-slate-700 text-slate-100"
                   />
                 </div>
               </div>

@@ -27,6 +27,10 @@ import {
   Calendar,
   FileText,
   MapPin,
+  Upload,
+  ClipboardPaste,
+  AlertTriangle,
+  ChevronRight,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { format, parseISO } from 'date-fns';
@@ -49,7 +53,20 @@ import {
   type BulkCountMode,
 } from '../../lib/bulkSessions';
 import { buildNotePrefix, formatNoteTime } from '../../lib/sessionJournalSync';
-import { StudySession, Dungeon, MajorDungeon, TimeSettings } from '../../types';
+import {
+  IMPORT_COLUMN_SPEC,
+  IMPORT_FIELDS,
+  buildImportEntry,
+  buildImportTemplate,
+  buildTimeLogTemplate,
+  formatImportMinutes,
+  formatImportSpan,
+  isMapEmpty,
+  parseSessionImport,
+  type ColumnMap,
+  type ImportRow,
+} from '../../lib/sessionImport';
+import { StudySession, Dungeon, MajorDungeon, TimeSettings, Tag } from '../../types';
 import { DatePicker } from '../common/DatePicker';
 import { TimePicker } from '../common/TimePicker';
 import { SpinnerInput } from '../common/SpinnerInput';
@@ -77,9 +94,10 @@ interface BulkSessionModalProps {
   includeRestTimeInTasks?: boolean;
   locations?: string[];
   locationIcons?: Record<string, string>;
+  tags?: Tag[];
 }
 
-type TabType = 'backfill' | 'manage';
+type TabType = 'backfill' | 'import' | 'manage';
 type BackfillMode = 'single' | 'series';
 type PresetType = 'pomo' | 'deep' | 'ultra' | 'custom';
 type ManageDatePreset = 'today' | '7days' | '30days' | 'all' | 'custom';
@@ -112,6 +130,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
   includeRestTimeInTasks = false,
   locations = [...DEFAULT_WORKSTATION_LOCATIONS],
   locationIcons,
+  tags = [],
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('backfill');
 
@@ -144,6 +163,16 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
   const [seriesCountMode, setSeriesCountMode] = useState<BulkCountMode>('auto');
   const [seriesFixedCount, setSeriesFixedCount] = useState<number>(4);
   const [skippedSlotKeys, setSkippedSlotKeys] = useState<Set<string>>(new Set());
+
+  // ---- Import Tab State ----
+  const [importText, setImportText] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [importDefaultDate, setImportDefaultDate] = useState<string>(todayStr);
+  const [importMap, setImportMap] = useState<ColumnMap | null>(null);
+  const [importShowMap, setImportShowMap] = useState(false);
+  const [importRowOverrides, setImportRowOverrides] = useState<Record<string, Partial<ImportRow>>>({});
+  const [importGrantRewards, setImportGrantRewards] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ---- Manage Tab State ----
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -396,6 +425,81 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
       location: backfillLocation.trim() || undefined,
     }));
     onBulkCreate({ entries, grantRewards });
+    onClose();
+  };
+
+  // ---- Import Tab Computed Values ----
+  const importExistingSpans = useMemo(
+    () =>
+      history.map((s) => ({
+        startIso: getSessionStartTime(s),
+        endIso: getSessionEndTime(s),
+      })),
+    [history]
+  );
+
+  const importResult = useMemo(
+    () =>
+      parseSessionImport(
+        importText,
+        { defaultDate: importDefaultDate, dungeons, majorDungeons, locations, tags },
+        { map: importMap ?? undefined, existing: importExistingSpans }
+      ),
+    [importText, importDefaultDate, dungeons, majorDungeons, locations, tags, importMap, importExistingSpans]
+  );
+
+  // Re-apply per-row tweaks (selection, objective) so they survive a re-parse.
+  const importRows = useMemo(
+    () => importResult.rows.map((r) => ({ ...r, ...(importRowOverrides[r.key] || {}) })),
+    [importResult.rows, importRowOverrides]
+  );
+
+  const importSelected = useMemo(() => importRows.filter((r) => r.selected), [importRows]);
+  const importTotalMinutes = useMemo(
+    () => importSelected.reduce((n, r) => n + r.focusMinutes, 0),
+    [importSelected]
+  );
+  const importConflictCount = useMemo(
+    () => importRows.filter((r) => r.conflictsWith).length,
+    [importRows]
+  );
+  const importIssueCount = useMemo(
+    () => importRows.filter((r) => r.issues.length > 0 && !r.conflictsWith).length,
+    [importRows]
+  );
+
+  const updateImportRow = (key: string, patch: Partial<ImportRow>) => {
+    setImportRowOverrides((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), ...patch } }));
+  };
+
+  const setAllImportRows = (selected: boolean) => {
+    const next: Record<string, Partial<ImportRow>> = {};
+    importRows.forEach((r) => {
+      next[r.key] = { selected: selected && r.issues.length === 0 && !r.conflictsWith };
+    });
+    setImportRowOverrides(next);
+  };
+
+  const handleImportFile = async (file: File) => {
+    if (/\.xlsx?$/i.test(file.name)) {
+      showToast('Save as CSV first, or copy the cells and paste');
+      return;
+    }
+    const text = await file.text();
+    setImportText(text);
+    setImportFileName(file.name);
+    setImportMap(null);
+    setImportRowOverrides({});
+  };
+
+  const handleExecuteImport = () => {
+    const entries = importSelected.map(buildImportEntry).filter(Boolean) as BulkCreateEntry[];
+    if (entries.length === 0) return;
+    onBulkCreate({ entries, grantRewards: importGrantRewards });
+    showToast(`Imported ${entries.length} session${entries.length > 1 ? 's' : ''}`);
+    setImportText('');
+    setImportFileName('');
+    setImportRowOverrides({});
     onClose();
   };
 
@@ -746,6 +850,22 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                 >
                   <Plus size={14} />
                   Backfill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('import')}
+                  className={cn(
+                    'px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5',
+                    activeTab === 'import'
+                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20'
+                      : 'text-slate-400 hover:text-white'
+                  )}
+                >
+                  <ClipboardPaste size={14} />
+                  Import
+                  {importRows.length > 0 && (
+                    <span className="text-[10px] opacity-70">({importRows.length})</span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1525,7 +1645,399 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
             </div>
           )}
 
-          {/* ================= TAB 2: MANAGE ================= */}
+          {/* ================= TAB 2: IMPORT ================= */}
+          {activeTab === 'import' && (
+            <div className="flex-1 min-h-0 overflow-hidden p-4 sm:p-5 lg:p-6">
+              <div className="max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch lg:h-full min-h-0">
+                {/* ---------- Left: Source ---------- */}
+                <div className="flex flex-col gap-2.5 min-h-0 lg:h-full">
+                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 p-3 flex flex-col gap-2 flex-1 min-h-0">
+                    <div className="flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
+                        <ClipboardPaste size={12} className="text-indigo-400" />
+                        Paste or load a table
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          ref={importFileInputRef}
+                          type="file"
+                          accept=".csv,.tsv,.txt,.md"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleImportFile(f);
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => importFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-[10px] font-bold text-slate-300 hover:text-white transition-colors"
+                        >
+                          <Upload size={11} /> File
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImportText(
+                              buildImportTemplate(importDefaultDate, {
+                                objective: majorDungeons[0]?.name,
+                                location: locations[0],
+                              })
+                            );
+                            setImportFileName('');
+                            setImportMap(null);
+                            setImportRowOverrides({});
+                          }}
+                          title="Session sheet: 日期 / 开始 / 结束 / 时长 / 目标 / 地点 / 标签 / 备注 / 分心"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-[10px] font-bold text-slate-300 hover:text-white transition-colors"
+                        >
+                          <FileText size={11} /> Sample
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Same parser, time-log columns: 事件 → note, 分类 → tags.
+                            setImportText(
+                              buildTimeLogTemplate(importDefaultDate, { category: tags[0]?.name })
+                            );
+                            setImportFileName('');
+                            setImportMap(null);
+                            setImportRowOverrides({});
+                          }}
+                          title="Time-log sheet: 日期 / 开始 / 结束 / 时长 / 事件 / 分类"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-[10px] font-bold text-slate-300 hover:text-white transition-colors"
+                        >
+                          <Clock size={11} /> Time log
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImportText('');
+                            setImportFileName('');
+                            setImportMap(null);
+                            setImportRowOverrides({});
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-[10px] font-bold text-slate-400 hover:text-rose-400 transition-colors"
+                        >
+                          <Trash2 size={11} /> Clear
+                        </button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      value={importText}
+                      onChange={(e) => {
+                        setImportText(e.target.value);
+                        setImportFileName('');
+                        setImportRowOverrides({});
+                      }}
+                      placeholder={'Paste rows from Excel, a CSV, or a Markdown table.\n\n日期\t开始\t结束\t时长\t目标\t分心\n2026-12-01\t09:00\t09:45\t\tDeep Work\t\n2026-12-01\t10:00\t\t25m\t\tinternal'}
+                      spellCheck={false}
+                      className="w-full flex-1 min-h-[150px] resize-none bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-[11px] leading-relaxed font-mono text-slate-200 outline-none focus:border-indigo-500 placeholder:text-slate-600"
+                    />
+
+                    <div className="flex items-center justify-between gap-2 text-[10px] shrink-0">
+                      <span className="text-slate-500 truncate flex items-center gap-1.5">
+                        {importText.trim() ? (
+                          <>
+                            <CheckCircle2 size={11} className="text-indigo-400 shrink-0" />
+                            <span className="text-slate-400 font-bold uppercase">{importResult.format}</span>
+                            <span>· {importResult.sourceColumns.length} columns · {importRows.length} rows</span>
+                            {importFileName && <span className="text-slate-600 truncate">· {importFileName}</span>}
+                          </>
+                        ) : (
+                          <span>Nothing pasted yet</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Column mapping (collapsed by default) */}
+                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 p-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setImportShowMap((v) => !v)}
+                      className="w-full flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-white transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <ChevronRight size={12} className={cn('transition-transform', importShowMap && 'rotate-90')} />
+                        Column mapping
+                      </span>
+                      <span className="text-slate-600 normal-case tracking-normal font-medium">
+                        {isMapEmpty(importResult.map)
+                          ? 'map columns manually'
+                          : importResult.hasHeader
+                            ? 'auto-detected'
+                            : 'set from row order'}
+                      </span>
+                    </button>
+                    {importShowMap && (
+                      <div className="grid grid-cols-2 gap-2 mt-2.5">
+                        {IMPORT_FIELDS.map((field) => {
+                          const idx = importResult.map[field.key];
+                          return (
+                            <label key={field.key} className="flex flex-col gap-0.5">
+                              <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                {field.label}
+                              </span>
+                              <select
+                                value={idx === null ? '' : String(idx)}
+                                onChange={(e) => {
+                                  const next: ColumnMap = {
+                                    ...importResult.map,
+                                    [field.key]: e.target.value === '' ? null : Number(e.target.value),
+                                  };
+                                  setImportMap(next);
+                                  setImportRowOverrides({});
+                                }}
+                                className="w-full bg-slate-950/90 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-200 outline-none focus:border-indigo-500"
+                              >
+                                <option value="">—</option>
+                                {importResult.sourceColumns.map((col, i) => (
+                                  <option key={i} value={i}>
+                                    {col || `Column ${i + 1}`}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {importShowMap && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-800/80">
+                        <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                          Column reference
+                        </div>
+                        <div className="space-y-1">
+                          {IMPORT_COLUMN_SPEC.map((col) => (
+                            <div key={col.label} className="flex items-baseline gap-1.5 text-[9px] leading-tight">
+                              <span
+                                className={cn(
+                                  'w-[60px] shrink-0 font-bold',
+                                  col.requirement === 'required' ? 'text-indigo-300' : 'text-slate-400'
+                                )}
+                              >
+                                {col.label}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-slate-500" title={col.aliases}>
+                                {col.aliases}
+                              </span>
+                              <span className="shrink-0 text-slate-600">{col.note || '—'}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="mt-1.5 text-[9px] leading-tight text-slate-600">
+                          Time-log sheets work as-is: 事件 becomes the note, 分类 becomes tags.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Defaults */}
+                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 p-3 flex items-center gap-3 shrink-0">
+                    <div className="flex flex-col gap-0.5 shrink-0 w-[124px]">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Default date</span>
+                      <DatePicker
+                        value={importDefaultDate}
+                        onChange={setImportDefaultDate}
+                        className="w-full bg-slate-950/90 border-slate-800 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-200"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setImportGrantRewards((v) => !v)}
+                      className={cn(
+                        'flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-[11px] font-bold transition-colors',
+                        importGrantRewards
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
+                      )}
+                    >
+                      {importGrantRewards ? <CheckSquare size={13} className="shrink-0" /> : <Square size={13} className="shrink-0" />}
+                      <span className="truncate">Grant XP &amp; Gold</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* ---------- Right: Preview ---------- */}
+                <div className="flex flex-col gap-2.5 min-h-0 lg:h-full">
+                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 flex flex-col flex-1 min-h-0 overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 shrink-0">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Preview</span>
+                      {importRows.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setAllImportRows(true)}
+                            className="px-2 py-0.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-[10px] font-bold text-slate-300 hover:text-white transition-colors"
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAllImportRows(false)}
+                            className="px-2 py-0.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-[10px] font-bold text-slate-300 hover:text-white transition-colors"
+                          >
+                            None
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+                      {importRows.length === 0 ? (
+                        <div className="h-full flex flex-col items-center justify-center gap-1.5 text-slate-600 py-10 px-4 text-center">
+                          <ClipboardPaste size={22} />
+                          {importText.trim() ? (
+                            <>
+                              <p className="text-[11px] font-bold text-amber-400">Could not read any rows</p>
+                              <p className="text-[10px] text-slate-700">
+                                Open Column mapping and pick the date and start columns
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-[11px] font-bold">Paste a table to see the preview</p>
+                              <p className="text-[10px] text-slate-700">Header names are detected automatically</p>
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        importRows.map((row) => {
+                          const isConflict = !!row.conflictsWith;
+                          const hasIssue = row.issues.length > 0;
+                          return (
+                            <div
+                              key={row.key}
+                              className={cn(
+                                'flex items-center gap-2 px-2 py-1.5 rounded-xl border transition-colors',
+                                isConflict
+                                  ? 'bg-rose-500/10 border-rose-500/30'
+                                  : hasIssue
+                                    ? 'bg-amber-500/10 border-amber-500/25'
+                                    : row.selected
+                                      ? 'bg-slate-800/40 border-slate-700/40'
+                                      : 'bg-slate-900/40 border-slate-800/60 opacity-60'
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => updateImportRow(row.key, { selected: !row.selected })}
+                                className={cn(
+                                  'shrink-0 transition-colors',
+                                  row.selected ? 'text-indigo-400' : 'text-slate-600 hover:text-slate-400'
+                                )}
+                                aria-label={row.selected ? 'Skip this row' : 'Include this row'}
+                              >
+                                {row.selected ? <CheckSquare size={15} /> : <Square size={15} />}
+                              </button>
+
+                              <div className="flex flex-col min-w-0 flex-1 gap-0.5">
+                                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200 tabular-nums">
+                                  <span className="text-slate-400">{row.date || '—'}</span>
+                                  <span>{formatImportSpan(row)}</span>
+                                  <span className="text-indigo-300">{formatImportMinutes(row.focusMinutes)}</span>
+                                </div>
+                                {hasIssue ? (
+                                  <div className="flex items-center gap-1 text-[10px] min-w-0">
+                                    <span
+                                      className={cn(
+                                        'truncate flex items-center gap-1',
+                                        isConflict ? 'text-rose-400' : 'text-amber-400'
+                                      )}
+                                    >
+                                      <AlertTriangle size={9} className="shrink-0" />
+                                      {row.issues[0]}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-1.5 text-[9px] min-w-0 flex-wrap">
+                                    {row.tagLabels.map((label) => (
+                                      <span
+                                        key={label}
+                                        className="px-1 py-px rounded bg-indigo-500/15 text-indigo-300 font-bold"
+                                      >
+                                        {label}
+                                      </span>
+                                    ))}
+                                    {row.unmatchedTags.length > 0 && (
+                                      <span className="text-amber-400 font-bold" title={row.unmatchedTags.join(', ')}>
+                                        +{row.unmatchedTags.length} new tag
+                                      </span>
+                                    )}
+                                    {row.location && <span className="text-slate-500">{row.location}</span>}
+                                    {row.distractions.internal + row.distractions.external + row.distractions.unavoidable > 0 && (
+                                      <span className="text-rose-400 font-bold tabular-nums">
+                                        {row.distractions.internal}/{row.distractions.external}/{row.distractions.unavoidable}
+                                      </span>
+                                    )}
+                                    {row.note && <span className="text-slate-500 truncate">{row.note}</span>}
+                                  </div>
+                                )}
+                              </div>
+
+                              <select
+                                value={row.objectiveId}
+                                onChange={(e) => updateImportRow(row.key, { objectiveId: e.target.value })}
+                                title={row.objectiveLabel}
+                                className="shrink-0 max-w-[110px] bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 outline-none focus:border-indigo-500"
+                              >
+                                <option value="free_study">Free Study</option>
+                                {majorDungeons.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.name}
+                                  </option>
+                                ))}
+                                {dungeons.map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 px-3 py-2.5 border-t border-slate-800 shrink-0">
+                      <div className="text-[11px] font-bold text-slate-400 tabular-nums flex items-center gap-2 flex-wrap">
+                        <span>
+                          <span className="text-white">{importSelected.length}</span> of {importRows.length} selected
+                        </span>
+                        <span className="text-indigo-300">{formatImportMinutes(importTotalMinutes)}</span>
+                        {importConflictCount > 0 && (
+                          <span className="text-rose-400">{importConflictCount} overlap</span>
+                        )}
+                        {importIssueCount > 0 && (
+                          <span className="text-amber-400">{importIssueCount} to fix</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={importSelected.length === 0}
+                        onClick={handleExecuteImport}
+                        className={cn(
+                          'shrink-0 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider transition-colors',
+                          importSelected.length > 0
+                            ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                            : 'bg-slate-800 text-slate-600 cursor-not-allowed'
+                        )}
+                      >
+                        {importSelected.length > 0
+                          ? `Import ${importSelected.length} Session${importSelected.length === 1 ? '' : 's'}`
+                          : 'Import Sessions'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 3: MANAGE ================= */}
           {activeTab === 'manage' && (
             <div className="flex-1 min-h-0 flex flex-col p-4 sm:p-6 lg:px-8 space-y-4 overflow-hidden max-w-6xl w-full mx-auto">
               {/* Filter Bar */}

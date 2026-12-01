@@ -73,6 +73,7 @@ export interface Dungeon {
   completedAt?: string;
   isRoutine?: boolean;
   routineType?: 'daily' | 'weekly' | 'monthly';
+  isRoutinePaused?: boolean;
   lastRoutineReset?: string;
   deadline?: string; // YYYY-MM-DD
   tags?: string[];
@@ -97,6 +98,7 @@ export interface MajorDungeon {
   completedAt?: string;
   isRoutine?: boolean;
   routineType?: 'daily' | 'weekly' | 'monthly';
+  isRoutinePaused?: boolean;
   lastRoutineReset?: string;
   deadline?: string;
   tags?: string[];

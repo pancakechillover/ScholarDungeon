@@ -88,11 +88,9 @@ export const formatChatDate = (timestamp: number): string => {
 };
 
 export const formatChatTime = (timestamp: number): string => {
-  return new Date(timestamp).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
-  });
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
 export const isSameChatDay = (ts1: number, ts2: number): boolean => {
@@ -1060,7 +1058,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                         </div>
                         <div className="flex flex-col">
                           <span className="text-xs font-medium text-slate-300">{e.content}</span>
-                          <span className="text-[9px] text-slate-500 font-mono">{new Date(e.timestamp).toLocaleString()}</span>
+                          <span className="text-[9px] text-slate-500 font-mono">{new Date(e.timestamp).toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
                         </div>
                       </div>
                     ))}

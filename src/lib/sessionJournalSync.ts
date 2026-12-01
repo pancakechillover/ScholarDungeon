@@ -27,11 +27,11 @@ export interface NoteLineKey {
   dungeonName: string;
 }
 
-/** Same clock format the app has always written into these lines. */
+/** 24-hour HH:mm clock format (e.g. "09:00", "14:35"). */
 export function formatNoteTime(timestamp: string | number | Date): string {
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** A run's "start–end" clock span for the note prefix. */
@@ -106,10 +106,25 @@ interface ParsedNoteLine {
   text: string;
 }
 
-/** The last clock in a time string is the run's end time (a span ends with it). */
+/**
+ * Normalizes the last clock in a time string (including legacy AM/PM or
+ * Chinese 上午/下午 prefixes) to canonical 24-hour HH:mm so old journals
+ * keep reconciling against 24-hour session keys.
+ */
 function endClockOf(time: string): string {
-  const m = time.match(/\d{1,2}:\d{2}(?:\s*[AP]M)?/gi);
-  return m && m.length ? m[m.length - 1].replace(/\s+/g, ' ').trim() : time.trim();
+  const regex = /(上午|下午)?\s*(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/gi;
+  let last: RegExpExecArray | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(time)) !== null) {
+    last = m;
+  }
+  if (!last) return time.trim();
+  let hour = Number(last[2]);
+  const min = Number(last[3]);
+  const period = (last[1] || last[4] || '').toUpperCase();
+  if ((period === 'PM' || period === '下午') && hour < 12) hour += 12;
+  if ((period === 'AM' || period === '上午') && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
 function parseNoteLines(reflection: string): ParsedNoteLine[] {

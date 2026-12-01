@@ -62,7 +62,7 @@ const HistoryItem = ({ item }: { item: QuestHistoryItem }) => {
             <div className="flex items-center gap-2 shrink-0">
               <div className="flex items-center gap-1 px-1.5 py-0.5 rounded qb-tag text-[9px] font-bold uppercase tracking-tighter border">
                 <Clock size={10} />
-                {new Date(item.timestamp).toLocaleString()}
+                {new Date(item.timestamp).toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
               </div>
               {item.talentRequired && (() => {
                 const talent = TALENTS.find(t => t.id === item.talentRequired);
@@ -585,7 +585,7 @@ export const QuestManager = React.memo<QuestManagerProps>(({ quests, questHistor
                           setIsEditing(quest);
                           setNewQuest(quest);
                         }}
-                        className="p-2 bg-white/60 hover:bg-white text-slate-700 rounded-lg transition-all shadow-sm border border-black/5"
+                        className="p-2 qb-tag border hover:border-indigo-500/50 rounded-lg transition-all shadow-sm"
                         title="Edit Task"
                       >
                         <Edit2 size={14} />
@@ -593,7 +593,7 @@ export const QuestManager = React.memo<QuestManagerProps>(({ quests, questHistor
                       {!quest.talentRequired && (
                         <button 
                           onClick={() => handleDelete(quest.id)}
-                          className="p-2 bg-white/60 text-slate-700 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all shadow-sm border border-black/5"
+                          className="p-2 qb-tag border hover:text-rose-500 hover:border-rose-500/50 hover:bg-rose-500/10 rounded-lg transition-all shadow-sm"
                           title="Delete Task"
                         >
                           <Trash2 size={14} />

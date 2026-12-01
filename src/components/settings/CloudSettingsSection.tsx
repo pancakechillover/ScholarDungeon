@@ -779,7 +779,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
                     Last Updated
                   </span>
                   <span className="text-[11px] font-mono text-slate-400 mt-1 whitespace-nowrap bg-slate-950/40 px-2 py-0.5 rounded border border-slate-800/50">
-                    {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString() : 'Never'}
+                    {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString('en-GB', { hour12: false }) : 'Never'}
                   </span>
                 </div>
               </div>
@@ -1053,9 +1053,10 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
                           <span className="text-[11px] text-slate-400 font-mono">
                             {new Date(log.timestamp).toLocaleDateString()}{' '}
                             <span className="text-slate-500">
-                              {new Date(log.timestamp).toLocaleTimeString([], {
+                              {new Date(log.timestamp).toLocaleTimeString('en-GB', {
                                 hour: '2-digit',
-                                minute: '2-digit'
+                                minute: '2-digit',
+                                hour12: false
                               })}
                             </span>
                           </span>

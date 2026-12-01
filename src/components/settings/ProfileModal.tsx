@@ -470,7 +470,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-500 font-medium">Last Updated</span>
                     <span className="text-slate-300 font-medium">
-                        {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString() : 'Never'}
+                        {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString('en-GB', { hour12: false }) : 'Never'}
                     </span>
                   </div>
                 </div>

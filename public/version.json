@@ -1,25 +1,33 @@
 {
-  "version": "v9.8.1",
+  "version": "v9.9.0",
   "date": "2026-12-01",
   "latestRelease": {
-    "version": "v9.8.1",
+    "version": "v9.9.0",
     "date": "2026-12-01",
-    "time": "01:00:00",
-    "title": "Version 9.8.1",
+    "time": "16:23:15",
+    "title": "Version 9.9.0",
     "items": [
       {
-        "category": "Record",
-        "description": "Fixed Routine Tracker cell editor, weekly/monthly views, detail completion rates, and upgraded cell backfilling to log full standard sessions."
+        "category": "Explore",
+        "description": "Added Bulk Session Import: paste from Excel/CSV/Markdown or load a file, with automatic header detection for both the session sheet and a time-log sheet, per-row objective override, overlap detection against existing records, and an optional XP/Gold grant toggle."
       },
       {
         "category": "Explore",
-        "description": "Added Default Location binding on tasks/routines with automatic top-bar check-in, timer-start location prompt, and ±1h check-in/out session snapping."
+        "description": "Import reads 12-hour and Chinese clock styles (下午2点半, 9点, 1435), single-cell spans (14:00-14:45, 下午2点到3点半), spoken durations (半小时, 一个半小时) and a 分心 column listing internal/external/unavoidable kinds."
+      },
+      {
+        "category": "Settings",
+        "description": "Added an optional 24-hour clock used by every time picker, session row and timestamp in the app."
       },
       {
         "category": "Record",
-        "description": "Refined Time Breakdown dual-ring size, separated Cool Brand Location colors from vivid Tag colors, and kept unlocated historical sessions out of default Home blocks."
+        "description": "Restored Routine pause: pausing a task pauses the routines under it, with their resets and to-dos held until it resumes."
+      },
+      {
+        "category": "Dungeons",
+        "description": "Fixed the \"Invalid Input\" error that blocked every task edit on saves whose tasks carry totalSessions instead of targetMinutes."
       }
     ]
   },
-  "timestamp": 1796058098312
+  "timestamp": 1796113412698
 }

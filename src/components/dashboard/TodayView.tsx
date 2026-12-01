@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
 import { Reorder, useDragControls } from 'motion/react';
-import { cn, getSettlementDay, getDayStartHour, isSettlementToday, sortAgendaTodos, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes } from '../../lib/utils';
+import { cn, getSettlementDay, getDayStartHour, isSettlementToday, sortAgendaTodos, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, isDungeonRoutinePaused } from '../../lib/utils';
 import { format, addDays, subDays, parseISO, differenceInCalendarDays } from 'date-fns';
 import { DatePicker } from '../common/DatePicker';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
@@ -149,7 +149,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   // Filter todos
   const allTodos = state.todayTodos || [];
-  const todos = allTodos.filter(t => t.date === currentViewDateStr || (!t.date && currentViewDateStr === getSettlementDay(new Date(), state.timeSettings)));
+  const todos = allTodos.filter(t => {
+    const matchesDay = t.date === currentViewDateStr || (!t.date && currentViewDateStr === getSettlementDay(new Date(), state.timeSettings));
+    if (!matchesDay) return false;
+    if (!t.completed && t.dungeonId && isDungeonRoutinePaused(t.dungeonId, dungeons, majorDungeons)) return false;
+    return true;
+  });
 
   // Memoized O(1) Index Maps for Expeditions & Major Goals
   const dungeonMap = useMemo(() => {
@@ -191,6 +196,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
         const dungeon = dungeonMap.get(yTodo.dungeonId);
         const majorDungeon = majorDungeonMap.get(yTodo.dungeonId);
         if (!dungeon && !majorDungeon) continue;
+        if (isDungeonRoutinePaused(yTodo.dungeonId, dungeons, majorDungeons)) continue;
         if (dungeon && (dungeon.status === 'completed' || dungeon.status === 'archived')) continue;
         if (majorDungeon && (majorDungeon.status === 'completed' || majorDungeon.status === 'archived')) continue;
         if (dungeon?.parentId) {
@@ -220,6 +226,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
     // 2. Uncompleted expeditions with a deadline (DDL) set
     const activeDungeonsWithDeadline = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
+      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
       if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
@@ -241,6 +248,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
     // 3. Uncompleted expeditions with routine attribute
     const activeRoutineDungeons = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
+      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
       if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
@@ -260,6 +268,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
     const activeRoutineMajors = (majorDungeons || []).filter(m => {
       if (m.status === 'completed' || m.status === 'archived') return false;
+      if (m.isRoutine && m.isRoutinePaused) return false;
       return Boolean(m.isRoutine);
     });
 

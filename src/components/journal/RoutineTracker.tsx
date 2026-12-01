@@ -14,7 +14,7 @@ import {
   endOfYear,
   parseISO,
 } from 'date-fns';
-import { cn, getSessionSettlementDate, getSettlementDay, getDescendantDungeonIds } from '../../lib/utils';
+import { cn, getSessionSettlementDate, getSettlementDay, getDescendantDungeonIds, isDungeonRoutinePaused } from '../../lib/utils';
 import { CalendarCheck2, ChevronLeft, ChevronRight, Check, Settings, X } from 'lucide-react';
 import { AppState } from '../../types';
 import { PopoverPortal } from '../common/PopoverPortal';
@@ -85,7 +85,7 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
     };
 
     const majors = (majorDungeons || [])
-      .filter(m => m.isRoutine && m.routineType === activeTab && m.status !== 'archived')
+      .filter(m => m.isRoutine && !m.isRoutinePaused && m.routineType === activeTab && m.status !== 'archived')
       .map(m => ({
         id: m.id,
         name: m.name,
@@ -95,6 +95,7 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
     const subs = (dungeons || [])
       .filter(d => {
         if (!d.isRoutine || d.routineType !== activeTab || d.status === 'archived') return false;
+        if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
         if (isAncestorArchived(d.parentId)) return false;
         return true;
       })

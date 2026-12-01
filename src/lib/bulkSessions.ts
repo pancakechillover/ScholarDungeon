@@ -8,6 +8,8 @@ export interface BulkCreateEntry {
   restDuration: number;
   distractions?: { internal: number; external: number; unavoidable: number };
   location?: string;
+  /** Explicit tag ids; falls back to the dungeon's inherited tags when omitted. */
+  tags?: string[];
   note?: string;
 }
 

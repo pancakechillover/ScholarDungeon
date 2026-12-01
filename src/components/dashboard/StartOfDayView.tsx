@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { TimePicker } from '../common/TimePicker';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
-import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime } from '../../lib/utils';
+import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime, isDungeonRoutinePaused } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
@@ -232,8 +232,13 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
 
   const allTodos = state.todayTodos || [];
   const startDayTodos = useMemo(() => {
-    return allTodos.filter(t => t.date === todayStr || (!t.date && todayStr === getSettlementDay(new Date(), state.timeSettings)));
-  }, [allTodos, todayStr, state.timeSettings]);
+    return allTodos.filter(t => {
+      const matchesDay = t.date === todayStr || (!t.date && todayStr === getSettlementDay(new Date(), state.timeSettings));
+      if (!matchesDay) return false;
+      if (!t.completed && t.dungeonId && isDungeonRoutinePaused(t.dungeonId, dungeons, majorDungeons)) return false;
+      return true;
+    });
+  }, [allTodos, todayStr, state.timeSettings, dungeons, majorDungeons]);
 
   // Memoized O(1) Index Maps for Expeditions & Major Goals
   const dungeonMap = useMemo(() => {
@@ -274,6 +279,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
         const dungeon = dungeonMap.get(yTodo.dungeonId);
         const majorDungeon = majorDungeonMap.get(yTodo.dungeonId);
         if (!dungeon && !majorDungeon) continue;
+        if (isDungeonRoutinePaused(yTodo.dungeonId, dungeons, majorDungeons)) continue;
         if (dungeon && (dungeon.status === 'completed' || dungeon.status === 'archived')) continue;
         if (majorDungeon && (majorDungeon.status === 'completed' || majorDungeon.status === 'archived')) continue;
         if (dungeon?.parentId) {
@@ -303,6 +309,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
     // 2. Uncompleted expeditions with a deadline
     const activeDungeonsWithDeadline = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
+      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
       if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
@@ -324,6 +331,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
     // 3. Uncompleted expeditions with routine attribute
     const activeRoutineDungeons = (dungeons || []).filter(d => {
       if (d.status === 'completed' || d.status === 'archived') return false;
+      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
       if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
       const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
       if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
@@ -343,6 +351,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
 
     const activeRoutineMajors = (majorDungeons || []).filter(m => {
       if (m.status === 'completed' || m.status === 'archived') return false;
+      if (m.isRoutine && m.isRoutinePaused) return false;
       return Boolean(m.isRoutine);
     });
 

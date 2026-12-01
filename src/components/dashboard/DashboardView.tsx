@@ -39,7 +39,7 @@ import remarkGfm from 'remark-gfm';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
 import { playSound } from '../../lib/sound';
 import { getSageAdvice } from '../../services/sageService';
-import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getSessionSettlementDate, getDayStartHour, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getSessionSettlementDate, getDayStartHour, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime, isDungeonRoutinePaused } from '../../lib/utils';
 import { DurationText } from '../common/DurationText';
 import { ExpeditionPlanPreview } from '../expedition/ExpeditionPlanPreview';
 import { ConfirmModal } from '../modals/ConfirmModal';
@@ -140,13 +140,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const ddlMap = useMemo(() => {
     const map = new Map<string, Dungeon[]>();
     dungeons.forEach(d => {
-      if (d.status === 'active' && d.deadline) {
+      if (d.status === 'active' && d.deadline && !isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) {
         if (!map.has(d.deadline)) map.set(d.deadline, []);
         map.get(d.deadline)!.push(d);
       }
     });
     return map;
-  }, [dungeons]);
+  }, [dungeons, majorDungeons]);
 
   const datePickerIndicators = useMemo(() => {
     const indicators: Record<string, { highlight?: boolean; star?: boolean }> = {};
@@ -1290,7 +1290,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                 msg.role === 'user' ? "flex-row-reverse" : "flex-row"
               )}>
                 <span className="text-[9px] font-bold text-slate-600 uppercase tracking-widest shrink-0">
-                  {msg.role === 'user' ? 'Scholar' : 'Emerald Sage'} • {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {msg.role === 'user' ? 'Scholar' : 'Emerald Sage'} • {format(new Date(msg.timestamp), 'HH:mm')}
                 </span>
                 
                 <div className="flex items-center gap-1.5">

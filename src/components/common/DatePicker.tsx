@@ -238,8 +238,9 @@ export const DatePicker: React.FC<DatePickerProps> = ({ value, onChange, classNa
       {isOpen && createPortal(
         <div 
           ref={popoverRef}
+          data-floating-picker="true"
           style={popoverStyle}
-          className="fixed z-[9999] p-4 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-200"
+          className="fixed z-[10050] p-4 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-200"
         >
           <div className="flex items-center justify-between mb-4">
             <button onClick={handlePrevMonth} className="p-1 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-colors">

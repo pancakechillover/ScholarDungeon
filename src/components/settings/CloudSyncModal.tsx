@@ -814,12 +814,12 @@ export function CloudSyncModal({
                           <div className="text-center text-[9px] text-slate-500 leading-tight font-mono">
                             {localState?.lastUpdated ? new Date(localState.lastUpdated).toLocaleDateString() : 'Unknown'}
                             <br />
-                            {localState?.lastUpdated ? new Date(localState.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                            {localState?.lastUpdated ? new Date(localState.lastUpdated).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}
                           </div>
                           <div className="text-center text-[9px] text-indigo-500/60 leading-tight font-mono">
                             {(syncCheckResult.cloudData?.lastUpdated || syncCheckResult.cloudData?.state?.lastUpdated) ? new Date(syncCheckResult.cloudData.lastUpdated || syncCheckResult.cloudData.state.lastUpdated).toLocaleDateString() : 'Unknown'}
                             <br />
-                            {(syncCheckResult.cloudData?.lastUpdated || syncCheckResult.cloudData?.state?.lastUpdated) ? new Date(syncCheckResult.cloudData.lastUpdated || syncCheckResult.cloudData.state.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                            {(syncCheckResult.cloudData?.lastUpdated || syncCheckResult.cloudData?.state?.lastUpdated) ? new Date(syncCheckResult.cloudData.lastUpdated || syncCheckResult.cloudData.state.lastUpdated).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}
                           </div>
                         </div>
                       </div>

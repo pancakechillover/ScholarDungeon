@@ -2,8 +2,9 @@ import React, { useCallback, useState } from 'react';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
 import { Wrench, Package, Coins, Zap, Trophy, Flame, Sparkles, Bell, RefreshCw, Trash2, Key, Eye, Clock, CopyX } from 'lucide-react';
 import { DevResourceControl } from './DevResourceControl';
-import { cn } from '../../lib/utils';
+import { cn, formatDateTime24 } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
+import { DateTime24Picker } from '../common/DateTime24Picker';
 import { DuplicateSessionAudit } from './DuplicateSessionAudit';
 import { resolveDungeonName } from '../../lib/sessionJournalSync';
 
@@ -730,22 +731,21 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
               <div className="space-y-4 p-4 bg-slate-800/50 border border-slate-700 rounded-2xl">
                  <div className="space-y-2">
                   <label className="text-xs font-bold text-slate-500 uppercase">Set Simulated Time</label>
-                  <input 
-                    type="datetime-local" 
+                  <DateTime24Picker
                     value={(() => {
                       const now = getNow();
                       const offset = now.getTimezoneOffset();
                       const localNow = new Date(now.getTime() - offset * 60 * 1000);
                       return localNow.toISOString().slice(0, 16);
                     })()}
-                    onChange={e => {
-                      if (!e.target.value) return;
-                      const selected = new Date(e.target.value);
+                    onChange={(val) => {
+                      if (!val) return;
+                      const selected = new Date(val);
+                      if (Number.isNaN(selected.getTime())) return;
                       const realNow = new Date();
                       const newOffset = selected.getTime() - realNow.getTime();
-                      setState(prev => ({ ...prev, customTimeOffset: newOffset }));
+                      setState((prev) => ({ ...prev, customTimeOffset: newOffset }));
                     }}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 text-white text-sm"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -768,8 +768,8 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
                     -1 Day
                   </button>
                 </div>
-                <p className="text-[10px] text-amber-500/80 italic text-center">
-                  Current simulated time: {getNow().toLocaleString()}
+                <p className="text-[10px] text-amber-500/80 italic text-center font-mono">
+                  Current simulated time: {formatDateTime24(getNow(), true)}
                 </p>
               </div>
             )}

@@ -2993,7 +2993,10 @@ useCallback((amount: number) => {
         coinsEarned,
         xpEarned,
         note: trimmedNote,
-        tags: getEffectiveDungeonTagIds(dungeonId, dungeons, majorDungeons),
+        tags:
+          entry.tags && entry.tags.length > 0
+            ? entry.tags
+            : getEffectiveDungeonTagIds(dungeonId, dungeons, majorDungeons),
         location: resolvedEntryLocation,
       };
       newSessions.push(session);

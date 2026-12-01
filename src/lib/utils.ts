@@ -13,6 +13,20 @@ export function formatDuration(mins: number): string {
   return `${hours}h ${remainingMins}m`;
 }
 
+/** 24-hour HH:mm clock formatting (e.g. "09:00", "14:35"). */
+export function formatTime24(input: string | number | Date): string {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
+  return format(d, 'HH:mm');
+}
+
+/** 24-hour YYYY-MM-DD HH:mm(:ss) timestamp formatting (e.g. "2026-12-01 09:00"). */
+export function formatDateTime24(input: string | number | Date, includeSeconds = false): string {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
+  return format(d, includeSeconds ? 'yyyy-MM-dd HH:mm:ss' : 'yyyy-MM-dd HH:mm');
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
@@ -306,7 +320,40 @@ export function getSessionSettlementDate(session: any, timeSettings?: any, timez
 export interface RoutineSchedule {
   isRoutine?: boolean;
   routineType?: 'daily' | 'weekly' | 'monthly';
+  isRoutinePaused?: boolean;
   lastRoutineReset?: string;
+}
+
+/**
+ * Whether a dungeon or major goal is currently paused via its own routine toggle
+ * or via any paused routine ancestor in its parent chain.
+ */
+export function isDungeonRoutinePaused(
+  targetId: string | undefined | null,
+  allDungeons: { id: string; parentId?: string; isRoutine?: boolean; isRoutinePaused?: boolean }[] = [],
+  majorDungeons: { id: string; isRoutine?: boolean; isRoutinePaused?: boolean }[] = []
+): boolean {
+  if (!targetId) return false;
+  const directMajor = majorDungeons.find(m => m.id === targetId);
+  if (directMajor) {
+    return Boolean(directMajor.isRoutine && directMajor.isRoutinePaused);
+  }
+
+  const visited = new Set<string>();
+  let currentId: string | undefined = targetId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const sub = allDungeons.find(d => d.id === currentId);
+    if (sub) {
+      if (sub.isRoutine && sub.isRoutinePaused) return true;
+      currentId = sub.parentId;
+      continue;
+    }
+    const parentMajor = majorDungeons.find(m => m.id === currentId);
+    if (parentMajor && parentMajor.isRoutine && parentMajor.isRoutinePaused) return true;
+    break;
+  }
+  return false;
 }
 
 /**
@@ -412,6 +459,7 @@ export function shouldRoutineReset(
   now: Date,
   timeSettings?: any
 ): boolean {
+  if (schedule.isRoutinePaused) return false;
   const nextReset = getNextRoutineResetDate(schedule, timeSettings);
   if (!nextReset) return false;
   return now.getTime() >= nextReset.getTime();

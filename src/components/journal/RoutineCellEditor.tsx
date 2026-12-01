@@ -14,6 +14,8 @@ import {
 import { Check, Clock, Trash2, Edit2, MapPin, Plus } from 'lucide-react';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, parseISO } from 'date-fns';
 import { getEffectiveDungeonLocation } from '../../lib/workstationUtils';
+import { DatePicker } from '../common/DatePicker';
+import { TimePicker } from '../common/TimePicker';
 
 export const RoutineCellEditor = ({
   date,
@@ -397,31 +399,29 @@ export const RoutineCellEditor = ({
           {/* Date (in weekly/monthly mode) & End Time */}
           <div className={cn("grid gap-1.5", mode !== 'daily' ? "grid-cols-2" : "grid-cols-1")}>
             {mode !== 'daily' && (
-              <label className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-0.5">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Date</span>
-                <input
-                  type="date"
+                <DatePicker
                   value={selectedDateStr}
-                  min={mode === 'weekly' ? weekStartStr : monthStartStr}
-                  max={mode === 'weekly' ? weekEndStr : monthEndStr}
-                  onChange={(e) => {
-                    const next = e.target.value;
+                  minDate={mode === 'weekly' ? weekStartStr : monthStartStr}
+                  maxDate={mode === 'weekly' ? weekEndStr : monthEndStr}
+                  onChange={(next) => {
                     setSelectedDateStr(next);
                     setEndTimeStr(getDefaultEndTime(next));
                   }}
-                  className="w-full bg-slate-950/90 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-200 outline-none focus:border-indigo-500 transition-colors tabular-nums"
+                  className="w-full bg-slate-950/90 border-slate-800 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-200 tabular-nums"
                 />
-              </label>
+              </div>
             )}
-            <label className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-0.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">End Time</span>
-              <input
-                type="time"
+              <TimePicker
                 value={endTimeStr}
-                onChange={(e) => setEndTimeStr(e.target.value)}
-                className="w-full bg-slate-950/90 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-200 outline-none focus:border-indigo-500 transition-colors tabular-nums"
+                minuteStep={1}
+                onChange={setEndTimeStr}
+                className="w-full bg-slate-950/90 border-slate-800 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-200 tabular-nums"
               />
-            </label>
+            </div>
           </div>
 
           {/* Soft location pills (optional — never forces "Home") */}
