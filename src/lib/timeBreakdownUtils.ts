@@ -323,6 +323,7 @@ export interface DaySummaryRow {
   distUnavoidable: number;
   locs: LocationBreakdownRow[];
   tags: Record<string, number>;
+  blocks: DeskBlock[];
 }
 
 export interface TimeBreakdownAggregation {
@@ -965,6 +966,10 @@ export function aggregateTimeBreakdown({
       .filter((r) => r.presence > 0)
       .sort((a, b) => b.presence - a.presence);
 
+    const filteredDayBlocks = blocks.filter(
+      (b) => locOk(b) && (selectedTags.size === 0 || b.items.some((f) => tagOk(f.tagId)))
+    );
+
     dayRows.push({
       idx,
       dateStr: dStr,
@@ -980,6 +985,7 @@ export function aggregateTimeBreakdown({
       distUnavoidable: dayDistUnavoidable,
       locs: locRows,
       tags: dayTags,
+      blocks: filteredDayBlocks,
     });
   }
 

@@ -7,12 +7,13 @@ import {
   Clock,
   Edit3,
   Filter,
+  LayoutTemplate,
   RotateCcw,
   TrendingUp,
   Wind,
   Zap,
 } from 'lucide-react';
-import type { Tag } from '../../../types';
+import type { StudySession, Tag } from '../../../types';
 import { cn } from '../../../lib/utils';
 import { TAG_COLOR_STYLES } from '../../../lib/tags';
 import {
@@ -31,6 +32,7 @@ import {
 import { LocationIcon, resolveLocationHex } from '../../workstation/LocationIcon';
 import { DurationText } from '../../common/DurationText';
 import { STATS_POPOVER_TITLE_CLASS } from './SharedPopoverContent';
+import type { SessionSubsetFilter } from '../DailySessionsModal';
 
 const CX = 150;
 const CY = 150;
@@ -178,6 +180,9 @@ interface TimeBreakdownRingProps {
   /** Jump straight into the Day view of one date in the week dial. */
   onJumpToDay?: (dateStr: string) => void;
   onEditBlock: (block: DeskBlock) => void;
+  onEditSession?: (session: StudySession) => void;
+  onOpenDailySessions?: (dateStr: string) => void;
+  onOpenSessionSubset?: (filter: SessionSubsetFilter) => void;
   onChangeSessionLocation: (sessionId: string, newLoc: string) => void;
   onChangeBlockLocation?: (block: DeskBlock, newLoc: string) => void;
   onFilterSingleLocation: (loc: string | null) => void;
@@ -205,6 +210,9 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
   onSelectWeekDay,
   onJumpToDay,
   onEditBlock,
+  onEditSession,
+  onOpenDailySessions,
+  onOpenSessionSubset,
   onChangeSessionLocation,
   onChangeBlockLocation,
   onFilterSingleLocation,
@@ -1785,36 +1793,83 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
           >
             {renderPopoverContent({
               slice: activeSlice,
+              agg,
+              range,
               allLocations,
               customIcons,
               focusedWeekDay,
               isFilteredToSingleLoc,
               onEditBlock: (blk) => {
+                pointerInPopoverRef.current = false;
+                clearTimers();
                 setPinnedSliceId(null);
+                setHoveredSliceId(null);
                 onEditBlock(blk);
               },
+              onEditSession: onEditSession
+                ? (session) => {
+                    pointerInPopoverRef.current = false;
+                    clearTimers();
+                    setPinnedSliceId(null);
+                    setHoveredSliceId(null);
+                    onEditSession(session);
+                  }
+                : undefined,
+              onOpenDailySessions: onOpenDailySessions
+                ? (dateStr) => {
+                    pointerInPopoverRef.current = false;
+                    clearTimers();
+                    setPinnedSliceId(null);
+                    setHoveredSliceId(null);
+                    onOpenDailySessions(dateStr);
+                  }
+                : undefined,
+              onOpenSessionSubset: onOpenSessionSubset
+                ? (filter) => {
+                    pointerInPopoverRef.current = false;
+                    clearTimers();
+                    setPinnedSliceId(null);
+                    setHoveredSliceId(null);
+                    onOpenSessionSubset(filter);
+                  }
+                : undefined,
               onChangeSessionLocation: (sessionId, newLoc) => {
+                pointerInPopoverRef.current = false;
+                clearTimers();
                 onChangeSessionLocation(sessionId, newLoc);
                 setPinnedSliceId(null);
+                setHoveredSliceId(null);
               },
               onChangeBlockLocation: onChangeBlockLocation
                 ? (blk, newLoc) => {
+                    pointerInPopoverRef.current = false;
+                    clearTimers();
                     onChangeBlockLocation(blk, newLoc);
                     setPinnedSliceId(null);
+                    setHoveredSliceId(null);
                   }
                 : undefined,
               onSelectWeekDay: (idx) => {
+                pointerInPopoverRef.current = false;
+                clearTimers();
                 setPinnedSliceId(null);
+                setHoveredSliceId(null);
                 onSelectWeekDay(idx);
               },
               onJumpToDay: onJumpToDay
                 ? (dateStr) => {
+                    pointerInPopoverRef.current = false;
+                    clearTimers();
                     setPinnedSliceId(null);
+                    setHoveredSliceId(null);
                     onJumpToDay(dateStr);
                   }
                 : undefined,
               onFilterSingleLocation: (loc) => {
+                pointerInPopoverRef.current = false;
+                clearTimers();
                 setPinnedSliceId(null);
+                setHoveredSliceId(null);
                 onFilterSingleLocation(loc);
               },
             })}
@@ -1832,6 +1887,12 @@ function formatReadableDate(dateStr: string): string {
 
 const POPOVER_ACTION_BTN_CLASS =
   'w-full text-indigo-400 hover:text-indigo-300 font-medium text-xs text-center transition-colors hover:bg-slate-800/30 rounded px-2 py-1 flex items-center justify-center gap-1.5 cursor-pointer';
+
+const POPOVER_EDIT_BTN_CLASS =
+  'w-full text-indigo-400 hover:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/22 border border-indigo-500/25 font-semibold text-xs text-center transition-colors rounded-lg px-2 py-1.5 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap';
+
+const POPOVER_EDIT_COMPACT_BTN_CLASS =
+  'w-full text-indigo-400 hover:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/22 border border-indigo-500/25 font-semibold text-[11px] text-center transition-colors rounded-lg px-1.5 py-1.5 flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap';
 
 export const PopoverDistractionBlock: React.FC<{
   count: number;
@@ -1875,11 +1936,16 @@ export const PopoverDistractionBlock: React.FC<{
 
 function renderPopoverContent({
   slice,
+  agg,
+  range,
   allLocations,
   customIcons,
   focusedWeekDay,
   isFilteredToSingleLoc,
   onEditBlock,
+  onEditSession,
+  onOpenDailySessions,
+  onOpenSessionSubset,
   onChangeSessionLocation,
   onChangeBlockLocation,
   onSelectWeekDay,
@@ -1887,11 +1953,16 @@ function renderPopoverContent({
   onFilterSingleLocation,
 }: {
   slice: RingSliceDef;
+  agg: TimeBreakdownAggregation;
+  range: TimeBreakdownRange;
   allLocations: string[];
   customIcons?: Record<string, string>;
   focusedWeekDay: number | null;
   isFilteredToSingleLoc: boolean;
   onEditBlock: (blk: DeskBlock) => void;
+  onEditSession?: (session: StudySession) => void;
+  onOpenDailySessions?: (dateStr: string) => void;
+  onOpenSessionSubset?: (filter: SessionSubsetFilter) => void;
   onChangeSessionLocation: (sessionId: string, newLoc: string) => void;
   onChangeBlockLocation?: (blk: DeskBlock, newLoc: string) => void;
   onSelectWeekDay: (idx: number | null) => void;
@@ -1909,6 +1980,7 @@ function renderPopoverContent({
         : blk.edited
           ? 'edited'
           : 'auto';
+    const singleSession = blk.items.length === 1 ? blk.items[0].session : null;
 
     return (
       <>
@@ -1963,12 +2035,46 @@ function renderPopoverContent({
           </div>
         </div>
 
-        {!blk.isLive && (
+        {(!blk.isLive || (singleSession && onEditSession)) && (
           <div className="mt-3 pt-2 border-t border-slate-800/50">
-            <button type="button" onClick={() => onEditBlock(blk)} className={POPOVER_ACTION_BTN_CLASS}>
-              <Edit3 size={12} />
-              <span>Edit Interval</span>
-            </button>
+            {!blk.isLive && singleSession && onEditSession ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onEditBlock(blk)}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span>Edit Interval</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEditSession(singleSession)}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span>Edit Session</span>
+                </button>
+              </div>
+            ) : !blk.isLive ? (
+              <button
+                type="button"
+                onClick={() => onEditBlock(blk)}
+                className={POPOVER_EDIT_BTN_CLASS}
+              >
+                <Edit3 size={12} />
+                <span>Edit Interval</span>
+              </button>
+            ) : singleSession && onEditSession ? (
+              <button
+                type="button"
+                onClick={() => onEditSession(singleSession)}
+                className={POPOVER_EDIT_BTN_CLASS}
+              >
+                <Edit3 size={12} />
+                <span>Edit Session</span>
+              </button>
+            ) : null}
           </div>
         )}
       </>
@@ -1987,6 +2093,7 @@ function renderPopoverContent({
       f.focusMins > 0
         ? (Math.round((f.distractions / (f.focusMins / 60)) * 10) / 10).toFixed(1)
         : String(f.distractions);
+    const canEditInterval = !p.block.isLive;
 
     return (
       <>
@@ -2086,12 +2193,60 @@ function renderPopoverContent({
             </div>
           )}
         </div>
+
+        {(onEditSession || canEditInterval) && (
+          <div className="mt-2.5 pt-2 border-t border-slate-800/50">
+            {onEditSession && canEditInterval ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onEditSession(f.session)}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span>Edit Session</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEditBlock(p.block)}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span>Edit Interval</span>
+                </button>
+              </div>
+            ) : onEditSession ? (
+              <button
+                type="button"
+                onClick={() => onEditSession(f.session)}
+                className={POPOVER_EDIT_BTN_CLASS}
+              >
+                <Edit3 size={12} />
+                <span>Edit Session</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onEditBlock(p.block)}
+                className={POPOVER_EDIT_BTN_CLASS}
+              >
+                <Edit3 size={12} />
+                <span>Edit Interval</span>
+              </button>
+            )}
+          </div>
+        )}
       </>
     );
   }
 
   if (p.type === 'wday-loc') {
     const isExtracted = focusedWeekDay !== null;
+    const dayBlocks = agg.dayRows[p.dayIdx]?.blocks || [];
+    const locBlocks = dayBlocks.filter((b) => !b.isLive && !b.unlocated && b.loc === p.loc);
+    const locItems = locBlocks.flatMap((b) => b.items);
+    const singleSession = locItems.length === 1 ? locItems[0].session : null;
+
     return (
       <>
         <div className={cn(STATS_POPOVER_TITLE_CLASS, 'flex items-center gap-1.5')}>
@@ -2134,7 +2289,55 @@ function renderPopoverContent({
           </div>
         </div>
 
-        <div className="mt-3 pt-2 border-t border-slate-800/50">
+        <div className="mt-3 pt-2 border-t border-slate-800/50 space-y-1.5">
+          {locBlocks.length === 1 ? (
+            singleSession && onEditSession ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onEditBlock(locBlocks[0])}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span>Edit Interval</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEditSession(singleSession)}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span>Edit Session</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onEditBlock(locBlocks[0])}
+                className={POPOVER_EDIT_BTN_CLASS}
+              >
+                <Edit3 size={12} />
+                <span>Edit Interval</span>
+              </button>
+            )
+          ) : locBlocks.length > 1 ? (
+            <div className="space-y-1 max-h-28 overflow-y-auto custom-scrollbar pr-0.5">
+              {locBlocks.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onEditBlock(b)}
+                  className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                >
+                  <Edit3 size={11} />
+                  <span className="font-mono">
+                    Edit {formatMinutesHHMM(b.s)}–{formatMinutesHHMM(b.e)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           {!isExtracted ? (
             <button
               type="button"
@@ -2160,6 +2363,26 @@ function renderPopoverContent({
 
   if (p.type === 'wday-tag') {
     const isExtracted = focusedWeekDay !== null;
+    const dayBlocks = agg.dayRows[p.dayIdx]?.blocks || [];
+    const scopeBlocks = p.loc
+      ? dayBlocks.filter((b) => !b.unlocated && b.loc === p.loc)
+      : dayBlocks;
+    const idleBlocks = p.isIdle
+      ? scopeBlocks.filter((b) => !b.isLive && !b.unlocated && b.idleMins > 0)
+      : [];
+    const tagItems = !p.isIdle
+      ? scopeBlocks.flatMap((b) => b.items.filter((f) => f.tagId === p.tagId))
+      : [];
+    const tagBlocks = !p.isIdle
+      ? scopeBlocks.filter(
+          (b) => !b.isLive && !b.unlocated && b.items.some((f) => f.tagId === p.tagId)
+        )
+      : [];
+    const subsetTitle = p.loc ? `${p.tagName} @ ${p.loc}` : p.tagName;
+    const subsetSubtitle = `${formatReadableDate(p.dateStr)} · ${tagItems.length} ${
+      tagItems.length === 1 ? 'session' : 'sessions'
+    }`;
+
     return (
       <>
         <div className={cn(STATS_POPOVER_TITLE_CLASS, 'flex items-center gap-1.5')}>
@@ -2207,7 +2430,109 @@ function renderPopoverContent({
           )}
         </div>
 
-        <div className="mt-3 pt-2 border-t border-slate-800/50">
+        {!p.isIdle && tagItems.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-slate-800/50 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Sessions ({tagItems.length})
+            </div>
+            <div className="space-y-1 max-h-24 overflow-y-auto custom-scrollbar pr-0.5">
+              {tagItems.slice(0, 3).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    if (onEditSession) onEditSession(f.session);
+                    else if (onOpenSessionSubset) {
+                      onOpenSessionSubset({
+                        sessionIds: tagItems.map((it) => it.id),
+                        title: subsetTitle,
+                        subtitle: subsetSubtitle,
+                      });
+                    }
+                  }}
+                  className="w-full flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-md bg-slate-800/40 hover:bg-slate-800/75 text-left transition-colors cursor-pointer group"
+                >
+                  <span className="text-slate-200 font-medium truncate group-hover:text-indigo-400">
+                    {f.questName}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400 shrink-0 flex items-center gap-1">
+                    {formatMinutesHHMM(f.s)}–{formatMinutesHHMM(f.e)}
+                    {onEditSession && <Edit3 size={10} className="text-indigo-400/80" />}
+                  </span>
+                </button>
+              ))}
+              {tagItems.length > 3 && (
+                <div className="text-[10px] text-slate-500 text-center">
+                  +{tagItems.length - 3} more
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-2.5 pt-2 border-t border-slate-800/50 space-y-1.5">
+          {p.isIdle ? (
+            idleBlocks.length === 1 ? (
+              <button
+                type="button"
+                onClick={() => onEditBlock(idleBlocks[0])}
+                className={POPOVER_EDIT_BTN_CLASS}
+              >
+                <Edit3 size={12} />
+                <span>Edit Interval</span>
+              </button>
+            ) : idleBlocks.length > 1 ? (
+              <div className="space-y-1 max-h-28 overflow-y-auto custom-scrollbar pr-0.5">
+                {idleBlocks.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => onEditBlock(b)}
+                    className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                  >
+                    <Edit3 size={11} />
+                    <span className="font-mono">
+                      Edit {formatMinutesHHMM(b.s)}–{formatMinutesHHMM(b.e)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null
+          ) : (
+            <>
+              {tagItems.length > 0 && (onOpenSessionSubset || onOpenDailySessions) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenSessionSubset) {
+                      onOpenSessionSubset({
+                        sessionIds: tagItems.map((it) => it.id),
+                        title: subsetTitle,
+                        subtitle: subsetSubtitle,
+                      });
+                    } else if (onOpenDailySessions) {
+                      onOpenDailySessions(p.dateStr);
+                    }
+                  }}
+                  className={POPOVER_EDIT_BTN_CLASS}
+                >
+                  <LayoutTemplate size={12} />
+                  <span>View All Sessions ({tagItems.length})</span>
+                </button>
+              )}
+              {tagBlocks.length === 1 && (
+                <button
+                  type="button"
+                  onClick={() => onEditBlock(tagBlocks[0])}
+                  className={POPOVER_ACTION_BTN_CLASS}
+                >
+                  <Edit3 size={12} />
+                  <span>Edit Interval</span>
+                </button>
+              )}
+            </>
+          )}
+
           {!isExtracted ? (
             <button
               type="button"
@@ -2232,6 +2557,12 @@ function renderPopoverContent({
   }
 
   if (p.type === 'share-loc') {
+    const matchingBlocks = agg.dayRows
+      .flatMap((d) => d.blocks)
+      .filter((b) => !b.isLive && !b.unlocated && b.loc === p.loc);
+    const canShowMultiBlocks = range === 'day' && matchingBlocks.length > 1;
+    const hasEditAction = matchingBlocks.length === 1 || canShowMultiBlocks;
+
     return (
       <>
         <div className={cn(STATS_POPOVER_TITLE_CLASS, 'flex items-center gap-1.5')}>
@@ -2274,27 +2605,55 @@ function renderPopoverContent({
           </div>
         </div>
 
-        {allLocations.length > 1 && (
-          <div className="mt-3 pt-2 border-t border-slate-800/50">
-            {!isFilteredToSingleLoc ? (
+        {(hasEditAction || allLocations.length > 1) && (
+          <div className="mt-3 pt-2 border-t border-slate-800/50 space-y-1.5">
+            {matchingBlocks.length === 1 ? (
               <button
                 type="button"
-                onClick={() => onFilterSingleLocation(p.loc)}
-                className={POPOVER_ACTION_BTN_CLASS}
+                onClick={() => onEditBlock(matchingBlocks[0])}
+                className={POPOVER_EDIT_BTN_CLASS}
               >
-                <Filter size={12} />
-                <span className="truncate">Focus on {p.loc}</span>
+                <Edit3 size={12} />
+                <span>Edit Interval</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onFilterSingleLocation(null)}
-                className={POPOVER_ACTION_BTN_CLASS}
-              >
-                <RotateCcw size={12} />
-                <span>Show all locations</span>
-              </button>
-            )}
+            ) : canShowMultiBlocks ? (
+              <div className="space-y-1 max-h-28 overflow-y-auto custom-scrollbar pr-0.5">
+                {matchingBlocks.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => onEditBlock(b)}
+                    className={POPOVER_EDIT_COMPACT_BTN_CLASS}
+                  >
+                    <Edit3 size={11} />
+                    <span className="font-mono">
+                      Edit {formatMinutesHHMM(b.s)}–{formatMinutesHHMM(b.e)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {allLocations.length > 1 &&
+              (!isFilteredToSingleLoc ? (
+                <button
+                  type="button"
+                  onClick={() => onFilterSingleLocation(p.loc)}
+                  className={POPOVER_ACTION_BTN_CLASS}
+                >
+                  <Filter size={12} />
+                  <span className="truncate">Focus on {p.loc}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onFilterSingleLocation(null)}
+                  className={POPOVER_ACTION_BTN_CLASS}
+                >
+                  <RotateCcw size={12} />
+                  <span>Show all locations</span>
+                </button>
+              ))}
           </div>
         )}
       </>
@@ -2303,6 +2662,16 @@ function renderPopoverContent({
 
   // share-tag
   if (p.isIdle) {
+    const idleBlocks = agg.dayRows
+      .flatMap((d) => d.blocks)
+      .filter(
+        (b) =>
+          !b.isLive &&
+          !b.unlocated &&
+          b.idleMins > 0 &&
+          (p.loc ? b.loc === p.loc : true)
+      );
+
     return (
       <>
         <div className={cn(STATS_POPOVER_TITLE_CLASS, 'flex items-center gap-1.5')}>
@@ -2327,9 +2696,38 @@ function renderPopoverContent({
             <span className="text-slate-200 font-mono">{p.pctDesk.toFixed(1)}%</span>
           </div>
         </div>
+        {idleBlocks.length === 1 && (
+          <div className="mt-3 pt-2 border-t border-slate-800/50">
+            <button
+              type="button"
+              onClick={() => onEditBlock(idleBlocks[0])}
+              className={POPOVER_EDIT_BTN_CLASS}
+            >
+              <Edit3 size={12} />
+              <span>Edit Interval</span>
+            </button>
+          </div>
+        )}
       </>
     );
   }
+
+  const shareTagItems = agg.dayRows
+    .flatMap((d) => d.blocks)
+    .filter((b) => (p.loc ? !b.unlocated && b.loc === p.loc : true))
+    .flatMap((b) => b.items.filter((f) => f.tagId === p.tagId));
+  const shareSubsetTitle = p.loc ? `${p.tagName} @ ${p.loc}` : p.tagName;
+  const shareRangeLabel =
+    range === 'day' && agg.dayRows[0]
+      ? formatReadableDate(agg.dayRows[0].dateStr)
+      : range === '7d'
+        ? '7 Days'
+        : range === '30d'
+          ? '30 Days'
+          : 'All Time';
+  const shareSubsetSubtitle = `${shareRangeLabel} · ${shareTagItems.length} ${
+    shareTagItems.length === 1 ? 'session' : 'sessions'
+  }`;
 
   return (
     <>
@@ -2383,6 +2781,62 @@ function renderPopoverContent({
           />
         )}
       </div>
+
+      {shareTagItems.length > 0 && (
+        <div className="mt-2 pt-2 border-t border-slate-800/50 space-y-1">
+          <div className="space-y-1 max-h-24 overflow-y-auto custom-scrollbar pr-0.5">
+            {shareTagItems.slice(0, 3).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  if (onEditSession) onEditSession(f.session);
+                  else if (onOpenSessionSubset) {
+                    onOpenSessionSubset({
+                      sessionIds: shareTagItems.map((it) => it.id),
+                      title: shareSubsetTitle,
+                      subtitle: shareSubsetSubtitle,
+                    });
+                  }
+                }}
+                className="w-full flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-md bg-slate-800/40 hover:bg-slate-800/75 text-left transition-colors cursor-pointer group"
+              >
+                <span className="text-slate-200 font-medium truncate group-hover:text-indigo-400">
+                  {f.questName}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400 shrink-0 flex items-center gap-1">
+                  {formatMinutesHHMM(f.s)}–{formatMinutesHHMM(f.e)}
+                  {onEditSession && <Edit3 size={10} className="text-indigo-400/80" />}
+                </span>
+              </button>
+            ))}
+            {shareTagItems.length > 3 && (
+              <div className="text-[10px] text-slate-500 text-center">
+                +{shareTagItems.length - 3} more
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {shareTagItems.length > 0 && onOpenSessionSubset && (
+        <div className="mt-2.5 pt-2 border-t border-slate-800/50">
+          <button
+            type="button"
+            onClick={() =>
+              onOpenSessionSubset({
+                sessionIds: shareTagItems.map((it) => it.id),
+                title: shareSubsetTitle,
+                subtitle: shareSubsetSubtitle,
+              })
+            }
+            className={POPOVER_EDIT_BTN_CLASS}
+          >
+            <LayoutTemplate size={12} />
+            <span>View All Sessions ({shareTagItems.length})</span>
+          </button>
+        </div>
+      )}
     </>
   );
 }

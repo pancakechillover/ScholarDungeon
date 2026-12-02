@@ -1022,7 +1022,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               <div className="flex items-center gap-3">
                 <span className="text-[10px] text-slate-500 font-medium">Last Synced:</span>
                 <span className="text-[11px] font-black text-indigo-400 tracking-tight">
-                  {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString() : 'Never'}
+                  {state.lastUpdated ? new Date(state.lastUpdated).toLocaleString('en-GB', { hour12: false }) : 'Never'}
                 </span>
               </div>
             </div>

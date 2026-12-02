@@ -11,7 +11,7 @@ import {
   BarChart2, Share2, LayoutTemplate
 } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
-import { DailySessionsModal } from './DailySessionsModal';
+import { DailySessionsModal, SessionSubsetFilter } from './DailySessionsModal';
 import { RoutineTracker } from '../journal/RoutineTracker';
 import { RoutineCellEditor } from '../journal/RoutineCellEditor';
 import { ShareRecordModal } from './ShareRecordModal';
@@ -127,6 +127,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
   const dailyLogs = state.dailyLogs || {};
   const [showDailySessionsDate, setShowDailySessionsDate] = useState<Date | null>(null);
   const [showDailySessionsPeriod, setShowDailySessionsPeriod] = useState<string | undefined>();
+  const [sessionSubsetFilter, setSessionSubsetFilter] = useState<SessionSubsetFilter | null>(null);
   const [editingRoutineSession, setEditingRoutineSession] = useState<StudySession | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showViewSettings, setShowViewSettings] = useState(false);
@@ -1075,6 +1076,20 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
           }
           syncToCloud={syncToCloud}
           updateSession={updateSession}
+          onEditSession={updateSession ? (session) => setEditingRoutineSession(session) : undefined}
+          onOpenDailySessions={(dateStr) => {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            if (y && m && d) {
+              setSessionSubsetFilter(null);
+              setShowDailySessionsDate(new Date(y, m - 1, d));
+              setShowDailySessionsPeriod('total');
+            }
+          }}
+          onOpenSessionSubset={(filter) => {
+            setShowDailySessionsDate(null);
+            setShowDailySessionsPeriod(undefined);
+            setSessionSubsetFilter(filter);
+          }}
           dungeons={dungeons}
           majorDungeons={majorDungeons}
           tags={state.tags || []}
@@ -1220,14 +1235,16 @@ useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInput
         onHeatmapScaleChange={(value) => onUpdateState?.({ heatmapScaleMax: value })}
       />
 
-      {showDailySessionsDate && (
+      {(showDailySessionsDate || sessionSubsetFilter) && (
         <DailySessionsModal 
-          isOpen={!!showDailySessionsDate}
+          isOpen={Boolean(showDailySessionsDate || sessionSubsetFilter)}
           onClose={() => {
             setShowDailySessionsDate(null);
             setShowDailySessionsPeriod(undefined);
+            setSessionSubsetFilter(null);
           }}
           date={showDailySessionsDate}
+          sessionFilter={sessionSubsetFilter}
           history={processedHistory}
           dungeons={dungeons}
           majorDungeons={majorDungeons}

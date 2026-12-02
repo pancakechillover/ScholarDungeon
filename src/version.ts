@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.6';
+export const APP_VERSION = 'v9.9.7';
 export const LAST_UPDATE_DATE = '2026-12-02';
-export const LAST_UPDATE_TIME = '00:48:30';
+export const LAST_UPDATE_TIME = '19:15:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,16 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.7',
+    date: '2026-12-02',
+    time: '19:15:00',
+    title: 'Version 9.9.7',
+    items: [
+      { category: 'Record', description: 'Added direct Edit Interval, Edit Session, inline session previews, and View All Sessions buttons inside Time Breakdown ring popovers across Day, 7 Days, 30 Days, and All Time.' },
+      { category: 'Explore', description: 'Fixed Recent Sessions CSV export and Filter matching: exports only filtered records when any filter is active (otherwise all records), and includes all descendant sub-dungeons when filtering by a Major or parent Dungeon.' }
+    ]
+  },
   {
     version: 'v9.9.6',
     date: '2026-12-02',

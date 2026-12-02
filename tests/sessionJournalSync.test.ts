@@ -239,3 +239,25 @@ test('legacy journal lines with dashes keep reconciling against migrated start/e
   const next = reconcileDayNotes([migrated], legacyDay, nameOf);
   assert.strictEqual(next?.[0].note, '旧日记内容');
 });
+
+test('formatNoteTime always outputs zero-padded 24h HH:mm and reconciles legacy 12h AM/PM journal lines', () => {
+  const morning = new Date(2026, 11, 1, 9, 5, 0);
+  const afternoon = new Date(2026, 11, 1, 14, 35, 0);
+  assert.strictEqual(formatNoteTime(morning), '09:05');
+  assert.strictEqual(formatNoteTime(afternoon), '14:35');
+
+  const afternoonSession = session({
+    startTime: new Date(2026, 11, 1, 14, 10, 0).toISOString(),
+    endTime: afternoon.toISOString(),
+    timestamp: afternoon.toISOString(),
+  });
+  // Legacy journal written under 12h zh-CN or en-US locale still matches 24h key
+  assert.strictEqual(
+    extractNoteForSession('- 下午02:10–下午02:35 25m | 单词 | 兼容中文十二小时制', keyOf(afternoonSession)),
+    '兼容中文十二小时制'
+  );
+  assert.strictEqual(
+    extractNoteForSession('- 02:35 PM - 25m - 单词 - 兼容英文十二小时制', keyOf(afternoonSession)),
+    '兼容英文十二小时制'
+  );
+});

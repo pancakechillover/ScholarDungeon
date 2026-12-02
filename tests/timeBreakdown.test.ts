@@ -545,3 +545,44 @@ test('resolveWorkstationSnapEnd & evaluateForgottenWorkstationCheckout snap forg
   assert.equal(noSessionsCap.snappedToLastSession, false);
   assert.equal(noSessionsCap.durationMinutes, 240);
 });
+
+test('aggregateTimeBreakdown exposes per-day blocks on dayRows in 7d mode even without focusedWeekDay', () => {
+  const mon = '2026-11-30';
+  const tue = '2026-12-01';
+  const anchor = new Date(2026, 11, 2, 12, 0, 0); // 2026-12-02
+
+  const sMon = makeSession('s_mon', mon, '15:35', '16:40', 65, { location: 'Lab' });
+  const sTue1 = makeSession('s_tue1', tue, '09:00', '10:40', 100, { location: 'Library' });
+  const sTue2 = makeSession('s_tue2', tue, '10:55', '12:35', 100, { location: 'Library' });
+
+  const agg = aggregateTimeBreakdown({
+    range: '7d',
+    anchorDate: anchor,
+    focusedWeekDay: null,
+    selectedLocs: new Set(),
+    selectedTags: new Set(),
+    mergeGapMins: 30,
+    state: makeState({ history: [sMon, sTue1, sTue2] }),
+    dungeons: baseDungeons,
+    majorDungeons: baseMajors,
+    tags: baseTags,
+    now: anchor,
+  });
+
+  // In 7d overview (focusedWeekDay === null), top-level dayBlocks is empty,
+  // while every dayRow carries its own blocks + items for direct popover editing.
+  assert.equal(agg.dayBlocks.length, 0);
+
+  const monRow = agg.dayRows.find((r) => r.dateStr === mon);
+  assert.ok(monRow);
+  assert.equal(monRow.blocks.length, 1);
+  assert.equal(monRow.blocks[0].loc, 'Lab');
+  assert.equal(monRow.blocks[0].items.length, 1);
+  assert.equal(monRow.blocks[0].items[0].id, 's_mon');
+
+  const tueRow = agg.dayRows.find((r) => r.dateStr === tue);
+  assert.ok(tueRow);
+  assert.equal(tueRow.blocks.length, 1);
+  assert.equal(tueRow.blocks[0].loc, 'Library');
+  assert.equal(tueRow.blocks[0].items.length, 2);
+});

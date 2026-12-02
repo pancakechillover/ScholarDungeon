@@ -37,10 +37,17 @@ function formatDailySessionSpan(session: StudySession): string {
     : `${format(start, 'MM/dd HH:mm')}–${format(end, 'HH:mm')}`;
 }
 
+export interface SessionSubsetFilter {
+  sessionIds: string[];
+  title: string;
+  subtitle?: string;
+}
+
 interface DailySessionsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  date: Date;
+  date?: Date | null;
+  sessionFilter?: SessionSubsetFilter | null;
   history: StudySession[];
   dungeons: Dungeon[];
   majorDungeons: MajorDungeon[];
@@ -60,6 +67,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   isOpen,
   onClose,
   date,
+  sessionFilter,
   history,
   dungeons,
   majorDungeons,
@@ -104,6 +112,13 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   }, [timeSettings]);
 
   const dailyHistory = useMemo(() => {
+    if (sessionFilter) {
+      const idSet = new Set(sessionFilter.sessionIds);
+      return history
+        .filter((s) => idSet.has(s.id))
+        .sort((a, b) => new Date(getSessionEndTime(a)).getTime() - new Date(getSessionEndTime(b)).getTime());
+    }
+    if (!date) return [];
     const dateStr = format(date, 'yyyy-MM-dd');
     let filtered = history.filter(session => {
       // Use assignedDateStr if available (from processedHistory), fallback to endTime
@@ -120,27 +135,46 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
     }
 
     return filtered.sort((a, b) => new Date(getSessionEndTime(a)).getTime() - new Date(getSessionEndTime(b)).getTime());
-  }, [history, date, period, getPeriod]);
+  }, [history, date, period, getPeriod, sessionFilter]);
+
+  const spansMultipleDates = useMemo(() => {
+    const dates = new Set(
+      dailyHistory.map((s) => {
+        const endIso = getSessionEndTime(s);
+        return s.assignedDateStr || (endIso ? format(parseISO(endIso), 'yyyy-MM-dd') : '');
+      })
+    );
+    return dates.size > 1;
+  }, [dailyHistory]);
 
   const rowSegments = useMemo(() => {
     const segments: (
-      | { type: 'separator'; period: string; key: string; bgVariant: number }
+      | { type: 'separator'; period: string; isDateGroup?: boolean; key: string; bgVariant: number }
       | { type: 'session'; session: StudySession; key: string; bgVariant: number }
     )[] = [];
 
     let currentBgVariant = 0;
-    const showSections = !period || period === 'total';
+    const showSections = Boolean(sessionFilter) || !period || period === 'total';
 
     dailyHistory.forEach((session, index, array) => {
-      const sPeriod = session.period || getPeriod(getSessionEndTime(session)).name;
+      const getGroupLabel = (s: StudySession) => {
+        if (spansMultipleDates) {
+          const endIso = getSessionEndTime(s);
+          const dStr = s.assignedDateStr || (endIso ? format(parseISO(endIso), 'yyyy-MM-dd') : '');
+          return dStr ? format(parseISO(dStr), 'EEE, MMM d, yyyy') : 'Other';
+        }
+        return s.period || getPeriod(getSessionEndTime(s)).name;
+      };
+      const sPeriod = getGroupLabel(session);
       const prevSession = index > 0 ? array[index - 1] : null;
-      const prevPeriodName = prevSession ? (prevSession.period || getPeriod(getSessionEndTime(prevSession)).name) : null;
+      const prevPeriodName = prevSession ? getGroupLabel(prevSession) : null;
       
       if (showSections && (index === 0 || sPeriod !== prevPeriodName)) {
         currentBgVariant = index === 0 ? 0 : (currentBgVariant + 1) % 2;
         segments.push({ 
           type: 'separator', 
-          period: sPeriod, 
+          period: sPeriod,
+          isDateGroup: spansMultipleDates,
           key: `sep-${session.id}`,
           bgVariant: currentBgVariant
         });
@@ -149,7 +183,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
     });
 
     return segments;
-  }, [dailyHistory, getPeriod, period]);
+  }, [dailyHistory, getPeriod, period, sessionFilter, spansMultipleDates]);
 
   if (!isOpen) return null;
 
@@ -186,19 +220,27 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-xl font-bold text-white leading-none">Daily Sessions</h3>
-                {period && period !== 'total' && (
+                <h3 className="text-xl font-bold text-slate-100 leading-none">
+                  {sessionFilter ? sessionFilter.title : 'Daily Sessions'}
+                </h3>
+                {!sessionFilter && period && period !== 'total' && (
                   <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 text-[10px] font-black uppercase tracking-widest border border-indigo-500/30">
                     {period}
                   </span>
                 )}
               </div>
-              <p className="text-slate-500 text-sm mt-1.5 font-medium">{format(date, 'MMM do, yyyy')}</p>
+              <p className="text-slate-400 text-sm mt-1.5 font-medium">
+                {sessionFilter
+                  ? sessionFilter.subtitle || `${dailyHistory.length} sessions`
+                  : date
+                    ? format(date, 'MMM do, yyyy')
+                    : ''}
+              </p>
             </div>
           </div>
           <button 
             onClick={onClose}
-            className="p-2 hover:bg-slate-800 rounded-xl text-slate-500 hover:text-white transition-all active:scale-95"
+            className="p-2 hover:bg-slate-800 rounded-xl text-slate-500 hover:text-slate-100 transition-all active:scale-95 cursor-pointer"
           >
             <X size={24} />
           </button>
@@ -211,7 +253,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
               <div className="w-20 h-20 rounded-full bg-slate-800 flex items-center justify-center mb-6">
                 <SearchX size={40} className="text-slate-600" />
               </div>
-              <h4 className="text-white font-bold text-lg">No sessions found</h4>
+              <h4 className="text-slate-100 font-bold text-lg">No sessions found</h4>
               <p className="text-slate-500 text-sm mt-2 max-w-xs mx-auto">No mystical progress was recorded on this day of your journey.</p>
             </div>
           ) : (
@@ -230,13 +272,15 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
                 <tbody className="divide-y divide-slate-800/50">
                   {rowSegments.map((segment) => {
                     if (segment.type === 'separator') {
-                      const Icon = getPeriodIcon(segment.period);
-                      const colors = {
-                        Morning: 'text-yellow-400 bg-yellow-400/10 border-yellow-400/20',
-                        Afternoon: 'text-orange-400 bg-orange-400/10 border-orange-400/20',
-                        Night: 'text-indigo-400 bg-indigo-400/10 border-indigo-400/20',
-                        Other: 'text-slate-400 bg-slate-400/10 border-slate-400/20'
-                      }[segment.period as keyof typeof colors] || 'text-slate-400 bg-slate-400/10 border-slate-400/20';
+                      const Icon = segment.isDateGroup ? Calendar : getPeriodIcon(segment.period);
+                      const colors = segment.isDateGroup
+                        ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/25'
+                        : {
+                            Morning: 'text-yellow-400 bg-yellow-400/10 border-yellow-400/20',
+                            Afternoon: 'text-orange-400 bg-orange-400/10 border-orange-400/20',
+                            Night: 'text-indigo-400 bg-indigo-400/10 border-indigo-400/20',
+                            Other: 'text-slate-400 bg-slate-400/10 border-slate-400/20'
+                          }[segment.period as keyof Record<string, string>] || 'text-slate-400 bg-slate-400/10 border-slate-400/20';
 
                       return (
                         <tr key={segment.key} className={cn("relative z-10 transition-colors duration-300", segment.bgVariant === 0 ? "bg-transparent" : "bg-indigo-500/5")}>
@@ -270,7 +314,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
                                 {majorDungeon.name}
                               </span>
                             )}
-                            <span className="text-white font-bold truncate">
+                            <span className="text-slate-100 font-bold truncate">
                               {dungeon?.name || directMajor?.name || 'Free Study'}
                             </span>
                             {(() => {
@@ -346,7 +390,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
                           <div className="flex items-center justify-center gap-1 transition-opacity">
                             <button
                               onClick={() => setEditingSession(session)}
-                              className="p-1.5 text-slate-500 hover:text-white hover:bg-slate-700 rounded-lg transition-all"
+                              className="p-1.5 text-slate-500 hover:text-slate-100 hover:bg-slate-700 rounded-lg transition-all cursor-pointer"
                             >
                               <Edit2 size={14} />
                             </button>

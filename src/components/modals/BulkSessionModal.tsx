@@ -70,6 +70,7 @@ import { StudySession, Dungeon, MajorDungeon, TimeSettings, Tag } from '../../ty
 import { DatePicker } from '../common/DatePicker';
 import { TimePicker } from '../common/TimePicker';
 import { SpinnerInput } from '../common/SpinnerInput';
+import { resolveMatchingDungeonIds } from '../../lib/recentSessionsFilter';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -531,10 +532,11 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
         if (!dName.includes(q) && !noteMatch) return false;
       }
 
-      // Objective filter
+      // Objective filter (including descendant sub-dungeons of a selected Major / Parent Dungeon)
       if (filterDungeonId !== 'all') {
+        const matchedIds = resolveMatchingDungeonIds(filterDungeonId, dungeons);
         const sid = session.dungeonId || 'free_study';
-        if (sid !== filterDungeonId) return false;
+        if (matchedIds && !matchedIds.has(sid)) return false;
       }
 
       // Date filter
@@ -724,12 +726,14 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
     showToast(`Deleted ${count} session${count > 1 ? 's' : ''}`);
   };
 
-  const handleExportCSV = () => {
-    if (selectedSessions.length === 0) return;
+  const handleExportCSV = (overrideList?: StudySession[]) => {
+    const targetList = overrideList ?? (selectedSessions.length > 0 ? selectedSessions : filteredSessions);
+    if (targetList.length === 0) return;
     const headers = [
       'Start Time',
       'End Time',
       'Objective',
+      'Location',
       'Focus (min)',
       'Rest (min)',
       'Effective (min)',
@@ -737,13 +741,14 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
       'Gold',
       'Note',
     ];
-    const rows = selectedSessions.map((s) => {
+    const rows = targetList.map((s) => {
       const startIso = getSessionStartTime(s);
       const endIso = getSessionEndTime(s);
       return [
         startIso ? format(parseISO(startIso), 'yyyy-MM-dd HH:mm') : '',
         endIso ? format(parseISO(endIso), 'yyyy-MM-dd HH:mm') : '',
         resolveObjectiveName(s.dungeonId),
+        s.location || '',
         s.focusDuration ?? s.duration ?? 0,
         s.restDuration ?? 0,
         getSessionEffectiveMinutes(s, includeRestTimeInTasks),
@@ -752,20 +757,22 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
         s.note || '',
       ];
     });
-    const csv = [
-      headers.join(','),
-      ...rows.map((r) => r.map((f) => `"${String(f).replace(/"/g, '""')}"`).join(',')),
-    ].join('\n');
+    const csv =
+      '\uFEFF' +
+      [
+        headers.join(','),
+        ...rows.map((r) => r.map((f) => `"${String(f).replace(/"/g, '""')}"`).join(',')),
+      ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `selected_sessions_${format(new Date(), 'yyyyMMdd_HHmm')}.csv`;
+    link.download = `sessions_${format(new Date(), 'yyyyMMdd_HHmm')}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast(`Exported ${selectedSessions.length} sessions to CSV`);
+    showToast(`Exported ${targetList.length} sessions to CSV`);
   };
 
   const handleCopyJSON = () => {
@@ -2103,16 +2110,30 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                     )}
                   </div>
 
-                  {/* Select All + Count */}
-                  <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-3">
+                  {/* Select All + Export CSV + Count */}
+                  <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2">
                     <span className="text-xs text-slate-400 font-mono">
                       {filteredSessions.length}/{history.length}
                     </span>
                     <button
                       type="button"
+                      onClick={() => handleExportCSV(filteredSessions)}
+                      disabled={filteredSessions.length === 0}
+                      title={
+                        filteredSessions.length < history.length
+                          ? `Export ${filteredSessions.length} filtered sessions as CSV`
+                          : `Export all ${history.length} sessions as CSV`
+                      }
+                      className="px-2.5 py-2 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 text-xs font-bold text-slate-300 hover:text-amber-400 flex items-center gap-1.5 disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <Download size={13} />
+                      <span>CSV</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={toggleSelectAllFiltered}
                       disabled={filteredSessions.length === 0}
-                      className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500/50 text-xs font-bold text-indigo-400 flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+                      className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-indigo-500/50 text-xs font-bold text-indigo-400 flex items-center gap-1.5 disabled:opacity-40 transition-colors cursor-pointer"
                     >
                       {allFilteredSelected ? <Square size={14} /> : <CheckSquare size={14} />}
                       {allFilteredSelected ? 'Deselect All' : 'Select All'}
@@ -2268,7 +2289,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
 
                       <button
                         type="button"
-                        onClick={handleExportCSV}
+                        onClick={() => handleExportCSV(selectedSessions)}
                         className="px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-all"
                       >
                         <Download size={13} />

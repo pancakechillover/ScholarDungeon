@@ -46,12 +46,16 @@ import { TimeBreakdownFilterMenu } from './TimeBreakdownFilterMenu';
 import { TimeBreakdownIntervalModal } from './TimeBreakdownIntervalModal';
 import { IdleBadge, TimeBreakdownRing } from './TimeBreakdownRing';
 import { TimeBreakdownTrend } from './TimeBreakdownTrend';
+import type { SessionSubsetFilter } from '../DailySessionsModal';
 
 interface StatsTimeBreakdownSectionProps {
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   syncToCloud?: (forceOverwrite?: boolean, specificState?: AppState, syncMethod?: any) => void;
   updateSession?: (id: string, updates: Partial<StudySession>) => void;
+  onEditSession?: (session: StudySession) => void;
+  onOpenDailySessions?: (dateStr: string) => void;
+  onOpenSessionSubset?: (filter: SessionSubsetFilter) => void;
   dungeons: Dungeon[];
   majorDungeons: MajorDungeon[];
   tags: Tag[];
@@ -71,6 +75,9 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
   setState,
   syncToCloud,
   updateSession,
+  onEditSession,
+  onOpenDailySessions,
+  onOpenSessionSubset,
   dungeons,
   majorDungeons,
   tags,
@@ -400,13 +407,18 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
         return target;
       };
 
+      const activeSingleDateStr =
+        range === '7d' && focusedWeekDay !== null && agg.dayRows[focusedWeekDay]
+          ? agg.dayRows[focusedWeekDay].dateStr
+          : anchorDateStr;
+
       if (mode === 'add') {
-        const startDate = makeDateAtMin(anchorDateStr, startMin);
-        let endDate = makeDateAtMin(anchorDateStr, endMin);
+        const startDate = makeDateAtMin(activeSingleDateStr, startMin);
+        let endDate = makeDateAtMin(activeSingleDateStr, endMin);
         if (endDate <= startDate) endDate = addDays(endDate, 1);
         const durMins = Math.max(1, Math.round((endDate.getTime() - startDate.getTime()) / 60_000));
         saveInterval({
-          dateStr: anchorDateStr,
+          dateStr: activeSingleDateStr,
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
           durationMinutes: durMins,
@@ -453,6 +465,8 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
           const itemIds = new Set(block.items.map((f) => f.id));
           const locChanged = location !== block.loc;
           const timeChanged = startMin !== block.autoS || endMin !== block.autoE;
+          const targetEditId =
+            block.unlocated && block.items[0] ? `auto-${block.items[0].id}` : block.id;
 
           commitState((prev) => {
             const nextHistory = locChanged
@@ -462,10 +476,10 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
             const allEdits = { ...(prev.timeBreakdownIntervalEdits || {}) };
             const dayMap = { ...(allEdits[block.dateStr] || {}) };
             if (timeChanged) {
-              dayMap[block.id] = { startMin, endMin };
+              dayMap[targetEditId] = { startMin, endMin };
               allEdits[block.dateStr] = dayMap;
-            } else if (dayMap[block.id]) {
-              delete dayMap[block.id];
+            } else if (dayMap[targetEditId]) {
+              delete dayMap[targetEditId];
               if (Object.keys(dayMap).length === 0) delete allEdits[block.dateStr];
               else allEdits[block.dateStr] = dayMap;
             }
@@ -484,7 +498,7 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
       }
       setIntervalModal({ open: false, mode: 'add', block: null });
     },
-    [anchorDateStr, commitState, saveInterval, selectedLocs, state.timeSettings]
+    [agg.dayRows, anchorDateStr, commitState, focusedWeekDay, range, saveInterval, selectedLocs, state.timeSettings]
   );
 
   const handleResetToAuto = useCallback(
@@ -514,6 +528,27 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
     () => agg.dayBlocks.flatMap((b) => b.items),
     [agg.dayBlocks]
   );
+
+  const modalTargetDateStr = useMemo(() => {
+    if (intervalModal.mode === 'edit' && intervalModal.block) {
+      return intervalModal.block.dateStr;
+    }
+    if (range === '7d' && focusedWeekDay !== null && agg.dayRows[focusedWeekDay]) {
+      return agg.dayRows[focusedWeekDay].dateStr;
+    }
+    return anchorDateStr;
+  }, [agg.dayRows, anchorDateStr, focusedWeekDay, intervalModal.block, intervalModal.mode, range]);
+
+  const modalDateLabel = useMemo(() => {
+    const parsed = parseISO(modalTargetDateStr);
+    return !Number.isNaN(parsed.getTime()) ? format(parsed, 'EEE, MMM dd, yyyy') : datePickerLabel;
+  }, [datePickerLabel, modalTargetDateStr]);
+
+  const modalDayFocusItems = useMemo(() => {
+    const row = agg.dayRows.find((r) => r.dateStr === modalTargetDateStr);
+    if (row) return row.blocks.flatMap((b) => b.items);
+    return allDayFocusItems;
+  }, [agg.dayRows, allDayFocusItems, modalTargetDateStr]);
 
   // Auto location fill: learn "this tag usually happens at that place" from history,
   // then fill the visible day's blocks that carry no location at all. Blocks whose
@@ -749,6 +784,9 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
               setRange('day');
             }}
             onEditBlock={(blk) => setIntervalModal({ open: true, mode: 'edit', block: blk })}
+            onEditSession={onEditSession}
+            onOpenDailySessions={onOpenDailySessions}
+            onOpenSessionSubset={onOpenSessionSubset}
             onChangeSessionLocation={handleChangeSessionLocation}
             onChangeBlockLocation={handleChangeBlockLocation}
             onFilterSingleLocation={handleFilterSingleLocation}
@@ -1122,16 +1160,17 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
       <TimeBreakdownIntervalModal
         isOpen={intervalModal.open}
         mode={intervalModal.mode}
-        dateLabel={datePickerLabel}
+        dateLabel={modalDateLabel}
         dayStartHour={getDayStartHour(state.timeSettings)}
         block={intervalModal.block}
-        allDayFocusItems={allDayFocusItems}
+        allDayFocusItems={modalDayFocusItems}
         locations={configuredLocations}
         customIcons={state.workstationLocationIcons}
         onClose={() => setIntervalModal({ open: false, mode: 'add', block: null })}
         onSave={handleSaveIntervalModal}
         onResetToAuto={handleResetToAuto}
         onDeleteManual={handleDeleteManual}
+        onEditSession={onEditSession}
         onOpenManageLocations={() => setManageLocsOpen(true)}
       />
 

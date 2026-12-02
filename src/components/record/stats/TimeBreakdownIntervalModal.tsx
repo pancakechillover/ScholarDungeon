@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Clock, MapPin, Trash2, X } from 'lucide-react';
+import { ArrowRight, Clock, Edit3, MapPin, Trash2, X } from 'lucide-react';
+import type { StudySession } from '../../../types';
 import { cn } from '../../../lib/utils';
 import {
   DeskBlock,
@@ -32,6 +33,7 @@ interface TimeBreakdownIntervalModalProps {
   }) => void;
   onResetToAuto?: (block: DeskBlock) => void;
   onDeleteManual?: (block: DeskBlock) => void;
+  onEditSession?: (session: StudySession) => void;
   onOpenManageLocations: () => void;
 }
 
@@ -50,6 +52,7 @@ export const TimeBreakdownIntervalModal: React.FC<TimeBreakdownIntervalModalProp
   onSave,
   onResetToAuto,
   onDeleteManual,
+  onEditSession,
   onOpenManageLocations,
 }) => {
   const defaultLoc = locations[0] || 'Home';
@@ -378,9 +381,24 @@ export const TimeBreakdownIntervalModal: React.FC<TimeBreakdownIntervalModalProp
                     )}
                     <span className="text-slate-300 truncate">{f.questName}</span>
                   </div>
-                  <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                    {formatMinutesHHMM(f.s)}–{formatMinutesHHMM(f.e)}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {formatMinutesHHMM(f.s)}–{formatMinutesHHMM(f.e)}
+                    </span>
+                    {onEditSession && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onEditSession(f.session);
+                        }}
+                        title="Edit focus session"
+                        className="p-1 rounded-md text-slate-400 hover:text-indigo-400 hover:bg-slate-700/60 transition-colors cursor-pointer"
+                      >
+                        <Edit3 size={11} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

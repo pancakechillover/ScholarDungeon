@@ -1,21 +1,21 @@
 {
-  "version": "v9.9.6",
+  "version": "v9.9.7",
   "date": "2026-12-02",
   "latestRelease": {
-    "version": "v9.9.6",
+    "version": "v9.9.7",
     "date": "2026-12-02",
-    "time": "00:48:30",
-    "title": "Version 9.9.6",
+    "time": "19:15:00",
+    "title": "Version 9.9.7",
     "items": [
       {
-        "category": "Explore",
-        "description": "Moving a tier could break the tree: the guard that rejects illegal destinations treated the returned object as a boolean, so it never blocked anything. The picker also listed the sub-tiers of the item being moved, and moving into one created a parent/child loop that made both tasks vanish from the list."
+        "category": "Record",
+        "description": "Added direct Edit Interval, Edit Session, inline session previews, and View All Sessions buttons inside Time Breakdown ring popovers across Day, 7 Days, 30 Days, and All Time."
       },
       {
         "category": "Explore",
-        "description": "Illegal moves are now rejected with a reason instead of silently doing nothing, and the destination list no longer offers the descendants of the item being moved, or anything below Tier 3."
+        "description": "Fixed Recent Sessions CSV export and Filter matching: exports only filtered records when any filter is active (otherwise all records), and includes all descendant sub-dungeons when filtering by a Major or parent Dungeon."
       }
     ]
   },
-  "timestamp": 1796143144412
+  "timestamp": 1796210135869
 }
