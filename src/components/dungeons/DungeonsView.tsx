@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { 
+import {
   Sword, 
   Target, 
   Trophy, 
@@ -11,7 +11,8 @@ import {
   CheckCheck,
   Undo2,
   FileText,
-  Tags
+  Tags,
+  SlidersHorizontal
 } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { DungeonManager } from './DungeonManager';
@@ -22,6 +23,7 @@ import { exportExpeditionsToMarkdown, importExpeditionsFromMarkdown } from '../.
 import { ImportExportModal } from './ImportExportModal';
 import { TagManagerModal } from '../common/TagBadge';
 import { getWorkstationLocations } from '../../lib/workstationUtils';
+import { setExpeditionViewPrefs, useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
 
 interface DungeonsViewProps {
   state: AppState;
@@ -102,6 +104,23 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
 }) => {
   const [isImportExportOpen, setIsImportExportOpen] = React.useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = React.useState(false);
+  const [isViewSettingsOpen, setIsViewSettingsOpen] = React.useState(false);
+  const viewSettingsRef = React.useRef<HTMLDivElement>(null);
+  const viewPrefs = useExpeditionViewPrefs();
+
+  React.useEffect(() => {
+    if (!isViewSettingsOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (!viewSettingsRef.current) return;
+      if (!viewSettingsRef.current.contains(e.target as Node)) setIsViewSettingsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside, true);
+    document.addEventListener('touchstart', handleOutside, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside, true);
+      document.removeEventListener('touchstart', handleOutside, true);
+    };
+  }, [isViewSettingsOpen]);
 
   const handleUpdateTags = React.useCallback((tags: Tag[]) => {
     const clean = (Array.isArray(tags) ? tags : []).filter(
@@ -269,6 +288,75 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
               >
                 <FileText size={18} />
               </button>
+            )}
+
+            {dungeonSubTab === 'list' && (
+              <div className="relative shrink-0" ref={viewSettingsRef}>
+                <button
+                  onClick={() => setIsViewSettingsOpen(v => !v)}
+                  className={cn(
+                    "flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all shadow-lg border shrink-0",
+                    isViewSettingsOpen
+                      ? "bg-indigo-600 border-indigo-500 text-white"
+                      : "bg-slate-800 border-slate-700 text-slate-400 hover:text-white"
+                  )}
+                  title="Expedition View Settings"
+                >
+                  <SlidersHorizontal size={18} />
+                </button>
+
+                {isViewSettingsOpen && (
+                  <div className="absolute right-0 top-full mt-2 z-50 w-[248px] max-w-[calc(100vw-24px)] rounded-2xl border border-slate-700/80 bg-slate-900 p-1.5 shadow-2xl animate-popover-enter">
+                    <p className="px-2.5 pt-1 pb-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
+                      View
+                    </p>
+                    {([
+                      {
+                        key: 'hideTags' as const,
+                        label: 'Hide tags',
+                        hint: 'Also hidden in the Agenda',
+                      },
+                      {
+                        key: 'hideCompleted' as const,
+                        label: 'Hide completed tasks',
+                        hint: 'Finished tasks leave the list',
+                      },
+                    ]).map((row) => {
+                      const on = viewPrefs[row.key];
+                      return (
+                        <button
+                          key={row.key}
+                          type="button"
+                          role="switch"
+                          aria-checked={on}
+                          onClick={() => setExpeditionViewPrefs({ [row.key]: !on })}
+                          className="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl text-left transition-colors hover:bg-slate-800/60"
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-xs font-bold text-slate-200">{row.label}</span>
+                            <span className="block text-[10px] font-medium text-slate-500 leading-tight">
+                              {row.hint}
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              'relative w-8 h-[18px] rounded-full transition-colors shrink-0',
+                              on ? 'bg-indigo-500' : 'bg-slate-700'
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'absolute top-[2px] left-[2px] w-3.5 h-3.5 rounded-full bg-white shadow transition-transform',
+                                on ? 'translate-x-[14px]' : 'translate-x-0'
+                              )}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
 
             {dungeonSubTab === 'quests' && (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import { Dungeon, MajorDungeon, DungeonReward, Tag, TagColor } from '../../types';
@@ -13,7 +13,11 @@ import { TagBadge, TagPicker } from '../common/TagBadge';
 import { LocationIcon } from '../workstation/LocationIcon';
 import { DEFAULT_WORKSTATION_LOCATIONS, getInheritedDungeonLocation } from '../../lib/workstationUtils';
 import { getInheritedTagIds, getEffectiveDungeonTagIds, canMoveSubDungeonToParent, generateTagId } from '../../lib/tags';
+import { useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
 import { format } from 'date-fns';
+
+const EXPANDED_MAJORS_KEY = 'expedition_expanded_majors';
+const EXPANDED_SUBS_KEY = 'expedition_expanded_subs';
 
 const DraggableItem = ({ item, isEditMode, children, className, handleClassName, _onMove: __onMove, onDragStart }: any) => {
   const controls = useDragControls();
@@ -302,10 +306,46 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   locationIcons
 }) => {
   const [isAddingSub, setIsAddingSub] = useState<{ parentId: string } | null>(null);
+  // Device-local view preferences set from the gear menu on the Expedition page.
+  const { hideTags, hideCompleted } = useExpeditionViewPrefs();
   const [editingMajor, setEditingMajor] = useState<MajorDungeon | null>(null);
   const [editingSub, setEditingSub] = useState<Dungeon | null>(null);
-  const [expandedMajors, setExpandedMajors] = useState<string[]>([]);
-  const [expandedSubDungeons, setExpandedSubDungeons] = useState<string[]>([]);
+  /**
+   * Branch state survives leaving the page. A list of goals is useless if
+   * coming back from the timer always collapses it back to eight closed rows;
+   * the ids are stable, so remembering them is just a string array.
+   */
+  const readExpanded = (key: string): string[] => {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  const [expandedMajors, setExpandedMajors] = useState<string[]>(() =>
+    readExpanded(EXPANDED_MAJORS_KEY)
+  );
+  const [expandedSubDungeons, setExpandedSubDungeons] = useState<string[]>(() =>
+    readExpanded(EXPANDED_SUBS_KEY)
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EXPANDED_MAJORS_KEY, JSON.stringify(expandedMajors));
+    } catch {
+      /* storage disabled */
+    }
+  }, [expandedMajors]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EXPANDED_SUBS_KEY, JSON.stringify(expandedSubDungeons));
+    } catch {
+      /* storage disabled */
+    }
+  }, [expandedSubDungeons]);
   const [filterTagId, setFilterTagId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchActionMode, setBatchActionMode] = useState<'none' | 'tag' | 'move'>('none');
@@ -388,29 +428,52 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     return () => window.removeEventListener('expandDungeon', handleExpandMode as EventListener);
   }, [majorDungeons, dungeons]);
 
-  React.useEffect(() => {
-    if (activeTab === 'active') {
-      if (majorDungeons.length > 0) {
-        setExpandedMajors(prev => {
-          const allIds = majorDungeons.map(m => m.id);
-          const needsUpdate = allIds.some(id => !prev.includes(id));
-          if (needsUpdate) {
-            return Array.from(new Set([...prev, ...allIds]));
-          }
-          return prev;
-        });
+  /**
+   * The old version of this effect re-expanded *everything* whenever any id was
+   * missing from the open set — which is exactly what a user collapsing a
+   * branch looks like. Collapsing never stuck, and nothing could survive a
+   * page change. Now only genuinely new ids are opened; an id the user closed
+   * stays closed.
+   */
+  const firstExpansionPassRef = useRef(true);
+  const seenDungeonIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (activeTab !== 'active') return;
+
+    const allIds = [...majorDungeons.map((m) => m.id), ...dungeons.map((d) => d.id)];
+
+    if (firstExpansionPassRef.current) {
+      firstExpansionPassRef.current = false;
+      seenDungeonIdsRef.current = new Set(allIds);
+
+      // A first-ever visit opens the whole list, the way it always started.
+      // Once anything has been stored, the stored state wins.
+      let hasStoredState = false;
+      try {
+        hasStoredState =
+          localStorage.getItem(EXPANDED_MAJORS_KEY) !== null ||
+          localStorage.getItem(EXPANDED_SUBS_KEY) !== null;
+      } catch {
+        hasStoredState = false;
       }
-      
-      if (dungeons.length > 0) {
-        setExpandedSubDungeons(prev => {
-          const allSubIds = dungeons.map(d => d.id);
-          const needsUpdate = allSubIds.some(id => !prev.includes(id));
-          if (needsUpdate) {
-            return Array.from(new Set([...prev, ...allSubIds]));
-          }
-          return prev;
-        });
-      }
+      if (hasStoredState) return;
+      if (majorDungeons.length > 0) setExpandedMajors(majorDungeons.map((m) => m.id));
+      if (dungeons.length > 0) setExpandedSubDungeons(dungeons.map((d) => d.id));
+      return;
+    }
+
+    const fresh = allIds.filter((id) => !seenDungeonIdsRef.current.has(id));
+    if (fresh.length === 0) return;
+    fresh.forEach((id) => seenDungeonIdsRef.current.add(id));
+
+    const freshMajors = fresh.filter((id) => majorDungeons.some((m) => m.id === id));
+    const freshSubs = fresh.filter((id) => dungeons.some((d) => d.id === id));
+    if (freshMajors.length > 0) {
+      setExpandedMajors((prev) => Array.from(new Set([...prev, ...freshMajors])));
+    }
+    if (freshSubs.length > 0) {
+      setExpandedSubDungeons((prev) => Array.from(new Set([...prev, ...freshSubs])));
     }
   }, [majorDungeons, dungeons, activeTab]);
 
@@ -613,7 +676,12 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   };
 
   const renderSubDungeons = (parentId: string, level: number = 1) => {
-    const parentSubs = dungeons.filter(d => d.parentId === parentId);
+    // Completed branches disappear when the view asks for it. The reorder
+    // handler below still works off the full child list, so hidden rows can
+    // never be dropped from the save file by a drag.
+    const parentSubs = dungeons.filter(
+      d => d.parentId === parentId && !(hideCompleted && d.status === 'completed')
+    );
     if (parentSubs.length === 0 && level > 1) return null;
 
     return (
@@ -786,6 +854,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                         // turned a list of five sub-tasks into five copies of the
                         // same pill stacked down the column. The branch reads as
                         // one group under the goal that carries the tag.
+                        if (hideTags) return null;
                         const ownTagIds = sub.tags || [];
                         if (ownTagIds.length === 0) return null;
                         return (
@@ -989,7 +1058,9 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
 
   const filteredMajors = React.useMemo(() => {
     if (activeTab === 'active') {
-      const activeList = majorDungeons.filter(m => m.status !== 'archived');
+      const activeList = majorDungeons.filter(
+        m => m.status !== 'archived' && !(hideCompleted && m.status === 'completed')
+      );
       if (!filterTagId) return activeList;
       return activeList.filter(m => {
         if (m.tags?.includes(filterTagId)) return true;
@@ -1025,7 +1096,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       
       return matchesSearch;
     });
-  }, [majorDungeons, dungeons, activeTab, archiveSearch, dateFilter, filterTagId]);
+  }, [majorDungeons, dungeons, activeTab, archiveSearch, dateFilter, filterTagId, hideCompleted]);
 
   const validParentOptionsForSub = React.useMemo<ParentHierarchyOption[]>(() => {
     const activeMajors = majorDungeons.filter(m => m.status !== 'archived' && !m.isFinalized);
@@ -1838,8 +1909,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         document.body
       )}
 
-      {/* Tag Filter Bar */}
-      {activeTab === 'active' && (validTags.filter(t => !t.archived).length > 0 || isEditMode) && (
+      {/* Tag Filter Bar — the filter itself is pointless once tags are hidden */}
+      {activeTab === 'active' && !hideTags && (validTags.filter(t => !t.archived).length > 0 || isEditMode) && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/40 border border-slate-800/60 rounded-2xl px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 mr-1 flex items-center gap-1">
@@ -2035,6 +2106,16 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
             <h3 className="text-2xl font-bold text-white mb-2 italic pr-1 tracking-tight">No Dungeons Found</h3>
             <p className="text-slate-500 text-center max-w-xs text-sm font-medium">Your journey is just beginning. Create your first dungeon goal to start tracking your progress!</p>
           </div>
+          ) : filteredMajors.length === 0 && hideCompleted ? (
+          <div className="flex flex-col items-center justify-center py-16 px-6 bg-slate-900/30 rounded-[3rem] border border-slate-800 border-dashed text-center">
+            <div className="w-16 h-16 bg-slate-900 rounded-full flex items-center justify-center mb-4 text-slate-700 border border-slate-800">
+              <CheckCircle2 size={28} />
+            </div>
+            <h3 className="text-xl font-bold text-white mb-2 tracking-tight">Everything is done</h3>
+            <p className="text-slate-500 max-w-xs text-sm font-medium">
+              Completed tasks are hidden by your view settings. Turn off &ldquo;Hide completed tasks&rdquo; to see them again.
+            </p>
+          </div>
         ) : (
           <>
             <Reorder.Group 
@@ -2114,7 +2195,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                           <span>{major.deadline}</span>
                         </div>
                       )}
-                      {(major.tags || []).length > 0 && (
+                      {!hideTags && (major.tags || []).length > 0 && (
                         <div className="flex flex-wrap items-center gap-1">
                           {(major.tags || []).map(tId => {
                             const tagObj = validTags.find(t => t.id === tId);

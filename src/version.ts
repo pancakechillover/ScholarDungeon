@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.7';
-export const LAST_UPDATE_DATE = '2026-12-02';
-export const LAST_UPDATE_TIME = '19:15:00';
+export const APP_VERSION = 'v9.9.8';
+export const LAST_UPDATE_DATE = '2026-12-11';
+export const LAST_UPDATE_TIME = '00:15:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,20 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v9.9.8',
+    date: '2026-12-11',
+    time: '00:15:00',
+    title: 'Version 9.9.8',
+    items: [
+      { category: 'Record', description: 'Switching the day while a journal draft was open wrote that draft onto the newly selected day. The editing session is now pinned to the day it was opened on, and moving the picker saves the draft to its own day and exits the editor.' },
+      { category: 'Record', description: 'Heatmap popovers can now set the mood directly: five faces, one click, without touching the rating or reflection for that day.' },
+      { category: 'Record', description: 'Heatmap popovers also show how much of the agenda for that day got done.' },
+      { category: 'Explore', description: 'New view-settings menu on the Expedition page: hide tags (also hidden in the Agenda) and hide finished tasks. The panel hides itself with a short explanation when everything is filtered out.' },
+      { category: 'Explore', description: 'The Expedition page remembers which goals and tasks were expanded. Collapsing a branch used to be undone on the next render, so it never stuck, let alone survived a reload.' },
+      { category: 'Agenda', description: 'The agenda existed twice — one copy inside the dashboard panel and another inside Start of the Day — and every fix had to be made twice. Both now share a single implementation, and the completion rule (ticking a row is not finishing an expedition) lives in one place.' }
+    ]
+  },
   {
     version: 'v9.9.7',
     date: '2026-12-02',

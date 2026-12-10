@@ -24,6 +24,7 @@ import { StatsWeeklySection } from './stats/StatsWeeklySection';
 import { StatsSleepTrackerSection } from './stats/StatsSleepTrackerSection';
 import { StatsTimeBreakdownSection } from './stats/StatsTimeBreakdownSection';
 import { SharedPopoverContent } from './stats/SharedPopoverContent';
+import { getAgendaDayStats } from '../../lib/agendaStats';
 import { DEFAULT_CHART_LAYERS } from './stats/ChartLayerFilterDropdown';
 import { getSessionEffectiveTagIds } from '../../lib/tags';
 import { getWorkstationLocations } from '../../lib/workstationUtils';
@@ -449,6 +450,37 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
     };
   }, []);
 
+  /**
+   * Write a single field of the day's log from a popover chip. Setting a mood
+   * must never touch the reflection or the rating, so this bypasses
+   * saveDailyLog (which overwrites both) and patches only `mood`.
+   */
+  const handleSetMood = useCallback((date: Date, nextMood: string) => {
+    const key = format(date, 'yyyy-MM-dd');
+    if (setState) {
+      setState(prev => {
+        const existing = prev.dailyLogs?.[key];
+        const patched = existing
+          ? { ...existing, mood: nextMood }
+          : { rating: 0, reflection: '', mood: nextMood };
+        return {
+          ...prev,
+          dailyLogs: { ...(prev.dailyLogs || {}), [key]: patched },
+        };
+      });
+    } else {
+      const existing = (state.dailyLogs || {})[key];
+      onUpdateState?.({
+        dailyLogs: {
+          ...(state.dailyLogs || {}),
+          [key]: existing
+            ? { ...existing, mood: nextMood }
+            : { rating: 0, reflection: '', mood: nextMood },
+        },
+      });
+    }
+  }, [setState, onUpdateState, state.dailyLogs]);
+
   const renderHeatmapPopover = (date: Date) => {
     const dateStr = format(date, 'yyyy-MM-dd');
     const log = dailyLogs[dateStr];
@@ -508,6 +540,14 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
           unavoidable={dayUnavoidable}
           efficiency={log?.rating}
           mood={log?.mood}
+          onSetMood={(nextMood) => handleSetMood(date, nextMood)}
+          enabledMoods={state.enabledMoods?.length ? state.enabledMoods : undefined}
+          agenda={getAgendaDayStats(
+            state.todayTodos || [],
+            format(date, 'yyyy-MM-dd'),
+            (id) => dungeons.find((d) => d.id === id) || majorDungeons.find((m) => m.id === id),
+            getSettlementDay(new Date(), state.timeSettings)
+          )}
           dateTimestamp={date.getTime()}
           positioned
       />
@@ -522,7 +562,6 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
   const dailyDateStr = format(dailyDate, 'yyyy-MM-dd');
   const currentLog = dailyLogs[dailyDateStr];
 
-useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;useRef<HTMLInputElement>(null);;
   // --- Date Range Calculations ---
   const weekStart = weeklyMode === 'calendar' 
     ? startOfWeek(weeklyDate, { weekStartsOn: 1 })

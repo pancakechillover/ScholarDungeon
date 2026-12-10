@@ -1,5 +1,5 @@
 import { MarkdownEditor } from "../common/MarkdownEditor";
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useAutosave } from '../../hooks/useAutosave';
 import { Reorder, useDragControls } from 'motion/react';
 import { format, subDays, parseISO, differenceInCalendarDays } from 'date-fns';
@@ -27,7 +27,8 @@ import {
 } from 'lucide-react';
 import { TimePicker } from '../common/TimePicker';
 import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
-import { cn, sortAgendaTodos, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime, isDungeonRoutinePaused } from '../../lib/utils';
+import { cn, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getSessionEndTime } from '../../lib/utils';
+import { useAgenda } from '../../hooks/useAgenda';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
@@ -230,229 +231,60 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   // Agenda / Todo States & Handlers
   const [newTodoTitle, setNewTodoTitle] = useState('');
 
-  const allTodos = state.todayTodos || [];
-  const startDayTodos = useMemo(() => {
-    return allTodos.filter(t => {
-      const matchesDay = t.date === todayStr || (!t.date && todayStr === getSettlementDay(new Date(), state.timeSettings));
-      if (!matchesDay) return false;
-      if (!t.completed && t.dungeonId && isDungeonRoutinePaused(t.dungeonId, dungeons, majorDungeons)) return false;
-      return true;
-    });
-  }, [allTodos, todayStr, state.timeSettings, dungeons, majorDungeons]);
+  // Agenda logic lives in one place now — TodayView renders the exact same
+  // filter / import scanner / sort. This view only differs in how it writes
+  // (onUpdateState instead of setState) and that it knows its settlement day
+  // up front, so it passes the string instead of round-tripping a Date.
+  const patchTodos = useCallback(
+    (fn: (prev: TodayTodo[]) => TodayTodo[]) => {
+      if (!onUpdateState) return;
+      onUpdateState({ todayTodos: fn(state.todayTodos || []) });
+    },
+    [onUpdateState, state.todayTodos]
+  );
 
-  // Memoized O(1) Index Maps for Expeditions & Major Goals
-  const dungeonMap = useMemo(() => {
-    const map = new Map<string, Dungeon>();
-    for (const d of (dungeons || [])) {
-      map.set(d.id, d);
-    }
-    return map;
-  }, [dungeons]);
+  const {
+    todos: startDayTodos,
+    dungeonMap,
+    majorDungeonMap,
+    importableTasks,
+    completedCount: startDayTodosCompletedCount,
+    toggleTodo,
+    removeTodo,
+    addTodo,
+    importPending,
+    reorderTodos,
+    autoSort,
+  } = useAgenda({
+    settlementDate: todayStr,
+    state,
+    dungeons,
+    majorDungeons,
+    patchTodos,
+  });
 
-  const majorDungeonMap = useMemo(() => {
-    const map = new Map<string, MajorDungeon>();
-    for (const m of (majorDungeons || [])) {
-      map.set(m.id, m);
-    }
-    return map;
-  }, [majorDungeons]);
-
-  // Calculate importable tasks: Yesterday's uncompleted agenda + Active expeditions with deadlines
-  const importableTasks = useMemo(() => {
-    const timePerRoom = getSessionUnitMinutes(state);
-    const targetDate = new Date(todayStr);
-    const yesterdayDateStr = format(subDays(targetDate, 1), 'yyyy-MM-dd');
-    const existingDungeonIds = new Set(startDayTodos.map(t => t.dungeonId).filter(Boolean));
-    const existingTitles = new Set(startDayTodos.map(t => t.title.toLowerCase().trim()));
-
-    const itemsToAdd: { title: string; dungeonId?: string; durationMinutes?: number; source: 'yesterday' | 'ddl' | 'routine' }[] = [];
-
-    // 1. Yesterday's uncompleted agenda items
-    const yesterdayTodos = allTodos.filter(t => {
-      const isYesterday = t.date === yesterdayDateStr || (!t.date && yesterdayDateStr === getSettlementDay(subDays(new Date(), 1), state.timeSettings));
-      return isYesterday && !t.completed;
-    });
-
-    for (const yTodo of yesterdayTodos) {
-      const cleanTitle = yTodo.title.replace(/^\[Tier\s*\d+\]\s*/i, '').trim();
-      if (yTodo.dungeonId) {
-        const dungeon = dungeonMap.get(yTodo.dungeonId);
-        const majorDungeon = majorDungeonMap.get(yTodo.dungeonId);
-        if (!dungeon && !majorDungeon) continue;
-        if (isDungeonRoutinePaused(yTodo.dungeonId, dungeons, majorDungeons)) continue;
-        if (dungeon && (dungeon.status === 'completed' || dungeon.status === 'archived')) continue;
-        if (majorDungeon && (majorDungeon.status === 'completed' || majorDungeon.status === 'archived')) continue;
-        if (dungeon?.parentId) {
-          const parentMajor = majorDungeonMap.get(dungeon.parentId);
-          if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) continue;
-        }
-        if (existingDungeonIds.has(yTodo.dungeonId)) continue;
-        existingDungeonIds.add(yTodo.dungeonId);
-        itemsToAdd.push({
-          title: cleanTitle,
-          dungeonId: yTodo.dungeonId,
-          durationMinutes: yTodo.durationMinutes,
-          source: 'yesterday'
-        });
-      } else {
-        const normalizedTitle = cleanTitle.toLowerCase().trim();
-        if (existingTitles.has(normalizedTitle)) continue;
-        existingTitles.add(normalizedTitle);
-        itemsToAdd.push({
-          title: cleanTitle,
-          durationMinutes: yTodo.durationMinutes,
-          source: 'yesterday'
-        });
-      }
-    }
-
-    // 2. Uncompleted expeditions with a deadline
-    const activeDungeonsWithDeadline = (dungeons || []).filter(d => {
-      if (d.status === 'completed' || d.status === 'archived') return false;
-      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
-      if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
-      const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
-      if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
-      const hasDeadline = (d.deadline && d.deadline.trim() !== '') || (parentMajor?.deadline && parentMajor.deadline.trim() !== '');
-      return Boolean(hasDeadline);
-    });
-
-    for (const d of activeDungeonsWithDeadline) {
-      if (existingDungeonIds.has(d.id)) continue;
-      existingDungeonIds.add(d.id);
-      const cleanDungeonName = d.name.replace(/^\[Tier\s*\d+\]\s*/i, '').trim();
-      itemsToAdd.push({
-        title: cleanDungeonName,
-        dungeonId: d.id,
-        source: 'ddl'
-      });
-    }
-
-    // 3. Uncompleted expeditions with routine attribute
-    const activeRoutineDungeons = (dungeons || []).filter(d => {
-      if (d.status === 'completed' || d.status === 'archived') return false;
-      if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
-      if (!d.isOpenEnded && getDungeonCompletedMinutes(d, timePerRoom) >= getDungeonTargetMinutes(d, timePerRoom) && getDungeonTargetMinutes(d, timePerRoom) > 0) return false;
-      const parentMajor = d.parentId ? majorDungeonMap.get(d.parentId) : undefined;
-      if (parentMajor && (parentMajor.status === 'completed' || parentMajor.status === 'archived')) return false;
-      return Boolean(d.isRoutine || parentMajor?.isRoutine);
-    });
-
-    for (const d of activeRoutineDungeons) {
-      if (existingDungeonIds.has(d.id)) continue;
-      existingDungeonIds.add(d.id);
-      const cleanDungeonName = d.name.replace(/^\[Tier\s*\d+\]\s*/i, '').trim();
-      itemsToAdd.push({
-        title: cleanDungeonName,
-        dungeonId: d.id,
-        source: 'routine'
-      });
-    }
-
-    const activeRoutineMajors = (majorDungeons || []).filter(m => {
-      if (m.status === 'completed' || m.status === 'archived') return false;
-      if (m.isRoutine && m.isRoutinePaused) return false;
-      return Boolean(m.isRoutine);
-    });
-
-    for (const m of activeRoutineMajors) {
-      if (existingDungeonIds.has(m.id)) continue;
-      existingDungeonIds.add(m.id);
-      const cleanMajorName = m.name.replace(/^\[Tier\s*\d+\]\s*/i, '').trim();
-      itemsToAdd.push({
-        title: cleanMajorName,
-        dungeonId: m.id,
-        source: 'routine'
-      });
-    }
-
-    return itemsToAdd;
-  }, [todayStr, allTodos, startDayTodos, dungeons, majorDungeons, dungeonMap, majorDungeonMap, state.timeSettings]);
-
-  const handleImportPendingAndDdl = () => {
-    if (importableTasks.length === 0 || !onUpdateState) return;
-
-    const newTodos: TodayTodo[] = importableTasks.map(item => ({
-      id: Math.random().toString(36).substr(2, 9),
-      title: item.title.replace(/^\[Tier\s*\d+\]\s*/i, '').trim(),
-      dungeonId: item.dungeonId,
-      completed: false,
-      durationMinutes: item.durationMinutes,
-      date: todayStr,
-      source: item.source
-    }));
-
-    onUpdateState({
-      todayTodos: [...allTodos, ...newTodos]
-    });
-  };
+  // Thin wrappers: the hook is the logic, these keep the markup's call sites
+  // (and their side effects, like clearing the input) unchanged.
+  const handleImportPendingAndDdl = () => importPending();
 
   const handleAddTodo = (titleText: string, targetDungeonId?: string) => {
-    if (!titleText.trim() || !onUpdateState) return;
-    const cleanTitle = titleText.replace(/^\[Tier\s*\d+\]\s*/i, '').trim();
-    const newTodo: TodayTodo = {
-      id: Math.random().toString(36).substr(2, 9),
-      title: cleanTitle,
-      dungeonId: targetDungeonId,
-      completed: false,
-      date: todayStr,
-      source: targetDungeonId ? 'expedition' : 'manual'
-    };
-    onUpdateState({
-      todayTodos: [...allTodos, newTodo]
-    });
+    if (!titleText.trim()) return;
+    addTodo(titleText, targetDungeonId);
     setNewTodoTitle('');
   };
 
-  // Close expedition picker on outside click / tap — handled inside
-  // ExpeditionSelect / PopoverPortal now, which also works for the portal'd
-  // panel that a closest() check on this subtree could never reach.
+  const handleToggleTodo = (id: string) => toggleTodo(id);
 
-  const handleToggleTodo = (id: string) => {
-    if (!onUpdateState) return;
-    const updated = allTodos.map(t => 
-      t.id === id ? { ...t, completed: !t.completed } : t
-    );
-    onUpdateState({ todayTodos: updated });
-  };
+  const handleReorderStartDayTodos = (reordered: TodayTodo[]) => reorderTodos(reordered);
 
-  const handleReorderStartDayTodos = (reordered: TodayTodo[]) => {
-    if (!onUpdateState) return;
-    const reorderedIds = new Set(reordered.map(t => t.id));
-    const otherTodos = allTodos.filter(t => !reorderedIds.has(t.id));
-    onUpdateState({ todayTodos: [...reordered, ...otherTodos] });
-  };
-
-  const startDayTodosCompletedCount = useMemo(() => {
-    return startDayTodos.filter(t => {
-      if (t.completed) return true;
-      if (t.dungeonId) {
-        const d = dungeonMap.get(t.dungeonId);
-        return d?.status === 'completed';
-      }
-      return false;
-    }).length;
-  }, [startDayTodos, dungeonMap]);
-
-
-  const handleAutoSortStartDayTodos = () => {
-    if (startDayTodos.length <= 1) return;
-    const referenceDate = new Date(todayStr);
-    const sorted = sortAgendaTodos(startDayTodos, dungeons || [], majorDungeons || [], referenceDate);
-    handleReorderStartDayTodos(sorted);
-  };
+  const handleAutoSortStartDayTodos = () => autoSort();
 
   const handleRemoveTodo = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!onUpdateState) return;
-    const updated = allTodos.filter(t => t.id !== id);
-    onUpdateState({ todayTodos: updated });
+    removeTodo(id);
   };
 
-useMemo(() => {
-    if (!dungeons) return [];
-    return dungeons.filter(d => d.status !== 'completed' && d.status !== 'archived');
-  }, [dungeons]);;
+
   const { sleepDurationMin, isTimeValid } = useMemo(() => {
     if (!sleepTime || !wakeTime) return { sleepDurationMin: 0, isTimeValid: false };
     const [sH, sM] = sleepTime.split(':').map(Number);

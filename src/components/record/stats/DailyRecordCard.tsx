@@ -60,6 +60,12 @@ export const DailyRecordCard: React.FC<DailyRecordCardProps> = ({
 
   const skipNextAutoSaveRef = useRef(true);
   const dirtyRef = useRef(false);
+  /**
+   * The date this editing session belongs to. The day picker can move while the
+   * editor is open; every write must stay pinned to the day the editor was
+   * opened on, otherwise a draft written for Monday lands on Tuesday.
+   */
+  const editingDateRef = useRef(dateStr);
 
   // Always call the freshest save callback from the debounced timer.
   const saveRef = useRef(onSaveDailyLog);
@@ -81,6 +87,7 @@ export const DailyRecordCard: React.FC<DailyRecordCardProps> = ({
     // about to load, and an untouched session must not create an empty log.
     skipNextAutoSaveRef.current = true;
     dirtyRef.current = false;
+    editingDateRef.current = dateStr;
     setEditRating(currentLog?.rating || 0);
     setEditReflection(initialReflection);
     setEditMood(currentLog?.mood);
@@ -89,9 +96,9 @@ export const DailyRecordCard: React.FC<DailyRecordCardProps> = ({
   };
 
   const commitDraft = useCallback(() => {
-    saveRef.current(dateStr, editRating, editReflection, editMood, editTitle);
+    saveRef.current(editingDateRef.current, editRating, editReflection, editMood, editTitle);
     dirtyRef.current = false;
-  }, [dateStr, editRating, editReflection, editMood, editTitle]);
+  }, [editRating, editReflection, editMood, editTitle]);
 
   /**
    * What you see is what is stored: every keystroke in the title or the
@@ -104,15 +111,32 @@ export const DailyRecordCard: React.FC<DailyRecordCardProps> = ({
       skipNextAutoSaveRef.current = false;
       return;
     }
+    // The day moved under an open editor: the teardown effect below handles it
+    // and owns the flush. Writing here would hit the new day with old text.
+    if (dateStr !== editingDateRef.current) return;
     dirtyRef.current = true;
     const timer = setTimeout(() => {
-      saveRef.current(dateStr, editRating, editReflection, editMood, editTitle);
+      saveRef.current(editingDateRef.current, editRating, editReflection, editMood, editTitle);
       dirtyRef.current = false;
     }, 500);
     return () => clearTimeout(timer);
     // saveRef is a ref, so the timer always calls the newest callback without
     // appearing in the dependency list.
   }, [isEditing, editRating, editReflection, editMood, editTitle, dateStr]);
+
+  /**
+   * Switching the day closes the session on the old one: flush what is still
+   * dirty to its own date, then leave edit mode so the card shows the record
+   * that actually belongs to the newly selected day.
+   */
+  useEffect(() => {
+    if (!isEditing || dateStr === editingDateRef.current) return;
+    if (dirtyRef.current) {
+      saveRef.current(editingDateRef.current, editRating, editReflection, editMood, editTitle);
+      dirtyRef.current = false;
+    }
+    setIsEditing(false);
+  }, [dateStr, isEditing, editRating, editReflection, editMood, editTitle]);
 
   const handleBack = () => {
     if (dirtyRef.current) commitDraft();

@@ -19,3 +19,6 @@ _原始版备份/
 # Local debug scripts and PWA plugin build output
 .tmp-*.mjs
 dev-dist/
+
+# WorkBuddy workspace data (memory/tools), never part of the app
+.workbuddy/
