@@ -163,7 +163,7 @@ export const DailyRecordCard: React.FC<DailyRecordCardProps> = ({
     let totalDistractions = 0;
 
     sessions.forEach(s => {
-      effectiveMinutes += getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks);
+      effectiveMinutes += getSessionEffectiveMinutes(s);
       if (s.distractions) {
         if (typeof s.distractions === 'number') {
           totalDistractions += isNaN(s.distractions) ? 0 : s.distractions;

@@ -199,30 +199,20 @@ export function getSettlementEnd(date: Date, timeSettings?: any): Date {
   return end;
 }
 
-export function getSessionEffectiveMinutes(
-  session: any,
-  includeRestTimeInTasks: boolean,
-  /**
-   * Fallback rest length for older records that never stored `restDuration`.
-   * Optional so every existing two-argument call keeps its behaviour.
-   */
-  standardRestMinutes?: number
-): number {
-  let baseDuration = (session.focusDuration !== undefined && session.focusDuration !== null) 
-    ? session.focusDuration 
+/**
+ * Minutes a session actually counts for.
+ *
+ * Rest minutes never count. This used to be a setting ("Include Rest Time in
+ * Tasks"); it was removed in v1.0.0 together with the rest of Time-Based
+ * Calculation, so the rule is now fixed: focused minutes only.
+ */
+export function getSessionEffectiveMinutes(session: any): number {
+  let baseDuration = (session.focusDuration !== undefined && session.focusDuration !== null)
+    ? session.focusDuration
     : (session.duration || 0);
 
   if (typeof baseDuration !== 'number' || isNaN(baseDuration)) {
     baseDuration = 0;
-  }
-    
-  if (includeRestTimeInTasks) {
-    if (typeof session.restDuration === 'number' && !isNaN(session.restDuration)) {
-      return baseDuration + session.restDuration;
-    }
-    if (typeof standardRestMinutes === 'number' && !isNaN(standardRestMinutes)) {
-      return baseDuration + standardRestMinutes;
-    }
   }
 
   return baseDuration;
@@ -793,23 +783,28 @@ export function getDungeonHierarchyStats(
 }
 
 /**
- * Minutes one full session is worth when a session count has to be turned back
- * into time.
+ * Minutes one old "session" / "room" stood for, when a legacy count has to be
+ * turned back into time.
  *
- * This is the single definition of that unit. `getAddedProgress` in
- * useGameState awards progress as `(focus + rest) / (25 + 5)` when rest counts
- * and `focus / 25` when it does not, so anything that renders session counts as
- * minutes has to divide by the same number — otherwise the bar, the row and the
- * floating timer disagree about the same dungeon.
+ * This used to be configurable (standard focus + standard rest). The engine no
+ * longer thinks in blocks at all — progress, XP and gold are all per-minute —
+ * so this constant only exists to convert old data: `completedSessions`,
+ * `totalSessions`, an old daily goal of "8 sessions", an old expedition plan
+ * measured in sessions. Nothing new is ever written in these units.
+ *
+ * It is deliberately NOT the length of anything today. For the reward-chest
+ * rhythm see `DEFAULT_CHEST_INTERVAL_MINUTES` in `lib/rewardLogic`.
  */
-export function getSessionUnitMinutes(state?: {
-  standardSessionMinutes?: number;
-  standardRestMinutes?: number;
-  includeRestTimeInTasks?: boolean;
-} | null): number {
-  const focus = state?.standardSessionMinutes || 25;
-  const rest = state?.standardRestMinutes || 5;
-  return focus + (state?.includeRestTimeInTasks ? rest : 0);
+export const LEGACY_MINUTES_PER_SESSION = 25;
+
+/** Default rest length offered by the manual session editors. Never used for maths. */
+export const DEFAULT_REST_MINUTES = 5;
+
+/** Focus length offered when a new routine cell is created. Editable per cell. */
+export const DEFAULT_FOCUS_MINUTES = 25;
+
+export function getSessionUnitMinutes(_state?: unknown): number {
+  return LEGACY_MINUTES_PER_SESSION;
 }
 
 /**
@@ -868,18 +863,13 @@ export interface DungeonProgress {
  */
 export function getDungeonProgress(
   dungeon: Dungeon | null | undefined,
-  allDungeons: Dungeon[] = [],
-  state?: {
-    standardSessionMinutes?: number;
-    standardRestMinutes?: number;
-    includeRestTimeInTasks?: boolean;
-  } | null
+  allDungeons: Dungeon[] = []
 ): DungeonProgress {
   if (!dungeon) {
     return { completedMinutes: 0, targetMinutes: 0, percent: 0, isOpenEnded: false, isComplete: false };
   }
 
-  const stats = getDungeonHierarchyStats(dungeon.id, allDungeons, getSessionUnitMinutes(state));
+  const stats = getDungeonHierarchyStats(dungeon.id, allDungeons, getSessionUnitMinutes());
   return {
     completedMinutes: stats.completedMinutes,
     targetMinutes: stats.targetMinutes,

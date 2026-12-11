@@ -11,7 +11,6 @@ interface SettingsViewProps {
   getNow: () => Date;
   activeSection: 'menu' | 'general' | 'timer' | 'rewards' | 'shop' | 'gacha' | 'dev' | 'levelRewards' | 'about' | 'level' | 'merchant' | 'cloud' | 'calculator' | 'sage';
   setActiveSection: (section: 'menu' | 'general' | 'timer' | 'rewards' | 'shop' | 'gacha' | 'dev' | 'levelRewards' | 'about' | 'level' | 'merchant' | 'cloud' | 'calculator' | 'sage') => void;
-  onTabChange?: (tab: any) => void;
   onOpenAstralArchives?: () => void;
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
@@ -22,6 +21,8 @@ interface SettingsViewProps {
   onDeleteSessions?: (sessionIds: string[]) => void;
   /** Used by the duplicate audit's "adjust times" option. */
   onAdjustSessions?: (updates: { sessionId: string; timestamp: string; startTime?: string; endTime?: string }[]) => void;
+  /** Dev-only bulk clean-up: drops every coin reward attached to an expedition. */
+  onClearExpeditionCoinRewards?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -32,7 +33,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   getNow,
   activeSection,
   setActiveSection,
-  onTabChange,
   onOpenAstralArchives,
   triggerSyncCheck,
   isSyncing,
@@ -40,7 +40,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   dungeons,
   majorDungeons,
   onDeleteSessions,
-  onAdjustSessions
+  onAdjustSessions,
+  onClearExpeditionCoinRewards
 }) => {
   return (
     <motion.div
@@ -64,7 +65,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         getNow={getNow}
         activeSection={activeSection}
         setActiveSection={setActiveSection}
-        onTabChange={onTabChange}
         onOpenAstralArchives={onOpenAstralArchives}
         triggerSyncCheck={triggerSyncCheck}
         isSyncing={isSyncing}
@@ -73,6 +73,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         majorDungeons={majorDungeons}
         onDeleteSessions={onDeleteSessions}
         onAdjustSessions={onAdjustSessions}
+        onClearExpeditionCoinRewards={onClearExpeditionCoinRewards}
       />
     </motion.div>
   );

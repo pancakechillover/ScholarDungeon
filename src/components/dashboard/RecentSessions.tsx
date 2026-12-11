@@ -50,7 +50,6 @@ interface RecentSessionsProps {
   bulkUpdateSessions?: (sessionIds: string[], updates: Partial<StudySession> | ((session: StudySession) => Partial<StudySession>)) => void;
   rewardPool: RewardCard[];
   timeSettings?: TimeSettings;
-  includeRestTimeInTasks?: boolean;
   locations?: string[];
   locationIcons?: Record<string, string>;
 }
@@ -108,7 +107,6 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
   bulkUpdateSessions,
   rewardPool,
   timeSettings,
-  includeRestTimeInTasks = false,
   locations,
   locationIcons
 }) => {
@@ -283,9 +281,8 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         dungeons,
         majorDungeons,
         timeSettings,
-        includeRestTimeInTasks,
       }),
-    [sortedSessions, filterCriteria, dungeons, majorDungeons, timeSettings, includeRestTimeInTasks]
+    [sortedSessions, filterCriteria, dungeons, majorDungeons, timeSettings]
   );
 
   const rowSegments = useMemo(() => {
@@ -321,11 +318,11 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
 
 useMemo(() => {
     return {
-      totalTime: history.reduce((acc, s) => acc + getSessionEffectiveMinutes(s, includeRestTimeInTasks), 0),
+      totalTime: history.reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0),
       totalGold: history.reduce((acc, s) => acc + s.coinsEarned, 0),
       totalXP: history.reduce((acc, s) => acc + s.xpEarned, 0),
     };
-  }, [history, includeRestTimeInTasks]);;
+  }, [history]);;
   const exportToCSV = useCallback(() => {
     const { sessions: targetSessions, isFiltered } = getSessionsForRecentExport({
       allSessions: sortedSessions,
@@ -333,7 +330,6 @@ useMemo(() => {
       dungeons,
       majorDungeons,
       timeSettings,
-      includeRestTimeInTasks,
     });
 
     // CSV Header
@@ -355,7 +351,7 @@ useMemo(() => {
         session.location || '',
         session.focusDuration || session.duration || 0,
         session.restDuration || 0,
-        getSessionEffectiveMinutes(session, includeRestTimeInTasks),
+        getSessionEffectiveMinutes(session),
         session.rewardName || 'None',
         session.xpEarned,
         session.coinsEarned,
@@ -383,7 +379,7 @@ useMemo(() => {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-  }, [sortedSessions, filterCriteria, dungeons, majorDungeons, timeSettings, includeRestTimeInTasks]);
+  }, [sortedSessions, filterCriteria, dungeons, majorDungeons, timeSettings]);
 
   return (
     <div className="w-full space-y-6 mt-12 pb-20">
@@ -449,7 +445,6 @@ useMemo(() => {
         majorDungeons={majorDungeons}
         history={history}
         timeSettings={timeSettings}
-        includeRestTimeInTasks={includeRestTimeInTasks}
         locations={locations}
         locationIcons={locationIcons}
       />

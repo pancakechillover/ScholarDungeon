@@ -22,6 +22,7 @@ import { format, addDays, subDays, parseISO, differenceInCalendarDays } from 'da
 import { DatePicker } from '../common/DatePicker';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { TagBadge } from '../common/TagBadge';
+import { DurationText } from '../common/DurationText';
 import { getTodoEffectiveTagIds } from '../../lib/tags';
 import { useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
 import { useAgenda } from '../../hooks/useAgenda';
@@ -567,19 +568,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                     const timePerRoom = getSessionUnitMinutes(state);
                                     const stats = getDungeonHierarchyStats(dungeonItem.id, dungeons || [], timePerRoom);
 
-                                    const formatTime = (mins: number) => {
-                                      if (mins < 60) return <>{Math.floor(mins)}<span className="text-[9px] opacity-70 ml-[0.5px]">m</span></>;
-                                      const h = Math.floor(mins / 60);
-                                      const m = Math.floor(mins % 60);
-                                      return m > 0 
-                                        ? <>{h}<span className="text-[9px] opacity-70 ml-[0.5px]">h</span> {m}<span className="text-[9px] opacity-70 ml-[0.5px]">m</span></>
-                                        : <>{h}<span className="text-[9px] opacity-70 ml-[0.5px]">h</span></>;
-                                    };
+                                    const formatTime = (mins: number) => <DurationText minutes={mins} />;
 
                                     if (stats.isOpenEnded) {
                                       return (
                                         <span className="text-[10px] font-bold text-slate-400 tabular-nums flex items-center shrink-0 font-mono">
-                                          {stats.completedMinutes}<span className="text-[9px] opacity-70 ml-[0.5px]">m</span>
+                                          {formatTime(stats.completedMinutes)}
                                         </span>
                                       );
                                     }

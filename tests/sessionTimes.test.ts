@@ -57,7 +57,7 @@ test('paused sessions keep explicit startTime/endTime while focus duration stays
 
   assert.strictEqual(getSessionStartTime(paused), '2026-11-29T06:00:00.000Z');
   assert.strictEqual(getSessionEndTime(paused), '2026-11-29T06:45:00.000Z');
-  assert.strictEqual(getSessionEffectiveMinutes(paused, false), 25);
+  assert.strictEqual(getSessionEffectiveMinutes(paused), 25);
   assert.strictEqual(normalizeSessionTimes(paused), paused);
 });
 

@@ -9,7 +9,6 @@ import {
   Calendar,
   BookOpen,
   Coins,
-  Zap,
   Compass,
   Package,
   Target,
@@ -22,6 +21,7 @@ import {
   Check,
   MessageSquare,
   Plus,
+  Scroll,
   PanelLeftClose,
   PanelLeftOpen,
   Download,
@@ -171,8 +171,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     
     return state.history
       .filter(s => getSessionEndTime(s) && getSessionSettlementDate(s, state.timeSettings) === todayStr)
-      .reduce((acc, s) => acc + getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks), 0);
-  }, [state.history, state.timezone, state.timeSettings, state.includeRestTimeInTasks]);
+      .reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0);
+  }, [state.history, state.timezone, state.timeSettings]);
 
   const ddlsCountInView = useMemo(() => {
     let count = 0;
@@ -530,10 +530,9 @@ useMemo(() => {
                 const day = now.getDay();
                 
                 const dailyGoal = state.useSameDailyProgressGoalEveryDay ?? true 
-                  ? (state.dailyProgressGoal ?? 8) 
-                  : (state.dailyProgressGoalConfig?.[day] ?? 8);
-                const pomodoroDuration = (state.standardSessionMinutes || 25) + (state.standardRestMinutes || 5);
-                const dailyGoalInMinutes = dailyGoal * pomodoroDuration;
+                  ? (state.dailyProgressGoal ?? 200) 
+                  : (state.dailyProgressGoalConfig?.[day] ?? 200);
+              const dailyGoalInMinutes = dailyGoal;
 
                 return (
                   <span className="text-slate-500 text-xs text-right">
@@ -559,10 +558,9 @@ useMemo(() => {
                 const day = now.getDay();
                 
                 const dailyGoal = state.useSameDailyProgressGoalEveryDay ?? true 
-                  ? (state.dailyProgressGoal ?? 8) 
-                  : (state.dailyProgressGoalConfig?.[day] ?? 8);
-                const pomodoroDuration = (state.standardSessionMinutes || 25) + (state.standardRestMinutes || 5);
-                const dailyGoalInMinutes = dailyGoal * pomodoroDuration;
+                  ? (state.dailyProgressGoal ?? 200) 
+                  : (state.dailyProgressGoalConfig?.[day] ?? 200);
+              const dailyGoalInMinutes = dailyGoal;
                 return (
                   <div 
                     className="h-full bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.3)] transition-all" 
@@ -660,7 +658,7 @@ useMemo(() => {
                 }} 
                 className="w-full flex items-center gap-3 p-3 rounded-xl bg-slate-950/50 hover:bg-slate-800 transition-colors border border-slate-800/50 text-xs text-slate-300"
               >
-                  <Zap size={16} className="text-[var(--gb-talent-color)]" /> Talent System
+                  <Scroll size={16} className="text-[var(--gb-talent-color)]" /> Talent Scrolls
               </button>
             </div>
           </div>

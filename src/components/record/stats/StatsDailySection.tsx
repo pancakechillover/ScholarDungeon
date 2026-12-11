@@ -24,6 +24,7 @@ import { StatsOverviewCards } from './StatsOverviewCards';
 import { DailyRecordCard } from './DailyRecordCard';
 import { ChartLayerFilterDropdown, DEFAULT_CHART_LAYERS } from './ChartLayerFilterDropdown';
 import { PopoverPortal } from '../../common/PopoverPortal';
+import { DurationText } from '../../common/DurationText';
 
 /**
  * Frame of the daily-column hover card.
@@ -69,7 +70,7 @@ interface StatsDailySectionProps {
   onOpenJournal?: (dateStr?: string) => void;
 }
 
-const CustomDailyTooltip = ({ active, payload, label, dateTimestamp, allData, activeChart, chartId, formatDuration }: any) => {
+const CustomDailyTooltip = ({ active, payload, label, dateTimestamp, allData, activeChart, chartId }: any) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -144,7 +145,7 @@ const CustomDailyTooltip = ({ active, payload, label, dateTimestamp, allData, ac
           {data.sessions > 0 ? (
             <div className="flex justify-between gap-4 text-xs mb-2">
               <span className="text-slate-400">Time</span>
-              <span className="text-indigo-400 font-bold">{formatDuration(data.sessions)}</span>
+              <span className="text-indigo-400"><DurationText minutes={data.sessions} /></span>
             </div>
           ) : (
             <p className="text-slate-500 italic text-xs mb-2">No activity</p>

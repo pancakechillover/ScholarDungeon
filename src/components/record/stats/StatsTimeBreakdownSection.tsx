@@ -1005,7 +1005,7 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
                                 {formatMinutesHHMM(b.s)} – {formatMinutesHHMM(b.e)}
                               </span>
                               <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-800/60 text-indigo-400">
-                                {formatDurationPlain(b.duration)}
+                                <DurationText minutes={b.duration} />
                               </span>
                               <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-800/60 text-slate-200 inline-flex items-center gap-1">
                                 <LocationIcon

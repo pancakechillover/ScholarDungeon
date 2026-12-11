@@ -10,6 +10,8 @@ import {
   getSessionStartTime,
   getSessionEndTime,
   inferSessionStartTime,
+  DEFAULT_FOCUS_MINUTES,
+  DEFAULT_REST_MINUTES,
 } from '../../lib/utils';
 import { Check, Clock, Trash2, Edit2, MapPin, Plus } from 'lucide-react';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, parseISO } from 'date-fns';
@@ -30,9 +32,6 @@ export const RoutineCellEditor = ({
   completeSession,
   timezone,
   timeSettings,
-  includeRestTimeInTasks,
-  standardSessionMinutes = 25,
-  standardRestMinutes = 5,
   locations = [],
   defaultLocation,
   onClose,
@@ -60,15 +59,12 @@ export const RoutineCellEditor = ({
   ) => void;
   timezone?: string;
   timeSettings?: AppState['timeSettings'];
-  includeRestTimeInTasks?: boolean;
-  standardSessionMinutes?: number;
-  standardRestMinutes?: number;
   locations?: string[];
   defaultLocation?: string;
   onClose?: () => void;
 }) => {
-  const defaultFocus = standardSessionMinutes && standardSessionMinutes > 0 ? standardSessionMinutes : 25;
-  const defaultRest = standardRestMinutes !== undefined && standardRestMinutes >= 0 ? standardRestMinutes : 5;
+  const defaultFocus = DEFAULT_FOCUS_MINUTES;
+  const defaultRest = DEFAULT_REST_MINUTES;
 
   const routine = dungeons.find(d => d.id === routineId) || majorDungeons?.find(m => m.id === routineId);
   const descendantIds = useMemo(() => getDescendantDungeonIds(routineId, dungeons), [routineId, dungeons]);
@@ -179,7 +175,7 @@ export const RoutineCellEditor = ({
         return {
           session: s,
           dayStr: getSessionSettlementDate(s, timeSettings, timezone),
-          minutes: getSessionEffectiveMinutes(s, !!includeRestTimeInTasks),
+          minutes: getSessionEffectiveMinutes(s),
           focusMins: s.focusDuration ?? s.duration ?? 0,
           restMins: s.restDuration ?? 0,
           span,
@@ -198,7 +194,6 @@ export const RoutineCellEditor = ({
     monthPrefix,
     timezone,
     timeSettings,
-    includeRestTimeInTasks,
   ]);
 
   if (!routine) return null;

@@ -7,6 +7,7 @@ import { useTimerStore } from '../../hooks/useTimerStore';
 import { resolveNoteTargetSession } from '../../lib/sessionJournalSync';
 import { useDistractionButton } from '../../hooks/useLongPress';
 import { playSound } from '../../lib/sound';
+import { DurationText } from '../common/DurationText';
 
 interface CompactTimerProps {
   endTime: number | null;
@@ -276,7 +277,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
     if (onRewardSelect) {
       onRewardSelect(card, activeRewardSession.session.id);
     }
-    if (card.type === 'item' && card.itemType !== 'talent_shard' && card.itemType !== 'death_defying_medal' && onInventoryAdd) {
+    if (card.type === 'item' && card.itemType !== 'death_defying_medal' && onInventoryAdd) {
       onInventoryAdd(card.id);
     }
     playSound('reward', 0.5, true);
@@ -307,7 +308,6 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
 
   const xpReward = activeRewardSession?.session?.xpEarned || lastCompletionRewards?.rewards?.find((r: any) => r.type === 'xp')?.amount || pipVictorySummary?.xp || 0;
   const coinReward = activeRewardSession?.session?.coinsEarned || lastCompletionRewards?.rewards?.find((r: any) => r.type === 'coins')?.amount || pipVictorySummary?.coins || 0;
-  const isCrit = activeRewardSession?.session?.isCrit;
 
   return (
     <div ref={containerRef} className="pip-container flex flex-col items-center justify-start h-[100dvh] w-[100dvw] bg-slate-950 text-white font-sans overflow-hidden select-none relative">
@@ -328,7 +328,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
                 <div className="flex items-center gap-1.5 text-amber-400">
                   <Trophy size={18} />
                   <span className="font-black text-xs uppercase tracking-widest text-white">
-                    {isCrit ? '🔥 Critical Victory!' : 'Victory!'}
+                    Victory!
                   </span>
                 </div>
                 <div className="flex items-center justify-center gap-2 text-[11px] font-black">
@@ -475,7 +475,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
                 <Trophy size={22} />
               </div>
               <h4 className="font-black uppercase tracking-widest text-white text-xs">
-                {isCrit ? '🔥 Critical Victory!' : 'Victory!'}
+                Victory!
               </h4>
               <div className="flex flex-col gap-1.5 w-full max-w-[150px]">
                 <div className="flex items-center px-2.5 py-1.5 bg-emerald-500/10 rounded-lg border border-emerald-500/20 justify-center gap-1.5">
@@ -498,7 +498,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
                 </div>
                 <div>
                   <h4 className="text-[11px] font-black text-white uppercase tracking-wider">
-                    {isCrit ? '🔥 Crit!' : 'Victory!'}
+                    Victory!
                   </h4>
                   <p className="text-[8px] text-slate-400">Auto-saved</p>
                 </div>
@@ -518,7 +518,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <Trophy size={12} className="text-amber-400" />
                 <span className="text-[10px] font-black text-white whitespace-nowrap">
-                  {isCrit ? '🔥 Crit!' : 'Victory!'}
+                  Victory!
                 </span>
               </div>
               <div className="flex items-center gap-1 overflow-hidden">
@@ -635,9 +635,17 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
               <span className="pip-title font-black truncate tracking-tight">{currentDungeon.name}</span>
             </div>
             <span className="pip-stats font-black text-slate-500 tabular-nums shrink-0">
-                {dungeonProgress?.isOpenEnded
-                  ? `${Math.round(dungeonProgress.completedMinutes)}m focused`
-                  : `${Math.round(dungeonProgress?.completedMinutes ?? 0)}m / ${Math.round(dungeonProgress?.targetMinutes ?? 0)}m`}
+                {dungeonProgress?.isOpenEnded ? (
+                  <>
+                    <DurationText minutes={dungeonProgress.completedMinutes} /> focused
+                  </>
+                ) : (
+                  <>
+                    <DurationText minutes={dungeonProgress?.completedMinutes ?? 0} />
+                    <span className="mx-1 opacity-55">/</span>
+                    <DurationText minutes={dungeonProgress?.targetMinutes ?? 0} />
+                  </>
+                )}
             </span>
           </div>
           <div className="pip-bar w-full bg-slate-800/40 rounded-full overflow-hidden">

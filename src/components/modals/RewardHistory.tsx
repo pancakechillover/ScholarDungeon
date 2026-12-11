@@ -205,7 +205,7 @@ useMemo(() => {
       ) : activeTab === 'inventory' ? (
         <PageHeader 
           title="Item Inventory"
-          description="View and manage your active consumable items, shards, and special medals."
+          description="View and manage your active consumable items, scrolls, and special medals."
           icon={Package}
           action={
             <button 
@@ -439,8 +439,8 @@ useMemo(() => {
                         {item.type === 'coins' ? <Coins size={18} className="text-amber-400" /> :
                          item.type === 'xp' ? <Zap size={18} className="text-indigo-400" /> :
                          item.type === 'item' ? (
-                           item.itemType === 'talent_shard' ? <Trophy size={18} className="text-purple-400" /> :
                            item.itemType === 'death_defying_medal' ? <Trophy size={18} className="text-amber-400" /> :
+                           item.itemType === 'talentPoint' ? <Trophy size={18} className="text-indigo-400" /> :
                            <Package size={18} className="text-indigo-400" />
                          ) :
                          <Scroll size={18} className="text-slate-400" />}
@@ -452,7 +452,7 @@ useMemo(() => {
                           <span className="font-bold text-slate-100 group-hover:text-indigo-400 transition-colors text-sm">
                             {item.name}
                           </span>
-                          {item.amount && item.amount > 1 && item.type !== 'coins' && item.type !== 'xp' && item.itemType !== 'xp_bonus_percent' && item.itemType !== 'coin_bonus_percent' && item.itemType !== 'double_xp' && item.itemType !== 'double_coin' && (
+                          {item.amount && item.amount > 1 && item.type !== 'coins' && item.type !== 'xp' && item.itemType !== 'xp_bonus_percent' && item.itemType !== 'double_xp' && (
                             <span className="text-[10px] font-black text-indigo-400">x{item.amount}</span>
                           )}
                         </div>
@@ -461,11 +461,9 @@ useMemo(() => {
                            item.type === 'xp' ? `+${item.amount} experience points` :
                            item.type === 'item' ? (
                              item.itemType === 'double_xp' ? "Double XP" :
-                             item.itemType === 'double_coin' ? "Double Coins" :
-                             item.itemType === 'talent_shard' ? "Unlock talents" :
                              item.itemType === 'death_defying_medal' ? "Streak shield" :
+                             item.itemType === 'talentPoint' ? "Talent Scroll" :
                              item.itemType === 'xp_bonus_percent' ? `+${item.amount}% XP` :
-                             item.itemType === 'coin_bonus_percent' ? `+${item.amount}% Coins` :
                              "Dungeon item"
                            ) : "Message reward"}
                         </span>

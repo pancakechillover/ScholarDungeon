@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { format, parseISO, addDays, subDays, differenceInMinutes } from 'date-fns';
 import { AppState, WorkstationInterval } from '../../types';
-import { cn, formatDuration, getSessionEffectiveMinutes, getSettlementDay, getSessionEndTime } from '../../lib/utils';
+import { cn, getSessionEffectiveMinutes, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { 
   getWorkstationLocations,
   getWorkstationTotalMinutes, 
@@ -27,6 +27,7 @@ import { playSound } from '../../lib/sound';
 import { TimePicker } from '../common/TimePicker';
 import { useWorkstation } from '../../hooks/useWorkstation';
 import { LocationIcon } from '../workstation/LocationIcon';
+import { DurationText } from '../common/DurationText';
 
 interface WorkstationModalProps {
   isOpen: boolean;
@@ -102,7 +103,7 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
       const endIso = getSessionEndTime(s);
       return endIso && getSettlementDay(new Date(endIso), state.timeSettings) === selectedDate;
     })
-    .reduce((acc, s) => acc + getSessionEffectiveMinutes(s, state.includeRestTimeInTasks ?? false), 0);
+    .reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0);
 
   const totalPresenceMinutes = getWorkstationTotalMinutes(selectedDate, state, now);
 
@@ -442,8 +443,8 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                 <Clock size={14} className="text-indigo-500" />
               </div>
               <div className="mt-2">
-                <div className="text-xl font-black font-mono">
-                  {formatDuration(totalPresenceMinutes)}
+                <div className="text-xl font-mono">
+                  <DurationText minutes={totalPresenceMinutes} digitClassName="font-black" />
                 </div>
                 <div className="text-[11px] font-medium opacity-60 mt-0.5">
                   {intervals.length + (isActiveOnSelectedDate ? 1 : 0)} recorded session(s)
@@ -461,11 +462,11 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                 <Sparkles size={14} className="text-emerald-500" />
               </div>
               <div className="mt-2">
-                <div className="text-xl font-black font-mono text-emerald-500">
-                  {formatDuration(selectedDateFocusMinutes)}
+                <div className="text-xl font-mono text-emerald-500">
+                  <DurationText minutes={selectedDateFocusMinutes} digitClassName="font-black" />
                 </div>
                 <div className="text-[11px] font-medium opacity-60 mt-0.5">
-                  Effective sessions logged
+                  Effective minutes logged
                 </div>
               </div>
             </div>
@@ -622,8 +623,6 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                     let totalDiff = (eH * 60 + eM) - (sH * 60 + sM);
                     const isCrossDay = totalDiff <= 0;
                     if (isCrossDay) totalDiff += 24 * 60;
-                    const durH = Math.floor(totalDiff / 60);
-                    const durM = totalDiff % 60;
                     return (
                       <div className={cn(
                         "flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-mono",
@@ -631,7 +630,7 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                       )}>
                         <span className="opacity-70 font-sans font-semibold">Calculated Duration:</span>
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-indigo-500">{durH}h {durM}m</span>
+                          <span className="font-bold text-indigo-500"><DurationText minutes={totalDiff} /></span>
                           <span className="text-[10px] opacity-60 font-sans">
                             ({formStartTime} → {formEndTime}{isCrossDay ? ' +1 day' : ''})
                           </span>
@@ -752,7 +751,7 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
                               {startFormatted} - {endFormatted}
                             </span>
                             <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
-                              {formatDuration(item.durationMinutes || 0)}
+                              <DurationText minutes={item.durationMinutes || 0} />
                             </span>
                             <span className={cn(
                               "text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border shadow-sm",

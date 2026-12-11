@@ -1,4 +1,5 @@
 import { MajorDungeon, Dungeon, DungeonReward, Tag } from '../types';
+import { LEGACY_MINUTES_PER_SESSION } from './utils';
 import { TAG_COLORS, generateTagId } from './tags';
 
 /**
@@ -27,8 +28,8 @@ export const exportExpeditionsToMarkdown = (
 
     children.forEach((sub) => {
       result += `${hashes} Tier ${level}: ${sub.name} (${sub.status})\n`;
-      result += `- Target: ${typeof sub.targetMinutes === 'number' ? sub.targetMinutes : ((sub.totalSessions || 0) * 25)}m\n`;
-      result += `- Focus: ${typeof sub.totalFocusTime === 'number' ? sub.totalFocusTime : ((sub.completedSessions || 0) * 25)}m\n`;
+      result += `- Target: ${typeof sub.targetMinutes === 'number' ? sub.targetMinutes : ((sub.totalSessions || 0) * LEGACY_MINUTES_PER_SESSION)}m\n`;
+      result += `- Focus: ${typeof sub.totalFocusTime === 'number' ? sub.totalFocusTime : ((sub.completedSessions || 0) * LEGACY_MINUTES_PER_SESSION)}m\n`;
       if (sub.description) result += `- Description: ${sub.description}\n`;
       const subTagsStr = formatTagNames(sub.tags);
       if (subTagsStr) result += `- Tags: ${subTagsStr}\n`;
@@ -210,9 +211,9 @@ export const importExpeditionsFromMarkdown = (
         currentSub.totalFocusTime = parseInt(trimmed.replace('- Focus: ', '')) || 0;
       } else if (trimmed.startsWith('- Total: ')) {
         // Legacy format: session count → minutes (25m per room).
-        currentSub.targetMinutes = (parseInt(trimmed.replace('- Total: ', '')) || 10) * 25;
+        currentSub.targetMinutes = (parseInt(trimmed.replace('- Total: ', '')) || 10) * LEGACY_MINUTES_PER_SESSION;
       } else if (trimmed.startsWith('- Completed: ')) {
-        currentSub.totalFocusTime = (parseInt(trimmed.replace('- Completed: ', '')) || 0) * 25;
+        currentSub.totalFocusTime = (parseInt(trimmed.replace('- Completed: ', '')) || 0) * LEGACY_MINUTES_PER_SESSION;
       } else if (trimmed.startsWith('- Description: ')) {
         currentSub.description = trimmed.replace('- Description: ', '');
       } else if (trimmed.startsWith('- Tags: ')) {

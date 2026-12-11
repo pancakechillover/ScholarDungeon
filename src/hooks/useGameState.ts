@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { AppState, Dungeon, StudySession, RewardCard, MajorDungeon, RewardHistoryItem, DungeonReward, Quest, DailyLog } from '../types';
-import { TALENTS, INITIAL_REWARD_POOL, DEFAULT_QUESTS, DEFAULT_SAGE_PROMPTS } from '../constants';
+import { AppState, Dungeon, StudySession, RewardCard, MajorDungeon, RewardHistoryItem, DungeonReward, DailyLog } from '../types';
+import { INITIAL_REWARD_POOL, DEFAULT_SAGE_PROMPTS } from '../constants';
 import { format, parseISO, differenceInDays, subDays } from 'date-fns';
 import { computeGachaPull } from '../lib/gacha';
+import { getSessionRateAmount, MIN_CHEST_INTERVAL_MINUTES } from '../lib/rewardLogic';
 import { debounce } from '../lib/timing';
 
-import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionSettlementDate, getSessionEffectiveMinutes, getSessionUnitMinutes, getDungeonTargetMinutes, getRoutineResetHour, getEffectiveRoutineSchedule, isInCurrentRoutinePeriod, getSessionStartTime, getSessionEndTime, inferSessionStartTime, normalizeSessionTimes } from '../lib/utils';
+import { getXPForLevel, getDefaultRewardForLevel, getDeviceType, getDeviceCode, getSettlementDay, getSessionEffectiveMinutes, getSessionUnitMinutes, getDungeonTargetMinutes, getRoutineResetHour, getEffectiveRoutineSchedule, isInCurrentRoutinePeriod, getSessionStartTime, getSessionEndTime, inferSessionStartTime, normalizeSessionTimes } from '../lib/utils';
 import type { BulkCreateEntry, BulkCreatePayload } from '../lib/bulkSessions';
 import { calculateUserTotalFocus, calculateUserCycleFocus, getCycleKey } from '../lib/teamUtils';
 import { findSessionRecordedAround } from '../lib/sessionDedupe';
@@ -16,7 +17,9 @@ import {
   PRE_MIGRATION_BACKUP_KEY,
   backupBeforeMigration,
   getSaveVersion,
+  normalizeStoredDungeons,
   parseSave,
+  sanitizeInventory,
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
 import { getEffectiveDungeonLocation } from '../lib/workstationUtils';
@@ -62,21 +65,16 @@ export const REWARD_HISTORY_LIMIT = 500;
 const capRewardHistory = (items: RewardHistoryItem[]): RewardHistoryItem[] =>
   items.length > REWARD_HISTORY_LIMIT ? items.slice(0, REWARD_HISTORY_LIMIT) : items;
 
-const getAddedProgress = (
-  includeRestTimeInTasks: boolean | undefined,
-  focusDurationOrDuration: number, 
-  restDuration: number | undefined,
-  standardSessionMinutes: number | undefined, 
-  standardRestMinutes: number | undefined
-) => {
-  let val = focusDurationOrDuration;
-  let denom = standardSessionMinutes || 25;
-  if (includeRestTimeInTasks) {
-    const effectiveRest = typeof restDuration === 'number' ? restDuration : (standardRestMinutes || 5);
-    val += effectiveRest;
-    denom += (standardRestMinutes || 5);
-  }
-  return Math.max(1, val) / denom;
+/**
+ * Focused minutes a session contributes to daily totals and dungeon progress.
+ *
+ * This replaced a fractional "session block" count: the engine is minutes-only
+ * now, and rest is never focus, so the rest duration is deliberately ignored.
+ */
+const getFocusMinutes = (sess: { focusDuration?: number | null; duration?: number | null }): number => {
+  const raw = sess.focusDuration ?? sess.duration;
+  const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+  return Math.max(1, n);
 };
 
 const generateUniqueId = () => {
@@ -116,119 +114,12 @@ const recalculateStreakAndLastStudyDate = (history: StudySession[], timeSettings
   return { streak: currentStreak, lastStudyDate: lastDate };
 };
 
-const recalculateQuestProgressFromHistory = (state: AppState, now: Date): AppState => {
-  if (!state.quests || !state.history) return state;
-
-  const todayStr = getSettlementDay(now, state.timeSettings);
-  const currentWeekStr = format(now, 'yyyy-' + Math.ceil(now.getDate() / 7));
-  const currentMonthStr = format(now, 'yyyy-MM');
-
-  // 1. Calculate the total progress for each category
-  let dailyProgressSum = 0;
-  let weeklyProgressSum = 0;
-  let monthlyProgressSum = 0;
-  let totalProgressSum = 0;
-
-  state.history.forEach(s => {
-    if (!getSessionEndTime(s)) return;
-    
-    // Get the progress contribution of this session
-    const focusOrDuration = s.focusDuration !== undefined && s.focusDuration !== null ? s.focusDuration : s.duration;
-    const addedProg = getAddedProgress(
-      state.includeRestTimeInTasks,
-      focusOrDuration,
-      s.restDuration,
-      state.standardSessionMinutes,
-      state.standardRestMinutes
-    );
-
-    // Filter by date
-    const sessionSettlementDateStr = getSessionSettlementDate(s, state.timeSettings);
-    let sessionSettlementDate: Date;
-    try {
-      sessionSettlementDate = parseISO(sessionSettlementDateStr);
-    } catch (e) {
-      sessionSettlementDate = new Date(sessionSettlementDateStr);
-    }
-
-    // Daily
-    if (sessionSettlementDateStr === todayStr) {
-      dailyProgressSum += addedProg;
-    }
-
-    // Weekly (respecting settlement day)
-    const sessionWeekStr = format(sessionSettlementDate, 'yyyy-' + Math.ceil(sessionSettlementDate.getDate() / 7));
-    if (sessionWeekStr === currentWeekStr) {
-      weeklyProgressSum += addedProg;
-    }
-
-    // Monthly (respecting settlement day)
-    const sessionMonthStr = format(sessionSettlementDate, 'yyyy-MM');
-    if (sessionMonthStr === currentMonthStr) {
-      monthlyProgressSum += addedProg;
-    }
-
-    // Total
-    totalProgressSum += addedProg;
-  });
-
-  // 2. Map through quests and update progress, completed
-  const updatedQuests = state.quests.map(q => {
-    if (q.type !== 'daily_sessions' && q.type !== 'weekly_sessions' && q.type !== 'monthly_sessions' && q.type !== 'total_sessions') {
-      return q;
-    }
-
-    // Determine target (respecting dynamic dailyProgressGoalConfig if applicable)
-    let target = q.target;
-    if (q.type === 'daily_sessions' && state.dailyProgressGoalConfig) {
-      const day = now.getDay();
-      const goal = state.dailyProgressGoalConfig[day];
-      if (goal !== undefined) {
-         target = goal;
-      }
-    }
-
-    // Determine calculated progress
-    let calculatedProgress = 0;
-    if (q.type === 'daily_sessions') {
-      calculatedProgress = dailyProgressSum;
-    } else if (q.type === 'weekly_sessions') {
-      calculatedProgress = weeklyProgressSum;
-    } else if (q.type === 'monthly_sessions') {
-      calculatedProgress = monthlyProgressSum;
-    } else if (q.type === 'total_sessions') {
-      calculatedProgress = totalProgressSum;
-    }
-
-    // If progress no longer satisfies target:
-    // completed can become false;
-    // but claimed quests DO NOT automatically roll back rewards. Keep claimed state!
-    const isCompleted = calculatedProgress >= target;
-
-    return {
-      ...q,
-      target,
-      progress: calculatedProgress,
-      completed: isCompleted
-    };
-  });
-
-  // Keep state.unclaimedQuests count accurate
-  const unclaimedQuestsCount = updatedQuests.filter(q => q.completed && !q.claimed).length;
-
-  return {
-    ...state,
-    quests: updatedQuests,
-    unclaimedQuests: unclaimedQuestsCount
-  };
-};
-
 /**
  * Upgrades a parsed save from any older version to the current shape.
  * Steps run in order; each step only touches the fields it owns.
  * v0 = saves written before schemaVersion existed.
  */
-function applyLegacyMigrations(parsed: any, defaultState: AppState): any {
+function applyLegacyMigrations(parsed: any, defaultState: AppState, fromVersion = 0): any {
   if (!parsed.userUniqueId) {
     parsed.userUniqueId = generateUniqueId();
   } else if (parsed.userUniqueId.startsWith('SD-')) {
@@ -417,7 +308,6 @@ function applyLegacyMigrations(parsed: any, defaultState: AppState): any {
   }
 
   if (parsed.requireFocusConfirmation === undefined) parsed.requireFocusConfirmation = false;
-  if (parsed.standardSessionMinutes === undefined) parsed.standardSessionMinutes = 25;
   if (parsed.timerBannerCompactMode === undefined) parsed.timerBannerCompactMode = false;
   if (parsed.timerSkipVictoryMode === undefined) parsed.timerSkipVictoryMode = 'none';
   if (parsed.timerBannerShortcuts === undefined) parsed.timerBannerShortcuts = ['pomodoro', 'short_break', 'long_break'];
@@ -509,6 +399,128 @@ function applyLegacyMigrations(parsed: any, defaultState: AppState): any {
     });
   }
 
+  // Migration (v1.0.0): quests, achievements, the talent tree and every coin
+  // buff are gone. The fields below no longer exist on AppState, so keeping
+  // them around only bloats the save and lets dead UI resurrect itself if an
+  // older build reads it. Strip them outright rather than leaving them dormant.
+  //
+  // `talentPoints` is deliberately NOT stripped: level-ups still grant it.
+  const RETIRED_STATE_KEYS = [
+    'quests',
+    'questHistory',
+    'unclaimedQuests',
+    'questNotificationStyle',
+    'bulkClaimResult',
+    'talentShards',
+    'unlockedTalents',
+    'activeTalents',
+    'claimedDailyTalents',
+    'devCritChance',
+    'devCritMultiplier',
+    'doubleGoldCards',
+    'doubleGoldActive',
+    // v4: Time-Based Calculation. The unit converter and the rest-inclusive
+    // stats toggle are gone, so nothing may keep reading them.
+    'standardSessionMinutes',
+    'standardRestMinutes',
+    'includeRestTimeInTasks',
+    // v4: the per-session XP/gold dev overrides were replaced by the per-minute
+    // rates in Session Reward Settings.
+    'devBaseXP',
+    'devMinXP',
+    'devMaxXP',
+    'devXpMode',
+    'devBaseCoins',
+    'devMinCoins',
+    'devMaxCoins',
+    'devCoinMode',
+  ];
+  RETIRED_STATE_KEYS.forEach((key) => {
+    if (key in parsed) delete parsed[key];
+  });
+
+  /**
+   * Reward cards that can no longer do anything: talent shards fed a tree that
+   * is gone, and the coin cards inflated a payout that is now a flat
+   * one-coin-per-minute rule. Leaving them in the pool would keep dropping
+   * rewards that resolve to nothing, so they get filtered out of both pools.
+   */
+  const RETIRED_ITEM_TYPES = ['talent_shard', 'double_coin', 'coin_bonus_percent'];
+  const dropRetiredCards = (pool: any) =>
+    Array.isArray(pool) ? pool.filter((card: any) => card && !RETIRED_ITEM_TYPES.includes(card.itemType)) : null;
+  // Only touch the key when the save actually carried a pool — assigning
+  // `undefined` would win over defaultState in the merge below.
+  const cleanedPool = dropRetiredCards(parsed.rewardPool);
+  if (cleanedPool) parsed.rewardPool = cleanedPool;
+  const cleanedCustomPool = dropRetiredCards(parsed.customRewardPool);
+  if (cleanedCustomPool) parsed.customRewardPool = cleanedCustomPool;
+
+  // Inventory ids only mean something while their card still exists in a pool.
+  // A retired coin card, or any card deleted in the pool editor, leaves a dead
+  // id behind that every cloud sync then carries around forever — strip them.
+  if (Array.isArray(parsed.rewardPool) || Array.isArray(parsed.customRewardPool)) {
+    parsed.inventory = sanitizeInventory(parsed.inventory, [parsed.rewardPool, parsed.customRewardPool]);
+  }
+
+  // Retired per-session fields: the crit flag and the talent-trigger summary
+  // both described things that no longer happen.
+  if (Array.isArray(parsed.history)) {
+    parsed.history = parsed.history.map((s: any) => {
+      if (!s || typeof s !== 'object') return s;
+      if (!('isCrit' in s) && !('triggeredTalents' in s)) return s;
+      const { isCrit: _isCrit, triggeredTalents: _triggered, ...rest } = s;
+      return rest;
+    });
+  }
+
+  // Migration (v4): the daily goal and today's tally were session counts, and a
+  // "session" used to be 25 minutes. Convert once so the numbers on screen do
+  // not jump by a factor of 25 for anyone upgrading.
+  if (fromVersion < 4) {
+    const SESSION_MINUTES = 25;
+    const toMinutes = (value: any) =>
+      typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value * SESSION_MINUTES)) : value;
+
+    if (typeof parsed.dailyProgressGoal === 'number') {
+      parsed.dailyProgressGoal = toMinutes(parsed.dailyProgressGoal);
+    }
+    if (parsed.dailyProgressGoalConfig && typeof parsed.dailyProgressGoalConfig === 'object') {
+      const nextConfig: Record<string, number> = {};
+      Object.entries(parsed.dailyProgressGoalConfig).forEach(([day, value]) => {
+        const converted = toMinutes(value);
+        if (typeof converted === 'number') nextConfig[day] = converted;
+      });
+      parsed.dailyProgressGoalConfig = nextConfig;
+    }
+    if (typeof parsed.dailyFocusMinutes === 'number') {
+      parsed.dailyFocusMinutes = toMinutes(parsed.dailyFocusMinutes);
+    }
+  }
+
+  // Migration (v5): the field was called `dailySessions` while it had already
+  // started holding minutes. Rename it so nothing has to guess any more. Runs on
+  // presence rather than a version gate — a save that never went through v4 can
+  // still be sitting there with the old name.
+  if ('dailySessions' in parsed) {
+    if (typeof parsed.dailyFocusMinutes !== 'number' && typeof parsed.dailySessions === 'number') {
+      parsed.dailyFocusMinutes = parsed.dailySessions;
+    }
+    delete parsed.dailySessions;
+  }
+
+  // Migration (v1.0.1): the chest interval is a pace setting that older saves do
+  // not have. Anything out of range is corrected here rather than at every read,
+  // so a hand-edited save cannot flood the app with chests.
+  if ('rewardChestIntervalMinutes' in parsed) {
+    const raw = parsed.rewardChestIntervalMinutes;
+    const n = typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw) : NaN;
+    if (!Number.isFinite(n) || n < MIN_CHEST_INTERVAL_MINUTES) {
+      delete parsed.rewardChestIntervalMinutes;
+    } else {
+      parsed.rewardChestIntervalMinutes = Math.min(240, n);
+    }
+  }
+
   return parsed;
 }
 
@@ -530,29 +542,20 @@ export function useGameState() {
       xp: 0,
       coins: 0,
       talentPoints: 0,
-      talentShards: 0,
       deathDefyingMedals: 0,
       doubleXpCards: 0,
-      doubleGoldCards: 0,
-      unlockedTalents: [],
-      activeTalents: [],
       currentDungeonId: null,
       history: [],
       rewardHistory: [],
-      questHistory: [],
       lastStudyDate: null,
       streak: 0,
-      dailySessions: 0,
+      dailyFocusMinutes: 0,
       lastDailyReset: null,
       dailyRerollUsed: false,
-      claimedDailyTalents: [],
       inventory: [],
       userName: 'Scholar',
       userUniqueId: generateUniqueId(),
       userBio: 'Master of the Study Dungeon',
-      quests: DEFAULT_QUESTS,
-      questNotificationStyle: 'red_dot',
-      unclaimedQuests: 0,
       devModeEnabled: false,
       pushEnabled: false,
       pushSubscription: null,
@@ -564,13 +567,12 @@ export function useGameState() {
         night: { start: 20, end: 24 }
       },
       showOtherInActivityLog: true,
-      devBaseXP: 100,
-      devBaseCoins: 10,
-      devMinCoins: 5,
-      devMaxCoins: 15,
-      devCoinMode: 'random',
-      devCritChance: 0.05,
-      devCritMultiplier: 5,
+      xpPerMinuteMode: 'fixed',
+      xpPerMinute: 1,
+      coinPerMinuteMode: 'fixed',
+      coinsPerFocusMinute: 1,
+      rewardChestIntervalMinutes: 25,
+      dailyProgressGoal: 200,
       theme: 'daylight',
       autoTheme: true,
       dayTheme: 'daylight',
@@ -583,8 +585,6 @@ export function useGameState() {
       ichibanAnimation: 'scratch',
       gachaAllowOverlap: false,
       defaultMarkdownEnabled: true,
-      standardSessionMinutes: 25,
-      includeRestTimeInTasks: true,
       efficiencyRatingConfig: {
         autoCalculateOnOpen: true,
         maxDistractionsPerHour: 10,
@@ -677,7 +677,6 @@ export function useGameState() {
     // Recover if a previous partial update accidentally persisted only `{ account }` without core state fields
     const isWipedPartialSave =
       typeof parsed.level !== 'number' &&
-      !Array.isArray(parsed.quests) &&
       !Array.isArray(parsed.history);
 
     if (isWipedPartialSave) {
@@ -685,7 +684,7 @@ export function useGameState() {
       const { parsed: backupParsed } = parseSave(backupRawStr);
       if (
         backupParsed &&
-        (typeof backupParsed.level === 'number' || Array.isArray(backupParsed.quests))
+        (typeof backupParsed.level === 'number' || Array.isArray(backupParsed.history))
       ) {
         parsed = {
           ...backupParsed,
@@ -698,14 +697,11 @@ export function useGameState() {
       backupBeforeMigration(saved, fromVersion);
     }
 
-    const migrated = applyLegacyMigrations(parsed, defaultState);
+    const migrated = applyLegacyMigrations(parsed, defaultState, getSaveVersion(parsed));
     return {
       ...defaultState,
       ...migrated,
-      unlockedTalents: Array.isArray(migrated.unlockedTalents) ? migrated.unlockedTalents : defaultState.unlockedTalents,
-      activeTalents: Array.isArray(migrated.activeTalents) ? migrated.activeTalents : defaultState.activeTalents,
       history: Array.isArray(migrated.history) ? migrated.history : defaultState.history,
-      quests: Array.isArray(migrated.quests) ? migrated.quests : defaultState.quests,
       inventory: Array.isArray(migrated.inventory) ? migrated.inventory : defaultState.inventory,
       tags: Array.isArray(migrated.tags)
         ? migrated.tags.filter((t: any) => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && typeof t.name === 'string'))
@@ -718,18 +714,18 @@ export function useGameState() {
   const [dungeons, setDungeons] = useState<Dungeon[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_dungeons');
-      if (saved) return JSON.parse(saved);
+      if (saved) return normalizeStoredDungeons<Dungeon>(JSON.parse(saved));
     } catch (e) {
       console.error("Failed to parse dungeons from localStorage", e);
       localStorage.removeItem(STORAGE_KEY + '_dungeons');
     }
-    
+
     // Fallback: try to load from the main state if it exists there (legacy)
     try {
       const mainSaved = localStorage.getItem(STORAGE_KEY);
       if (mainSaved) {
         const parsed = JSON.parse(mainSaved);
-        if (parsed.dungeons) return parsed.dungeons;
+        if (parsed.dungeons) return normalizeStoredDungeons<Dungeon>(parsed.dungeons);
       }
     } catch (e) {
       console.error("Failed to parse legacy dungeons from main state", e);
@@ -808,7 +804,7 @@ export function useGameState() {
   const persistState = useMemo(() => debounce(writeStateNow, 400), [writeStateNow]);
 
   useEffect(() => {
-    if (state && typeof state.level === 'number' && Array.isArray(state.quests)) {
+    if (state && typeof state.level === 'number' && Array.isArray(state.history)) {
       persistState(state);
     }
   }, [state, persistState]);
@@ -858,22 +854,6 @@ export function useGameState() {
       setState(prev => ({ ...prev, deviceCode: code }));
     }
   }, [state.deviceCode]);
-
-  // Generic Data Migrations
-  useEffect(() => {
-    setState(prev => {
-      let needsMigration = false;
-      const updates = { ...prev };
-      
-      // Clean up legacy special quests that were replaced with static hover UI
-      if (prev.quests && prev.quests.some(Math => Math.id && Math.id.startsWith('q_special_'))) {
-        updates.quests = prev.quests.filter(q => !q.id || !q.id.startsWith('q_special_'));
-        needsMigration = true;
-      }
-      
-      return needsMigration ? updates : prev;
-    });
-  }, []);
 
   // Auto Theme Logic (Time-based with Timezone)
   useEffect(() => {
@@ -933,53 +913,26 @@ export function useGameState() {
 
     if (state.lastDailyReset !== todayStr) {
       needsUpdate = true;
-      updates.dailySessions = 0;
+      updates.dailyFocusMinutes = 0;
       updates.dailyRerollUsed = false;
-      updates.claimedDailyTalents = [];
       updates.lastDailyReset = todayStr;
       updates.streak = state.lastStudyDate ? (differenceInDays(parseISO(todayStr), parseISO(state.lastStudyDate)) <= 1 ? state.streak : 0) : 0;
-      
-      // Reset daily quests
-      if (state.quests) {
-        updates.quests = state.quests.map(q => {
-          if (q.type === 'daily_sessions') {
-            return { ...q, progress: 0, completed: false, claimed: false };
-          }
-          return q;
-        });
-      }
     }
 
     if (state.lastWeeklyReset !== currentWeekStr) {
       needsUpdate = true;
       updates.lastWeeklyReset = currentWeekStr;
-      if (state.quests) {
-        updates.quests = (updates.quests || state.quests).map(q => {
-          if (q.type === 'weekly_sessions') {
-            return { ...q, progress: 0, completed: false, claimed: false };
-          }
-          return q;
-        });
-      }
     }
 
     if (state.lastMonthlyReset !== currentMonthStr) {
       needsUpdate = true;
       updates.lastMonthlyReset = currentMonthStr;
-      if (state.quests) {
-        updates.quests = (updates.quests || state.quests).map(q => {
-          if (q.type === 'monthly_sessions') {
-            return { ...q, progress: 0, completed: false, claimed: false };
-          }
-          return q;
-        });
-      }
     }
 
     if (needsUpdate) {
       setState(prev => ({ ...prev, ...updates }));
     }
-  }, [state.lastDailyReset, state.lastWeeklyReset, state.lastMonthlyReset, state.lastStudyDate, state.streak, state.quests]);
+  }, [state.lastDailyReset, state.lastWeeklyReset, state.lastMonthlyReset, state.lastStudyDate, state.streak]);
 
   // Helper functions for state updates
   const processTransaction = (state: AppState, type: 'coins' | 'xp', amount: number, reason: string): AppState => {
@@ -1058,109 +1011,10 @@ export function useGameState() {
     return { ...newState, xp: newXP, level: newLevel, talentPoints: newTalentPoints, coins: newCoins, rewardHistory: capRewardHistory(newRewardHistory) };
   };
 
-  const processShards = (state: AppState, amount: number): AppState => {
-    let newShards = Math.max(0, state.talentShards + amount);
-    let newHistory = [...state.rewardHistory];
-    return { ...state, talentShards: newShards, rewardHistory: capRewardHistory(newHistory) };
-  };
-
-  const applyQuestReward = (state: AppState, reward: any, questTitle: string, isAchievement: boolean): AppState => {
-    let newState = { ...state };
-    
-    let itemRedeemed = false;
-
-    // Apply rewards immediately
-    if (reward.type === 'coins') {
-      newState.coins = (newState.coins || 0) + reward.amount;
-      newState = processTransaction(newState, 'coins', reward.amount, `Quest Reward: ${questTitle}`);
-    } else if (reward.type === 'xp') {
-      newState = processXP(newState, reward.amount);
-    } else if (reward.type === 'talentPoint') {
-      newState.talentPoints = (newState.talentPoints || 0) + reward.amount;
-    } else if (reward.type === 'item') {
-      if (reward.itemName === 'Talent Shard') {
-        newState = processShards(newState, reward.amount);
-        itemRedeemed = true;
-      } else if (reward.itemName === 'Death Defying Gold Medal') {
-        newState.deathDefyingMedals = (newState.deathDefyingMedals || 0) + reward.amount;
-        itemRedeemed = true;
-      } else if (reward.itemType === 'double_xp') {
-        newState.doubleXpCards = (newState.doubleXpCards || 0) + reward.amount;
-        itemRedeemed = true;
-      } else if (reward.itemType === 'double_coin') {
-        newState.doubleGoldCards = (newState.doubleGoldCards || 0) + reward.amount;
-        itemRedeemed = true;
-      }
-    }
-
-    // Create RewardHistoryItem
-    const newItem: RewardHistoryItem = {
-      id: Math.random().toString(36).substr(2, 9),
-      name: reward.type === 'text' ? (reward.rewardText || 'Quest Reward') : 
-            reward.type === 'talentPoint' ? `+${reward.amount} Talent Scrolls` :
-            reward.type === 'coins' ? `+${reward.amount} Gold Coins` :
-            reward.type === 'xp' ? `+${reward.amount} Experience` :
-            (reward.itemName || 'Item'),
-      rarity: isAchievement ? 'epic' : 'rare',
-      source: 'Explore',
-      timestamp: getNow().toISOString(),
-      type: reward.type === 'text' ? 'text' : (reward.type === 'coins' ? 'coins' : (reward.type === 'xp' ? 'xp' : 'item')),
-      amount: reward.amount,
-      redeemed: reward.type === 'item' ? itemRedeemed : (reward.type !== 'text')
-    };
-
-    newState.rewardHistory = [newItem, ...newState.rewardHistory];
-    
-    return newState;
-  };
-
-  const combineShards = useCallback(() => {
-    setState(prev => {
-      let state = { ...prev };
-      let newShards = state.talentShards;
-      let newTalentPoints = state.talentPoints;
-      let newHistory = [...state.rewardHistory];
-
-      if (newShards >= 3) {
-        newShards -= 3;
-        newTalentPoints += 1;
-        
-        newHistory = [{
-          id: Math.random().toString(36).substr(2, 9),
-          name: 'Combined 3 Shards',
-          type: 'item',
-          itemType: 'talent_shard',
-          rarity: 'epic',
-          source: 'System',
-          amount: -3,
-          timestamp: getNow().toISOString(),
-          redeemed: true,
-          note: 'Combine into 1 Talent Scroll'
-        }, {
-          id: Math.random().toString(36).substr(2, 9),
-          name: 'Forged Talent Scroll',
-          type: 'item',
-          itemType: 'talentPoint',
-          rarity: 'epic',
-          source: 'System',
-          amount: 1,
-          timestamp: getNow().toISOString(),
-          redeemed: true,
-          note: 'From shards'
-        }, ...newHistory];
-      }
-
-      return { ...state, talentShards: newShards, talentPoints: newTalentPoints, rewardHistory: capRewardHistory(newHistory) };
-    });
-  }, []);
-
   const addXP = useCallback((amount: number) => {
     setState(prev => processXP(prev, amount));
   }, []);
 
-useCallback((amount: number) => {
-    setState(prev => processShards(prev, amount));
-  }, []);;
   const addCoins = useCallback((amount: number, reason: string = 'Added Coins') => {
     setState(prev => {
       const newState = processTransaction(prev, 'coins', amount, reason);
@@ -1204,17 +1058,11 @@ useCallback((amount: number) => {
       } else if (reward.type === 'xp') {
         newState = processXP(newState, reward.amount || 0, reward.note || 'Added XP');
       } else if (reward.type === 'item') {
-        if (reward.itemType === 'talent_shard') {
-          newState = processShards(newState, reward.amount || 1);
-          newItem.redeemed = true;
-        } else if (reward.itemType === 'death_defying_medal') {
+        if (reward.itemType === 'death_defying_medal') {
           newState.deathDefyingMedals += reward.amount || 1;
           newItem.redeemed = true;
         } else if (reward.itemType === 'double_xp') {
           newState.doubleXpCards = (newState.doubleXpCards || 0) + (reward.amount || 1);
-          newItem.redeemed = true;
-        } else if (reward.itemType === 'double_coin') {
-          newState.doubleGoldCards = (newState.doubleGoldCards || 0) + (reward.amount || 1);
           newItem.redeemed = true;
         }
       }
@@ -1307,74 +1155,53 @@ useCallback((amount: number) => {
     }
     const todayStr = assignedDateStr || getSettlementDay(localTimeRecord, state.timeSettings);
     
-    // Calculate rewards
-    let baseXP = 100;
-    let baseCoins = 0;
-    
-    if (state.devModeEnabled) {
-      if (state.devXpMode === 'random') {
-        const minXP = state.devMinXP ?? 50;
-        const maxXP = state.devMaxXP ?? 150;
-        baseXP = Math.floor(minXP + Math.random() * (maxXP - minXP + 1));
-      } else {
-        baseXP = state.devBaseXP ?? 100;
-      }
+    /**
+     * Payout is per focused minute, and progress is measured in the same unit.
+     *
+     * There is no "standard session" any more: no block multiplier, no unit
+     * converter, no rest padding. A 25-minute run pays 25 × rate; a 50-minute
+     * run pays exactly twice that. Rest is not focus, so it contributes nothing
+     * to either progress or payout.
+     */
+    const baseFocusOrDuration = focusDuration || duration;
+    const sessionRest = restDuration !== undefined ? restDuration : 0;
+    const addedProgress = Math.max(1, Number(baseFocusOrDuration) || 0);
+    const sessionDurationVal = addedProgress;
 
-      if (state.devCoinMode === 'fixed') {
-        baseCoins = state.devBaseCoins ?? 10;
-      } else {
-        // Random mode: between min and max
-        const min = state.devMinCoins ?? 5;
-        const max = state.devMaxCoins ?? 15;
-        baseCoins = Math.floor(min + Math.random() * (max - min + 1));
-      }
-    } else {
-      baseCoins = Math.floor(Math.random() * 11) + 5;
-    }
+    let baseXP = getSessionRateAmount(
+      addedProgress,
+      {
+        mode: state.xpPerMinuteMode,
+        value: state.xpPerMinute ?? 1,
+        min: state.xpPerMinuteMin ?? 1,
+        max: state.xpPerMinuteMax ?? 3,
+      },
+      1
+    );
 
-    // Apply talents
-    if (state.activeTalents.includes('a1')) baseXP *= 1.1; // Mind Lubrication
-    if (state.activeTalents.includes('b1')) baseCoins *= 1.15; // Alchemy
-    
-    // Critical Intuition
-    let isCrit = false;
-    const critChance = state.devModeEnabled ? (state.devCritChance ?? 0.05) : 0.05;
-    const critMult = state.devModeEnabled ? (state.devCritMultiplier ?? 5) : 5;
-
-    if (state.activeTalents.includes('c3') && Math.random() < critChance) {
-      baseCoins *= critMult;
-      isCrit = true;
-    }
-
-    // Apply Inventory Effects & active timer buffs (only for live timer completions, not manual backfills)
+    // Inventory buffs still multiply XP (they are rewards, not economy rules).
     if (!isManualBackfill) {
       (state.inventory || []).forEach(cardId => {
         const card = (state.rewardPool || []).find(c => c.id === cardId);
         if (card && card.type === 'item') {
           if (card.itemType === 'xp_bonus_percent') baseXP *= (1 + (card.amount || 0) / 100);
-          if (card.itemType === 'coin_bonus_percent') baseCoins *= (1 + (card.amount || 0) / 100);
           if (card.itemType === 'double_xp') baseXP *= 2;
-          if (card.itemType === 'double_coin') baseCoins *= 2;
         }
       });
 
-      // Apply direct active buffs
       if (state.doubleXpActive) baseXP *= 2;
-      if (state.doubleGoldActive) baseCoins *= 2;
     }
 
-    const baseFocusOrDuration = focusDuration || duration;
-    const sessionRest = restDuration !== undefined ? restDuration : 0;
-    const sessionDurationVal = state.includeRestTimeInTasks 
-      ? baseFocusOrDuration + sessionRest 
-      : baseFocusOrDuration;
-      
-    const addedProgress = getAddedProgress(state.includeRestTimeInTasks, baseFocusOrDuration, sessionRest, state.standardSessionMinutes, state.standardRestMinutes);
-    
-    // Scale base rewards by the time blocks completed
-    const progressMultiplier = Math.max(1, Math.floor(addedProgress));
-    baseXP *= progressMultiplier;
-    baseCoins *= progressMultiplier;
+    let baseCoins = getSessionRateAmount(
+      addedProgress,
+      {
+        mode: state.coinPerMinuteMode,
+        value: state.coinsPerFocusMinute ?? 1,
+        min: state.coinPerMinuteMin ?? 1,
+        max: state.coinPerMinuteMax ?? 3,
+      },
+      1
+    );
 
     const sessionDistractions = distractions ? {
       internal: Number(distractions.internal) || 0,
@@ -1412,7 +1239,6 @@ useCallback((amount: number) => {
       assignedDateStr: assignedDateStr || todayStr,
       coinsEarned: Math.ceil(baseCoins),
       xpEarned: Math.floor(baseXP),
-      isCrit,
       note: trimmedNote,
       tags: getEffectiveDungeonTagIds(dungeonId || 'free_study', dungeons, majorDungeons),
       location: resolvedLocation
@@ -1447,11 +1273,10 @@ useCallback((amount: number) => {
         history: nextHistory,
         lastStudyDate: nextLastStudyDate,
         streak: nextStreak,
-        dailySessions: isTodaySession ? prev.dailySessions + addedProgress : prev.dailySessions,
+        dailyFocusMinutes: isTodaySession ? prev.dailyFocusMinutes + addedProgress : prev.dailyFocusMinutes,
         coins: prev.coins + Math.ceil(baseCoins),
         inventory: isManualBackfill ? prev.inventory : [], // Keep live timer inventory on backfill
         doubleXpActive: isManualBackfill ? prev.doubleXpActive : false,
-        doubleGoldActive: isManualBackfill ? prev.doubleGoldActive : false,
         shopItems: newShopItems
       }, 'coins', Math.ceil(baseCoins), 'Study Session Reward');
 
@@ -1473,113 +1298,6 @@ useCallback((amount: number) => {
         }
       }
 
-      // Process Quests
-      if (isManualBackfill && !isTodaySession) {
-        newState = recalculateQuestProgressFromHistory(newState, getNow());
-      } else if (newState.quests) {
-        let questsUpdated = false;
-        let newlyCompletedQuests = 0;
-        const updatedQuests = newState.quests.map(q => {
-          let currentQuest = q;
-          if (q.type === 'daily_sessions' && newState.dailyProgressGoalConfig) {
-             const day = getNow().getDay();
-             const goal = newState.dailyProgressGoalConfig[day];
-             if (goal !== undefined && goal !== q.target) {
-                currentQuest = { ...q, target: goal };
-                if (currentQuest.progress >= currentQuest.target) {
-                  currentQuest.completed = true;
-                } else {
-                  currentQuest.completed = false;
-                }
-             }
-          }
-
-          if (currentQuest.completed) return currentQuest;
-
-          // Check if quest is locked by talent
-          if (currentQuest.talentRequired && !newState.activeTalents.includes(currentQuest.talentRequired)) {
-            return currentQuest;
-          }
-
-          let newProgress = currentQuest.progress;
-          if (currentQuest.type === 'daily_sessions') {
-            if (isTodaySession) newProgress += addedProgress;
-          } else if (currentQuest.type === 'weekly_sessions' || currentQuest.type === 'monthly_sessions' || currentQuest.type === 'total_sessions') {
-            newProgress += addedProgress;
-          } else if (currentQuest.type === 'consecutive_days') {
-            newProgress = nextStreak;
-          }
-
-          if (newProgress !== currentQuest.progress) {
-            questsUpdated = true;
-            if (newProgress >= currentQuest.target) {
-              newlyCompletedQuests += 1;
-              return { ...currentQuest, progress: newProgress, completed: true };
-            }
-            return { ...currentQuest, progress: newProgress };
-          }
-          return currentQuest;
-        });
-
-        if (questsUpdated) {
-          newState.quests = updatedQuests;
-          if (newlyCompletedQuests > 0) {
-            newState.unclaimedQuests = (newState.unclaimedQuests || 0) + newlyCompletedQuests;
-            
-            // Handle instant popup
-            if (newState.questNotificationStyle === 'popup') {
-              const completedQuests = updatedQuests.filter(q => q.completed && !q.claimed && prev.quests.find(oldQ => oldQ.id === q.id && !oldQ.completed));
-              const questRewards: DungeonReward[] = completedQuests.flatMap(q => {
-                const multiRewards = q.rewards || [q.reward];
-                return multiRewards.map(r => ({
-                  type: r.type as any,
-                  amount: r.amount,
-                  itemName: r.itemName,
-                  rewardText: r.rewardText
-                }));
-              });
-
-              if (questRewards.length > 0) {
-                newState.lastCompletionRewards = {
-                  dungeonName: newlyCompletedQuests === 1 ? completedQuests[0].title : `${newlyCompletedQuests} OBJECTIVES COMPLETED`,
-                  type: completedQuests.some(q => q.isAchievement) ? 'achievement' : 'quest',
-                  rewards: questRewards
-                };
-                
-                // Auto-claim and apply rewards
-                completedQuests.forEach(q => {
-                  const multiRewards = q.rewards || [q.reward];
-                  
-                  // Record in Quest History
-                  newState.questHistory = [{
-                    id: Math.random().toString(36).substr(2, 9),
-                    questId: q.id,
-                    title: q.title,
-                    type: q.type,
-                    timestamp: getNow().toISOString(),
-                    rewards: multiRewards,
-                    isAchievement: q.isAchievement,
-                    talentRequired: q.talentRequired
-                  }, ...newState.questHistory];
-
-                  multiRewards.forEach(r => {
-                    newState = applyQuestReward(newState, r, q.title, q.isAchievement || false);
-                  });
-                });
-
-                newState.quests = newState.quests.map(q => {
-                  if (completedQuests.find(cq => cq.id === q.id)) {
-                    return { ...q, claimed: true };
-                  }
-                  return q;
-                });
-                newState.unclaimedQuests = Math.max(0, newState.unclaimedQuests - newlyCompletedQuests);
-              }
-            }
-          }
-        }
-      }
-
       return processXP(newState, Math.floor(baseXP));
     });
 
@@ -1597,11 +1315,7 @@ useCallback((amount: number) => {
           const actualDuration = sessionDurationVal;
           const newTotalFocusTime = (d.totalFocusTime || 0) + actualDuration;
 
-          const timePerRoom = getSessionUnitMinutes({
-            standardSessionMinutes: state.standardSessionMinutes,
-            standardRestMinutes: state.standardRestMinutes,
-            includeRestTimeInTasks: state.includeRestTimeInTasks
-          });
+          const timePerRoom = getSessionUnitMinutes();
           const targetMinutes = getDungeonTargetMinutes(d, timePerRoom);
 
           if (!d.isOpenEnded && targetMinutes > 0 && newTotalFocusTime >= targetMinutes && d.status !== 'completed') {
@@ -1720,8 +1434,8 @@ useCallback((amount: number) => {
       const updatedHistory = [session, ...(state.history || [])];
       const targetType = state.lastTeamData?.team?.config?.targetType || 'total_time';
       const resetTime = state.lastTeamData?.team?.config?.resetTime || '00:00';
-      const totalFocus = calculateUserTotalFocus(updatedHistory, state.includeRestTimeInTasks);
-      const cycleFocus = calculateUserCycleFocus(updatedHistory, targetType, resetTime, state.includeRestTimeInTasks);
+      const totalFocus = calculateUserTotalFocus(updatedHistory);
+      const cycleFocus = calculateUserCycleFocus(updatedHistory, targetType, resetTime);
       const cycleKey = getCycleKey(targetType, resetTime);
 
       fetch('/api/teams?action=event', {
@@ -1756,13 +1470,13 @@ useCallback((amount: number) => {
     return session;
   }, [
     dungeons, majorDungeons, setState, addXP, addCoins, getNow,
-    state.history, state.activeTalents, state.dailySessions, state.streak, state.inventory, state.rewardPool,
-    state.devModeEnabled, state.devBaseXP, state.devXpMode, state.devMinXP, state.devMaxXP, 
-    state.devCoinMode, state.devBaseCoins, state.devMinCoins, state.devMaxCoins,
-    state.devCritChance, state.devCritMultiplier, state.timezone, state.timeSettings,
+    state.history, state.dailyFocusMinutes, state.streak, state.inventory, state.rewardPool,
+    state.devModeEnabled,
+    state.xpPerMinute, state.xpPerMinuteMode, state.xpPerMinuteMin, state.xpPerMinuteMax,
+    state.coinsPerFocusMinute, state.coinPerMinuteMode, state.coinPerMinuteMin, state.coinPerMinuteMax,
+    state.timezone, state.timeSettings,
     state.teamId, state.secretCode, state.userName, state.userAvatar, state.level,
-    state.includeRestTimeInTasks, state.standardSessionMinutes, state.standardRestMinutes,
-    state.doubleXpActive, state.doubleGoldActive, state.userUniqueId,
+    state.doubleXpActive, state.userUniqueId,
     state.activeWorkstationSession, state.lastSessionLocation, state.workstationLocations
   ]);
 
@@ -1915,51 +1629,6 @@ useCallback((amount: number) => {
     }));
   }, []);
 
-  const unlockTalent = useCallback((talentId: string) => {
-    const talent = TALENTS.find(t => t.id === talentId);
-    if (!talent) return;
-
-    setState(prev => {
-      if (prev.talentPoints >= talent.cost && !prev.unlockedTalents.includes(talentId)) {
-        const historyItem: RewardHistoryItem = {
-          id: Math.random().toString(36).substr(2, 9),
-          name: 'Talent Scroll',
-          type: 'item',
-          itemType: 'talentPoint',
-          rarity: 'epic',
-          source: 'System',
-          timestamp: getNow().toISOString(),
-          amount: -talent.cost,
-          redeemed: true,
-          note: `Unlocked Talent: ${talent.name}`
-        };
-
-        return {
-          ...prev,
-          talentPoints: prev.talentPoints - talent.cost,
-          unlockedTalents: [...prev.unlockedTalents, talentId],
-          activeTalents: [...prev.activeTalents, talentId],
-          rewardHistory: capRewardHistory([historyItem, ...prev.rewardHistory])
-        };
-      }
-      return prev;
-    });
-  }, []);
-
-  const toggleTalent = useCallback((talentId: string) => {
-    setState(prev => {
-      if (!prev.unlockedTalents.includes(talentId)) return prev;
-      
-      const isActive = prev.activeTalents.includes(talentId);
-      if (isActive) {
-        return { ...prev, activeTalents: prev.activeTalents.filter(id => id !== talentId) };
-      } else {
-        // Check conflicts (if any)
-        return { ...prev, activeTalents: [...prev.activeTalents, talentId] };
-      }
-    });
-  }, []);
-
   const toggleRewardRedeemed = useCallback((rewardId: string) => {
     setState(prev => ({
       ...prev,
@@ -1981,12 +1650,6 @@ useCallback((amount: number) => {
         newState.doubleXpActive = true;
         itemName = 'Double XP Card';
         itemType = 'double_xp';
-      } else if (itemId === 'doubleGoldCards' && (newState.doubleGoldCards || 0) > 0) {
-        if (newState.doubleGoldActive) return prev; // Already active
-        newState.doubleGoldCards = (newState.doubleGoldCards || 1) - 1;
-        newState.doubleGoldActive = true;
-        itemName = 'Double Gold Card';
-        itemType = 'double_coin';
       } else {
         return prev;
       }
@@ -2075,22 +1738,6 @@ useCallback((amount: number) => {
     });
   }, []);
 
-  const updateQuests = useCallback((quests: Quest[]) => {
-    setState(prev => ({ ...prev, quests }));
-  }, []);
-
-  /**
-   * Editing a session keeps three ledgers in step: the session itself, the
-   * dungeon counters it feeds, and the journal bullet that mirrors its note.
-   *
-   * The dungeon half is computed here, in the handler, and handed to setDungeons
-   * as absolute targets. It used to be a delta applied from inside the state
-   * updater below, and React runs an updater twice under StrictMode — so the
-   * delta landed twice: shortening one session took two blocks off its dungeon,
-   * and redating a routine session out of today emptied the counter instead of
-   * stepping it back by one. An absolute target is idempotent, so a second run
-   * changes nothing.
-   */
   const updateSession = useCallback((sessionId: string, updates: Partial<StudySession>) => {
     const session = state.history.find(s => s.id === sessionId);
     if (!session) return;
@@ -2136,9 +1783,9 @@ useCallback((amount: number) => {
     }
 
     const getProgress = (sess: StudySession) =>
-      getAddedProgress(state.includeRestTimeInTasks, sess.focusDuration || sess.duration, sess.restDuration, state.standardSessionMinutes, state.standardRestMinutes);
+      getFocusMinutes(sess);
     const getActualDuration = (sess: StudySession) =>
-      getSessionEffectiveMinutes(sess, !!state.includeRestTimeInTasks);
+      getSessionEffectiveMinutes(sess);
 
     const oldProgress = getProgress(session);
     const newProgress = getProgress(updatedSession);
@@ -2165,11 +1812,7 @@ useCallback((amount: number) => {
         }
       };
 
-      const timePerRoom = getSessionUnitMinutes({
-        standardSessionMinutes: state.standardSessionMinutes,
-        standardRestMinutes: state.standardRestMinutes,
-        includeRestTimeInTasks: state.includeRestTimeInTasks
-      });
+      const timePerRoom = getSessionUnitMinutes();
 
       dungeons.forEach(d => {
         const routineSchedule = getEffectiveRoutineSchedule(d, dungeons, majorDungeons);
@@ -2239,25 +1882,24 @@ useCallback((amount: number) => {
         newState.xp = Math.max(0, newState.xp + diff);
       }
 
-      // Handle dailySessions updates
-      let dailySessionsDiff = 0;
+      // Handle dailyFocusMinutes updates
+      let dailyFocusMinutesDiff = 0;
       if (oldSessionDay === todayStr && newSessionDay === todayStr) {
-        dailySessionsDiff = progressDiff;
+        dailyFocusMinutesDiff = progressDiff;
       } else if (oldSessionDay === todayStr && newSessionDay !== todayStr) {
-        dailySessionsDiff = -oldProgress;
+        dailyFocusMinutesDiff = -oldProgress;
       } else if (oldSessionDay !== todayStr && newSessionDay === todayStr) {
-        dailySessionsDiff = newProgress;
+        dailyFocusMinutesDiff = newProgress;
       }
 
-      if (dailySessionsDiff !== 0) {
-         newState.dailySessions = Math.max(0, newState.dailySessions + dailySessionsDiff);
+      if (dailyFocusMinutesDiff !== 0) {
+         newState.dailyFocusMinutes = Math.max(0, newState.dailyFocusMinutes + dailyFocusMinutesDiff);
       }
 
       const { streak, lastStudyDate } = recalculateStreakAndLastStudyDate(newHistory, prev.timeSettings);
       newState.streak = streak;
       newState.lastStudyDate = lastStudyDate;
 
-      newState = recalculateQuestProgressFromHistory(newState, now);
 
       /**
        * A session's note and its journal bullet are one piece of text. Edit
@@ -2337,15 +1979,11 @@ useCallback((amount: number) => {
         const routineSchedule = getEffectiveRoutineSchedule(dungeon, dungeons, majorDungeons);
         const inCurrentPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, getSessionEndTime(session), resetHour);
         if (inCurrentPeriod) {
-          const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+          const actualDuration = getSessionEffectiveMinutes(session);
           const newTotalFocusTime = Math.max(0, (dungeon.totalFocusTime || 0) - actualDuration);
           let newStatus = dungeon.status;
 
-          const timePerRoom = getSessionUnitMinutes({
-            standardSessionMinutes: state.standardSessionMinutes,
-            standardRestMinutes: state.standardRestMinutes,
-            includeRestTimeInTasks: state.includeRestTimeInTasks
-          });
+          const timePerRoom = getSessionUnitMinutes();
           const targetMinutes = getDungeonTargetMinutes(dungeon, timePerRoom);
 
           if (dungeon.status === 'completed' && !dungeon.isOpenEnded && newTotalFocusTime < targetMinutes) {
@@ -2443,147 +2081,22 @@ useCallback((amount: number) => {
 
       const now = getNow();
 
-      // Decrement dailySessions if the session was today
+      // Decrement dailyFocusMinutes if the session was today
       const todayStr = getSettlementDay(now, prev.timeSettings);
       const sessionDay = getSettlementDay(new Date(getSessionEndTime(session)), prev.timeSettings);
 
       if (sessionDay === todayStr) {
-        const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
-        newState.dailySessions = Math.max(0, newState.dailySessions - addedProgress);
+        const addedProgress = getFocusMinutes(session);
+        newState.dailyFocusMinutes = Math.max(0, newState.dailyFocusMinutes - addedProgress);
       }
 
       const { streak, lastStudyDate } = recalculateStreakAndLastStudyDate(newHistory, prev.timeSettings);
       newState.streak = streak;
       newState.lastStudyDate = lastStudyDate;
 
-      newState = recalculateQuestProgressFromHistory(newState, now);
       return newState;
     });
   }, [state, dungeons, majorDungeons, setDungeons, getNow]);
-
-  const claimDailyTalentReward = useCallback((talentId: string) => {
-    setState(prev => {
-      // Check if already claimed
-      if (prev.claimedDailyTalents?.includes(talentId)) return prev;
-
-      // Check if requirement met
-      // Same unit every progress bar uses: rest counts too when the setting says so.
-      const minutes = prev.dailySessions * getSessionUnitMinutes(prev);
-      
-      let rewardXP = 0;
-      let rewardCoins = 0;
-
-      if (talentId === 'a2' && minutes >= 480) {
-        rewardXP = 200;
-      } else if (talentId === 'b2' && minutes >= 480) {
-        rewardCoins = 50;
-      } else if (talentId === 'a3' && minutes >= 240) {
-        rewardXP = 20 * (prev.streak > 10 ? 10 : Math.max(prev.streak, 0));
-        if (prev.streak >= 10) rewardXP += 1000;
-      } else if (talentId === 'b3' && minutes >= 240) {
-        rewardCoins = 10 * (prev.streak > 10 ? 10 : Math.max(prev.streak, 0));
-        if (prev.streak >= 10) rewardCoins += 100;
-      } else {
-        return prev; // Conditions not met
-      }
-
-      let newState: AppState = { ...prev, claimedDailyTalents: [...(prev.claimedDailyTalents || []), talentId] };
-
-      if (rewardXP > 0) {
-        newState = processXP(newState, rewardXP, `Claimed Talent ${talentId.toUpperCase()}`);
-      }
-
-      if (rewardCoins > 0) {
-        newState.coins = (newState.coins || 0) + rewardCoins;
-        newState = processTransaction(newState, 'coins', rewardCoins, `Claimed Talent ${talentId.toUpperCase()}`);
-      }
-
-      return newState;
-    });
-  }, []);
-
-  const claimQuestReward = useCallback((questId: string) => {
-    setState(prev => {
-      const quest = prev.quests.find(q => q.id === questId);
-      if (!quest || !quest.completed || quest.claimed) return prev;
-
-      const rewards = quest.rewards || [quest.reward];
-      
-      let newState = { 
-        ...prev, 
-        quests: prev.quests.map(q => q.id === questId ? { ...q, claimed: true } : q),
-        unclaimedQuests: Math.max(0, (prev.unclaimedQuests || 0) - 1)
-      };
-
-      // Record in Quest History
-      newState.questHistory = [{
-        id: Math.random().toString(36).substr(2, 9),
-        questId: quest.id,
-        title: quest.title,
-        type: quest.type,
-        timestamp: getNow().toISOString(),
-        rewards: quest.rewards || [quest.reward],
-        isAchievement: quest.isAchievement,
-        talentRequired: quest.talentRequired
-      }, ...newState.questHistory];
-
-      rewards.forEach(reward => {
-        newState = applyQuestReward(newState, reward, quest.title, quest.isAchievement || false);
-      });
-
-      return newState;
-    });
-  }, []);
-
-  const claimAllQuestRewards = useCallback(() => {
-    setState(prev => {
-      const unclaimed = prev.quests.filter(q => q.completed && !q.claimed);
-      if (unclaimed.length === 0) return prev;
-
-      let newState = { ...prev };
-      const claimedItems: { title: string; rewards: import('../types').QuestReward[]; isAchievement: boolean }[] = [];
-
-      // Process all unclaimed quests
-      const updatedQuests = newState.quests.map(q => {
-        if (q.completed && !q.claimed) {
-          const rewards = q.rewards || [q.reward];
-          claimedItems.push({ title: q.title, rewards, isAchievement: q.isAchievement });
-          return { ...q, claimed: true };
-        }
-        return q;
-      });
-
-      newState.quests = updatedQuests;
-      newState.unclaimedQuests = 0;
-
-      unclaimed.forEach(quest => {
-        const rewards = quest.rewards || [quest.reward];
-        
-        // Record in Quest History
-        newState.questHistory = [{
-          id: Math.random().toString(36).substr(2, 9),
-          questId: quest.id,
-          title: quest.title,
-          type: quest.type,
-          timestamp: getNow().toISOString(),
-          rewards: quest.rewards || [quest.reward],
-          isAchievement: quest.isAchievement,
-          talentRequired: quest.talentRequired
-        }, ...newState.questHistory];
-
-        rewards.forEach(reward => {
-          newState = applyQuestReward(newState, reward, quest.title, quest.isAchievement || false);
-        });
-      });
-
-      newState.bulkClaimResult = {
-        items: claimedItems,
-        timestamp: getNow().toISOString()
-      };
-
-      return newState;
-    });
-  }, []);
 
   const saveDailyLog = useCallback((date: string, rating: number, reflection: string, mood?: string, title?: string) => {
     /**
@@ -2935,34 +2448,32 @@ useCallback((amount: number) => {
         } catch {}
       }
       const assignedDateStr = getSettlementDay(localEnd, state.timeSettings);
-      const addedProgress = getAddedProgress(
-        state.includeRestTimeInTasks,
-        focus || duration,
-        rest,
-        state.standardSessionMinutes,
-        state.standardRestMinutes
-      );
+      const addedProgress = Math.max(1, focus || duration);
 
       let coinsEarned = 0;
       let xpEarned = 0;
       if (grantRewards) {
-        let baseXP = 100;
-        let baseCoins = 10;
-        if (state.devModeEnabled) {
-          baseXP = state.devXpMode === 'random'
-            ? Math.floor((state.devMinXP ?? 50) + Math.random() * ((state.devMaxXP ?? 150) - (state.devMinXP ?? 50) + 1))
-            : (state.devBaseXP ?? 100);
-          baseCoins = state.devCoinMode === 'fixed'
-            ? (state.devBaseCoins ?? 10)
-            : Math.floor((state.devMinCoins ?? 5) + Math.random() * ((state.devMaxCoins ?? 15) - (state.devMinCoins ?? 5) + 1));
-        } else {
-          baseCoins = Math.floor(Math.random() * 11) + 5;
-        }
-        if (state.activeTalents.includes('a1')) baseXP *= 1.1;
-        if (state.activeTalents.includes('b1')) baseCoins *= 1.15;
-        const progressMultiplier = Math.max(1, Math.floor(addedProgress));
-        xpEarned = Math.floor(baseXP * progressMultiplier);
-        coinsEarned = Math.ceil(baseCoins * progressMultiplier);
+        // Same rule as a live session: minutes × rate, no block multiplier.
+        xpEarned = getSessionRateAmount(
+          addedProgress,
+          {
+            mode: state.xpPerMinuteMode,
+            value: state.xpPerMinute ?? 1,
+            min: state.xpPerMinuteMin ?? 1,
+            max: state.xpPerMinuteMax ?? 3,
+          },
+          1
+        );
+        coinsEarned = getSessionRateAmount(
+          addedProgress,
+          {
+            mode: state.coinPerMinuteMode,
+            value: state.coinsPerFocusMinute ?? 1,
+            min: state.coinPerMinuteMin ?? 1,
+            max: state.coinPerMinuteMax ?? 3,
+          },
+          1
+        );
         totalXpEarned += xpEarned;
         totalCoinsEarned += coinsEarned;
       }
@@ -3011,7 +2522,7 @@ useCallback((amount: number) => {
           const routineSchedule = getEffectiveRoutineSchedule(targetDungeon, dungeons, majorDungeons);
           const inPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, endIso, resetHour);
           if (inPeriod) {
-            const effectiveMins = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+            const effectiveMins = getSessionEffectiveMinutes(session);
             dungeonTimeToAdd[dungeonId] = (dungeonTimeToAdd[dungeonId] || 0) + effectiveMins;
           }
         }
@@ -3019,11 +2530,7 @@ useCallback((amount: number) => {
     });
 
     // Update affected dungeons outside setState updater (StrictMode-safe)
-    const timePerRoom = getSessionUnitMinutes({
-      standardSessionMinutes: state.standardSessionMinutes,
-      standardRestMinutes: state.standardRestMinutes,
-      includeRestTimeInTasks: state.includeRestTimeInTasks,
-    });
+    const timePerRoom = getSessionUnitMinutes();
     const dungeonTargets = new Map<string, Dungeon>();
     dungeons.forEach((d) => {
       const addedMins = dungeonTimeToAdd[d.id];
@@ -3053,7 +2560,7 @@ useCallback((amount: number) => {
       };
 
       if (todayProgressToAdd > 0) {
-        newState.dailySessions = (prev.dailySessions || 0) + todayProgressToAdd;
+        newState.dailyFocusMinutes = (prev.dailyFocusMinutes || 0) + todayProgressToAdd;
       }
 
       if (totalCoinsEarned > 0) {
@@ -3090,7 +2597,6 @@ useCallback((amount: number) => {
         newState.dailyLogs = logs;
       }
 
-      newState = recalculateQuestProgressFromHistory(newState, now);
       return newState;
     });
 
@@ -3143,17 +2649,13 @@ useCallback((amount: number) => {
         const routineSchedule = getEffectiveRoutineSchedule(targetDungeon, dungeons, majorDungeons);
         const inPeriod = !routineSchedule || isInCurrentRoutinePeriod(routineSchedule, getSessionEndTime(session), resetHour);
         if (inPeriod) {
-          const actualDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
+          const actualDuration = getSessionEffectiveMinutes(session);
           dungeonTimeToReverse[session.dungeonId] = (dungeonTimeToReverse[session.dungeonId] || 0) + actualDuration;
         }
       }
     });
 
-    const timePerRoom = getSessionUnitMinutes({
-      standardSessionMinutes: state.standardSessionMinutes,
-      standardRestMinutes: state.standardRestMinutes,
-      includeRestTimeInTasks: state.includeRestTimeInTasks
-    });
+    const timePerRoom = getSessionUnitMinutes();
 
     const dungeonTargets = new Map<string, Dungeon>();
     dungeons.forEach((d) => {
@@ -3251,7 +2753,7 @@ useCallback((amount: number) => {
       
       const now = getNow();
       
-      // Calculate properly how much today's dailySessions drops
+      // Calculate properly how much today's dailyFocusMinutes drops
       const todayStr = getSettlementDay(now, prev.timeSettings);
       let todaySessionsProgressToReverse = 0;
 
@@ -3262,20 +2764,19 @@ useCallback((amount: number) => {
         .forEach(session => {
           const sessionDay = getSettlementDay(new Date(getSessionEndTime(session)), prev.timeSettings);
           if (sessionDay === todayStr) {
-            const addedProgress = getAddedProgress(prev.includeRestTimeInTasks, session.focusDuration || session.duration, session.restDuration, prev.standardSessionMinutes, prev.standardRestMinutes);
+            const addedProgress = getFocusMinutes(session);
             todaySessionsProgressToReverse += addedProgress;
           }
         });
 
       if (todaySessionsProgressToReverse > 0) {
-         newState.dailySessions = Math.max(0, newState.dailySessions - todaySessionsProgressToReverse);
+         newState.dailyFocusMinutes = Math.max(0, newState.dailyFocusMinutes - todaySessionsProgressToReverse);
       }
       
       const { streak, lastStudyDate } = recalculateStreakAndLastStudyDate(newState.history, prev.timeSettings);
       newState.streak = streak;
       newState.lastStudyDate = lastStudyDate;
 
-      newState = recalculateQuestProgressFromHistory(newState, now);
       
       return newState;
     });
@@ -3291,25 +2792,15 @@ useCallback((amount: number) => {
     const todayStr = getSettlementDay(now, state.timeSettings);
     const resetHour = getRoutineResetHour(state.timeSettings);
 
-    const timePerRoom = getSessionUnitMinutes({
-      standardSessionMinutes: state.standardSessionMinutes,
-      standardRestMinutes: state.standardRestMinutes,
-      includeRestTimeInTasks: state.includeRestTimeInTasks,
-    });
+    const timePerRoom = getSessionUnitMinutes();
 
     const getProgress = (sess: StudySession) =>
-      getAddedProgress(
-        state.includeRestTimeInTasks,
-        sess.focusDuration || sess.duration,
-        sess.restDuration,
-        state.standardSessionMinutes,
-        state.standardRestMinutes
-      );
+      getFocusMinutes(sess);
 
     // Pre-compute updated sessions and all derived deltas outside setState (StrictMode-safe)
     const updatedById = new Map<string, StudySession>();
     const dungeonDeltaMinutes: Record<string, number> = {};
-    let dailySessionsDiff = 0;
+    let dailyFocusMinutesDiff = 0;
 
     affectedBefore.forEach((session) => {
       const rawUpdates = typeof updates === 'function' ? updates(session) : updates;
@@ -3357,8 +2848,8 @@ useCallback((amount: number) => {
       updatedById.set(session.id, updated);
 
       // Accumulate dungeon time deltas
-      const oldDuration = getSessionEffectiveMinutes(session, !!state.includeRestTimeInTasks);
-      const newDuration = getSessionEffectiveMinutes(updated, !!state.includeRestTimeInTasks);
+      const oldDuration = getSessionEffectiveMinutes(session);
+      const newDuration = getSessionEffectiveMinutes(updated);
 
       if (session.dungeonId && session.dungeonId !== 'free_study') {
         const oldDungeon = dungeons.find((d) => d.id === session.dungeonId);
@@ -3381,15 +2872,15 @@ useCallback((amount: number) => {
         }
       }
 
-      // Accumulate dailySessions diff
+      // Accumulate dailyFocusMinutes diff
       const oldProgress = getProgress(session);
       const newProgress = getProgress(updated);
       if (oldSessionDay === todayStr && newSessionDay === todayStr) {
-        dailySessionsDiff += newProgress - oldProgress;
+        dailyFocusMinutesDiff += newProgress - oldProgress;
       } else if (oldSessionDay === todayStr && newSessionDay !== todayStr) {
-        dailySessionsDiff -= oldProgress;
+        dailyFocusMinutesDiff -= oldProgress;
       } else if (oldSessionDay !== todayStr && newSessionDay === todayStr) {
-        dailySessionsDiff += newProgress;
+        dailyFocusMinutesDiff += newProgress;
       }
     });
 
@@ -3424,8 +2915,8 @@ useCallback((amount: number) => {
       const newHistory = prev.history.map((s) => updatedById.get(s.id) || s);
       let newState: AppState = { ...prev, history: newHistory };
 
-      if (dailySessionsDiff !== 0) {
-        newState.dailySessions = Math.max(0, (prev.dailySessions || 0) + dailySessionsDiff);
+      if (dailyFocusMinutesDiff !== 0) {
+        newState.dailyFocusMinutes = Math.max(0, (prev.dailyFocusMinutes || 0) + dailyFocusMinutesDiff);
       }
 
       const { streak, lastStudyDate } = recalculateStreakAndLastStudyDate(newHistory, prev.timeSettings);
@@ -3488,7 +2979,6 @@ useCallback((amount: number) => {
         newState.dailyLogs = logs;
       }
 
-      newState = recalculateQuestProgressFromHistory(newState, now);
       return newState;
     });
   }, [state, dungeons, majorDungeons, setDungeons, getNow]);
@@ -3512,19 +3002,13 @@ useCallback((amount: number) => {
     purchaseShopItem,
     drawGacha,
     resetIchibanPool,
-    unlockTalent,
-    toggleTalent,
     setState,
     reorderMajorDungeon,
     reorderSubDungeon,
     moveDungeonItem,
     finalizeMajorDungeon,
-    updateQuests,
     updateSession,
     deleteSession,
-    claimDailyTalentReward,
-    claimQuestReward,
-    claimAllQuestRewards,
     saveDailyLog,
     undoDungeonDrag,
     repairStreak,
@@ -3533,7 +3017,6 @@ useCallback((amount: number) => {
     bulkCreateSessions,
     bulkDeleteSessions,
     bulkUpdateSessions,
-    combineShards,
     getNow
   };
 }

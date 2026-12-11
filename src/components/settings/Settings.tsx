@@ -128,7 +128,6 @@ export interface SettingsProps {
   getNow: () => Date;
   activeSection: string;
   setActiveSection: (sec: string) => void;
-  onTabChange?: (tab: any) => void;
   onOpenAstralArchives?: () => void;
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
@@ -139,6 +138,8 @@ export interface SettingsProps {
   onDeleteSessions?: (sessionIds: string[]) => void;
   /** Used by the duplicate audit's "adjust times" option. */
   onAdjustSessions?: (updates: { sessionId: string; timestamp: string; startTime?: string; endTime?: string }[]) => void;
+  /** Dev-only bulk clean-up: drops every coin reward attached to an expedition. */
+  onClearExpeditionCoinRewards?: () => void;
 }
 
 export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () => void }>(({
@@ -155,7 +156,6 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   getNow,
   activeSection,
   setActiveSection,
-  onTabChange,
   onOpenAstralArchives,
   triggerSyncCheck,
   isSyncing,
@@ -163,7 +163,8 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   dungeons,
   majorDungeons,
   onDeleteSessions,
-  onAdjustSessions
+  onAdjustSessions,
+  onClearExpeditionCoinRewards
 }) => {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -491,7 +492,6 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   _rewardPool={rewardPool}
                   _onUpdateRewards={onUpdateRewards}
                   onResetRewards={onResetRewards}
-                  onTabChange={onTabChange}
                 />
               )}
               {effectiveTab === 'cloud' && (
@@ -641,6 +641,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   majorDungeons={majorDungeons || []}
                   onDeleteSessions={onDeleteSessions}
                   onAdjustSessions={onAdjustSessions}
+                  onClearExpeditionCoinRewards={onClearExpeditionCoinRewards}
                 />
               )}
               {effectiveTab === 'about' && (

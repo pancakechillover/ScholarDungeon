@@ -235,7 +235,7 @@ export interface TimeBreakdownFocusItem {
   sortE: number;
   /** Wall-clock span in minutes */
   wallMins: number;
-  /** Effective focus minutes (respects includeRestTimeInTasks & pauses) */
+  /** Effective focus minutes (pauses excluded, rest never counted) */
   focusMins: number;
   tagId: string;
   tagName: string;
@@ -523,7 +523,6 @@ export function inferDayDeskBlocks(
     | 'timeBreakdownIntervalEdits'
     | 'timeSettings'
     | 'timezone'
-    | 'includeRestTimeInTasks'
   >,
   dungeons: Dungeon[],
   majorDungeons: MajorDungeon[],
@@ -534,7 +533,6 @@ export function inferDayDeskBlocks(
   const locations = getWorkstationLocations(state as AppState);
   const defaultLoc = locations[0] || 'Home';
   const dayStartHour = getDayStartHour(state.timeSettings);
-  const includeRest = !!state.includeRestTimeInTasks;
   const tz = state.timezone;
 
   const manualIntervals = parseManualIntervalsForDay(dateStr, state, defaultLoc, dayStartHour, now);
@@ -544,7 +542,7 @@ export function inferDayDeskBlocks(
     [];
 
   for (const session of daySessions) {
-    const focusMins = Math.round(getSessionEffectiveMinutes(session, includeRest));
+    const focusMins = Math.round(getSessionEffectiveMinutes(session));
     if (focusMins <= 0) continue;
 
     const endIso = getSessionEndTime(session);

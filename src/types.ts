@@ -7,7 +7,7 @@ export interface RewardCard {
   rarity: Rarity;
   type: 'coins' | 'xp' | 'item' | 'text';
   amount?: number;
-  itemType?: 'double_xp' | 'double_coin' | 'talent_shard' | 'death_defying_medal' | 'xp_bonus_percent' | 'coin_bonus_percent';
+  itemType?: 'double_xp' | 'death_defying_medal' | 'xp_bonus_percent';
   icon?: string;
   weight: number;
   limitCount?: number; // Max occurrences in the period
@@ -15,26 +15,12 @@ export interface RewardCard {
   claimHistory?: string[]; // Timestamps of claims
 }
 
-export interface Talent {
-  id: string;
-  name: string;
-  description: string;
-  branch: 'A' | 'B' | 'C';
-  tier: 1 | 2 | 3;
-  cost: number;
-  effect: string;
-  icon: string;
-  unlocked: boolean;
-  active: boolean;
-  conflictsWith?: string[];
-}
-
 export interface DungeonReward {
   type: 'talentPoint' | 'coins' | 'item' | 'text' | 'xp';
   amount: number;
   itemName?: string;
   rewardText?: string;
-  itemType?: 'double_xp' | 'double_coin' | 'talent_shard' | 'death_defying_medal' | 'xp_bonus_percent' | 'coin_bonus_percent';
+  itemType?: 'double_xp' | 'death_defying_medal' | 'xp_bonus_percent';
 }
 
 export type TagColor = 'indigo' | 'sky' | 'amber' | 'rose' | 'violet' | 'cyan' | 'teal' | 'fuchsia';
@@ -115,7 +101,7 @@ export interface RewardHistoryItem {
   timestamp: string;
   type: 'coins' | 'xp' | 'item' | 'text';
   amount?: number;
-  itemType?: 'double_xp' | 'double_coin' | 'talent_shard' | 'death_defying_medal' | 'xp_bonus_percent' | 'coin_bonus_percent' | 'talentPoint';
+  itemType?: 'double_xp' | 'death_defying_medal' | 'xp_bonus_percent' | 'talentPoint';
   redeemed: boolean;
   rewardText?: string;
   note?: string;
@@ -136,49 +122,10 @@ export interface LevelReward {
   }[];
 }
 
-export type QuestType = 'daily_sessions' | 'weekly_sessions' | 'monthly_sessions' | 'consecutive_days' | 'total_sessions';
-
-export interface QuestReward {
-  type: 'coins' | 'xp' | 'talentPoint' | 'item' | 'text';
-  amount: number;
-  itemType?: 'talent_shard' | 'death_defying_medal' | 'double_xp' | 'double_coin';
-  itemName?: string;
-  rewardText?: string;
-}
-
-export interface Quest {
-  id: string;
-  title: string;
-  description: string;
-  type: QuestType;
-  target: number;
-  progress: number;
-  reward: QuestReward;
-  rewards?: QuestReward[];
-  completed: boolean;
-  claimed?: boolean;
-  lastReset?: string;
-  order: number;
-  isAchievement: boolean;
-  isSpecial?: boolean;
-  talentRequired?: string;
-}
-
 export interface TimeSettings {
   morning: { start: number; end: number };
   afternoon: { start: number; end: number };
   night: { start: number; end: number };
-}
-
-export interface QuestHistoryItem {
-  id: string;
-  questId: string;
-  title: string;
-  type: QuestType;
-  timestamp: string;
-  rewards: QuestReward[];
-  isAchievement: boolean;
-  talentRequired?: string;
 }
 
 export interface ReflectionTemplate {
@@ -279,22 +226,23 @@ export interface AppState {
   xp: number;
   coins: number;
   talentPoints: number;
-  talentShards: number;
   deathDefyingMedals: number;
   doubleXpCards?: number; // Added
-  doubleGoldCards?: number; // Added
   doubleXpActive?: boolean; // Added
-  doubleGoldActive?: boolean; // Added
-  unlockedTalents: string[];
-  activeTalents: string[];
   currentDungeonId: string | null;
   history: StudySession[];
   rewardHistory: RewardHistoryItem[];
   transactionHistory?: Transaction[];
-  questHistory: QuestHistoryItem[];
   lastStudyDate: string | null;
   streak: number;
-  dailySessions: number;
+  /**
+   * Focused minutes logged today, against `dailyProgressGoal`.
+   *
+   * Called `dailySessions` until v1.0.0, when it had long since started holding
+   * minutes instead of a session count. Renamed rather than relabelled so no
+   * reader has to remember which unit the name is lying about.
+   */
+  dailyFocusMinutes: number;
   lastDailyReset: string | null;
   lastStartOfDayPrompt?: string | null;
   enableStartOfDayPrompt?: boolean;
@@ -302,7 +250,6 @@ export interface AppState {
   lastMonthlyReset?: string | null;
   patchedDays?: string[];
   dailyRerollUsed: boolean; // Track if Shuffler reroll was used today
-  claimedDailyTalents?: string[]; // Track which daily talents have been claimed today
   inventory: string[]; // IDs of functional cards active for next session
   userName?: string;
   userUniqueId?: string; // Random short permanent user identifier
@@ -312,22 +259,21 @@ export interface AppState {
   userAvatar?: string;
   userTitle?: string;
   todayTodos?: TodayTodo[];
-  // Quests & Achievements
-  quests: Quest[];
-  questNotificationStyle: 'red_dot' | 'popup';
-  unclaimedQuests: number;
   // Developer Mode Settings
   devModeEnabled?: boolean;
-  devBaseXP?: number;
-  devMinXP?: number;
-  devMaxXP?: number;
-  devXpMode?: 'fixed' | 'random';
-  devBaseCoins?: number;
-  devMinCoins?: number;
-  devMaxCoins?: number;
-  devCoinMode?: 'fixed' | 'random';
-  devCritChance?: number;
-  devCritMultiplier?: number;
+  /**
+   * Per-focused-minute economy. These used to be "per session" drops gated
+   * behind developer mode; the engine now scales everything by minutes, so the
+   * rate itself is the setting and it always applies.
+   */
+  xpPerMinuteMode?: 'fixed' | 'random';
+  /** XP for one focused minute in fixed mode. */
+  xpPerMinute?: number;
+  xpPerMinuteMin?: number;
+  xpPerMinuteMax?: number;
+  coinPerMinuteMode?: 'fixed' | 'random';
+  coinPerMinuteMin?: number;
+  coinPerMinuteMax?: number;
   theme?: string;
   autoTheme?: boolean;
   dayTheme?: string;
@@ -350,9 +296,17 @@ export interface AppState {
   timerBannerShortcuts?: string[];
   requireFocusConfirmation?: boolean;
   defaultOpenEndedDungeon?: boolean;
-  standardSessionMinutes?: number;
-  standardRestMinutes?: number;
-  includeRestTimeInTasks?: boolean;
+  /**
+   * Gold per focused minute. Whole numbers only; rest minutes never earn gold.
+   * Kept separate from the random-range fields so the fixed mode stays exact.
+   */
+  coinsPerFocusMinute?: number;
+  /**
+   * Focused minutes per reward chest. A pace setting, not a payout rate — gold
+   * and XP are linear in minutes either way. Absent means 25, the historic
+   * rhythm where one 25-minute block opened one chest.
+   */
+  rewardChestIntervalMinutes?: number;
   pendingRewardChest?: { session: StudySession; choices: RewardCard[]; }[];
   // Editable Pools
   rewardPoolMode?: 'fixed' | 'free'; // Added
@@ -365,12 +319,8 @@ export interface AppState {
   levelRewards?: LevelReward[];
   lastCompletionRewards?: {
     dungeonName: string;
-    type: 'dungeon' | 'quest' | 'achievement';
+    type: 'dungeon';
     rewards: DungeonReward[];
-  } | null;
-  bulkClaimResult?: {
-    items: { title: string; rewards: QuestReward[]; isAchievement: boolean }[];
-    timestamp: string;
   } | null;
   dailyLogs?: Record<string, DailyLog>;
   reflectionTemplates?: ReflectionTemplate[];
@@ -416,8 +366,10 @@ export interface AppState {
   pushSubscription?: any;
   timeSettings?: TimeSettings;
   showOtherInActivityLog?: boolean;
+  /** Per-weekday goal, in focused minutes. */
   dailyProgressGoalConfig?: Record<number, number>;
   useSameDailyProgressGoalEveryDay?: boolean;
+  /** Daily goal in focused minutes. Was a session count before v1.0.0. */
   dailyProgressGoal?: number;
   efficiencyRatingConfig?: EfficiencyRatingConfig;
   workstationLogs?: Record<string, WorkstationInterval[]>;
@@ -517,16 +469,11 @@ export interface StudySession {
   rewardName?: string;
   rewardIcon?: string;
   note?: string;
-  isCrit?: boolean;
   period?: string;
   assignedDateStr?: string;
   tags?: string[];
   /** Desk / study location where this session took place (e.g. "Home", "Lab", "Library"). */
   location?: string;
-  triggeredTalents?: {
-    flowExperience?: { xp: number; coins: number };
-    perfectTheory?: { xp: number; coins: number };
-  };
 }
 
 export interface TeamMember {

@@ -1,37 +1,29 @@
 {
-  "version": "v9.9.8",
+  "version": "v1.0.1",
   "date": "2026-12-11",
   "latestRelease": {
-    "version": "v9.9.8",
+    "version": "v1.0.1",
     "date": "2026-12-11",
-    "time": "00:15:00",
-    "title": "Version 9.9.8",
+    "time": "19:43:00",
+    "title": "Version 1.0.1 - Your Own Chest Rhythm",
     "items": [
       {
-        "category": "Record",
-        "description": "Switching the day while a journal draft was open wrote that draft onto the newly selected day. The editing session is now pinned to the day it was opened on, and moving the picker saves the draft to its own day and exits the editor."
+        "category": "Economy",
+        "description": "How often a reward chest opens is now a setting instead of a hard-wired 25 minutes. Settings → Timer → Session Reward Settings has a \"Reward Chest Interval\" field: a 90-minute session opens floor(90 / interval) chests, never fewer than one. Short intervals mean more, smaller choices; long ones mean fewer, bigger hauls."
       },
       {
-        "category": "Record",
-        "description": "Heatmap popovers can now set the mood directly: five faces, one click, without touching the rating or reflection for that day."
+        "category": "Economy",
+        "description": "This does not touch the payout. Gold and XP are still focused minutes x rate, so changing the chest interval never changes how much a minute is worth — only how often you get to pick a card."
       },
       {
-        "category": "Record",
-        "description": "Heatmap popovers also show how much of the agenda for that day got done."
+        "category": "Visual",
+        "description": "The Economy Expectation modal now models one chest at your configured interval instead of a fixed \"per 25-minute session\", and it reads the live per-minute rates rather than the deleted developer overrides."
       },
       {
-        "category": "Explore",
-        "description": "New view-settings menu on the Expedition page: hide tags (also hidden in the Agenda) and hide finished tasks. The panel hides itself with a short explanation when everything is filtered out."
-      },
-      {
-        "category": "Explore",
-        "description": "The Expedition page remembers which goals and tasks were expanded. Collapsing a branch used to be undone on the next render, so it never stuck, let alone survived a reload."
-      },
-      {
-        "category": "Agenda",
-        "description": "The agenda existed twice — one copy inside the dashboard panel and another inside Start of the Day — and every fix had to be made twice. Both now share a single implementation, and the completion rule (ticking a row is not finishing an expedition) lives in one place."
+        "category": "Internal",
+        "description": "MINUTES_PER_ROOM is now LEGACY_MINUTES_PER_SESSION, because it no longer describes anything the app measures — it converts old session counts to minutes (completed sessions, old targets, old daily goals, old expedition plans). The chest rhythm got its own named constant."
       }
     ]
   },
-  "timestamp": 1796918850870
+  "timestamp": 1796990032428
 }

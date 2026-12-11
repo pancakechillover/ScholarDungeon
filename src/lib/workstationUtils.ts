@@ -136,11 +136,11 @@ export function getEffectiveTargetFocusMinutes(
   const parsedDate = parseISO(dateStr);
   const day = isValid(parsedDate) ? parsedDate.getDay() : new Date().getDay();
   const dailyGoalCount = (state.useSameDailyProgressGoalEveryDay ?? true)
-    ? (state.dailyProgressGoal ?? 8)
-    : (state.dailyProgressGoalConfig?.[day] ?? 8);
+    ? (state.dailyProgressGoal ?? 200)
+    : (state.dailyProgressGoalConfig?.[day] ?? 200);
 
-  const pomodoroDuration = (state.standardSessionMinutes || 25) + (state.standardRestMinutes || 5);
-  const fallbackGoalMinutes = Math.max(1, dailyGoalCount * pomodoroDuration);
+  // The daily goal is expressed directly in minutes now, so no unit conversion.
+  const fallbackGoalMinutes = Math.max(1, dailyGoalCount);
 
   const mode = state.efficiencyRatingConfig?.targetTimeMode || 'workstation';
 

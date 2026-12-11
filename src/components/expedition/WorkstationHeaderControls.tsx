@@ -215,7 +215,7 @@ export const WorkstationHeaderControls: React.FC<WorkstationHeaderControlsProps>
         {/* Button 2: Workstation Details / Log View Button */}
         <button
           onClick={handleOpenDeskLog}
-          title={`Workstation Log (Today: ${formatDuration(totalDeskMinutesToday)})`}
+          title={`Workstation Log (Today: $<DurationText minutes={totalDeskMinutesToday} />)`}
           className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-slate-800 bg-slate-900/90 hover:bg-slate-800/80 text-slate-100 hover:text-white transition-all text-xs font-bold shadow-sm"
         >
           <ListChecks size={14} className="text-indigo-400 shrink-0" />

@@ -499,7 +499,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
     daySessions.forEach(s => {
       const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
-      const amount = Math.max(1, getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks));
+      const amount = Math.max(1, getSessionEffectiveMinutes(s));
       if (p in counts) {
         counts[p as keyof typeof counts] += amount;
       } else {
@@ -714,11 +714,11 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
     const xp = sessions.reduce((acc, s) => acc + (Number(s.xpEarned) || 0), 0) + 
                (dailySelectedTagIds.length === 0 ? rewards.filter(r => r.type === 'xp').reduce((acc, r) => acc + (Number(r.amount) || 0), 0) : 0);
     
-    const tasks = Math.floor(sessions.reduce((acc, s) => acc + getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks), 0));
+    const tasks = Math.floor(sessions.reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0));
     const distractions = sessions.reduce((acc, s) => acc + calculateDistractionCount(s.distractions), 0);
 
     return { coins, xp, tasks, distractions };
-  }, [getSessionsForDate, getRewardsForDate, dailyDate, state.includeRestTimeInTasks, filterSessionsByTags, dailySelectedTagIds]);
+  }, [getSessionsForDate, getRewardsForDate, dailyDate, filterSessionsByTags, dailySelectedTagIds]);
 
   const weeklyGains = useMemo(() => {
     const rangeInterval = { start: startOfDay(weekStart), end: endOfDay(weekEnd) };
@@ -733,11 +733,11 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
     const xp = periodSessions.reduce((acc, s) => acc + (Number(s.xpEarned) || 0), 0) + 
                (weeklySelectedTagIds.length === 0 ? periodRewards.filter(r => r.type === 'xp').reduce((acc, r) => acc + (Number(r.amount) || 0), 0) : 0);
     
-    const tasks = Math.floor(periodSessions.reduce((acc, s) => acc + getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks), 0));
+    const tasks = Math.floor(periodSessions.reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0));
     const distractions = periodSessions.reduce((acc, s) => acc + calculateDistractionCount(s.distractions), 0);
 
     return { coins, xp, tasks, distractions };
-  }, [weekStart, weekEnd, processedHistory, processedRewards, state.includeRestTimeInTasks, filterSessionsByTags, weeklySelectedTagIds]);
+  }, [weekStart, weekEnd, processedHistory, processedRewards, filterSessionsByTags, weeklySelectedTagIds]);
 
   const getPeriod = (date: Date) => {
     return getPeriodInfo(date).period;
@@ -755,7 +755,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
     currentDailySessions.forEach(s => {
       const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
-      const amount = Math.max(0, getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks));
+      const amount = Math.max(0, getSessionEffectiveMinutes(s));
       if (p in dailyCounts) {
         dailyCounts[p as keyof typeof dailyCounts] += amount;
       } else {
@@ -821,7 +821,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
         distractions: dailyDistractions.Other.total,
       }] : [])
     ];
-  }, [dailyDate, getSessionsForDate, ts, state.showOtherInActivityLog, state.includeRestTimeInTasks, getPeriodInfo, filterSessionsByTags, dailySelectedTagIds]);
+  }, [dailyDate, getSessionsForDate, ts, state.showOtherInActivityLog, getPeriodInfo, filterSessionsByTags, dailySelectedTagIds]);
 
   const dailySessions = getSessionsForDate(dailyDate);
   const dailyCounts = { Morning: 0, Afternoon: 0, Night: 0, Other: 0 };
@@ -918,7 +918,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
       daySessions.forEach(s => {
         const p = s.period || getPeriod(new Date(getSessionEndTime(s)));
-        const amount = Math.max(1, getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks));
+        const amount = Math.max(1, getSessionEffectiveMinutes(s));
         if (p in counts) {
           counts[p as keyof typeof counts] += amount;
         } else {
@@ -975,7 +975,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
         timestamp: date.getTime(),
       };
     });
-  }, [weeklyDays, dailyLogs, getSessionsForDate, getRewardsForDate, state.includeRestTimeInTasks, state.efficiencyRatingConfig?.ratingDisplayPreference, getPeriodInfo, filterSessionsByTags, weeklySelectedTagIds]);
+  }, [weeklyDays, dailyLogs, getSessionsForDate, getRewardsForDate, state.efficiencyRatingConfig?.ratingDisplayPreference, getPeriodInfo, filterSessionsByTags, weeklySelectedTagIds]);
 
   const isFixedYAxis = viewOpts.yAxisMaxMode === 'fixed';
 
@@ -1144,7 +1144,6 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
             majorDungeons={majorDungeons} 
             timeSettings={state.timeSettings}
             timezone={state.timezone}
-            includeRestTimeInTasks={state.includeRestTimeInTasks}
             hiddenRoutines={viewOpts.hiddenRoutines || []}
             onUpdateHiddenRoutines={onUpdateState ? (ids) => onUpdateState({ statsViewOpts: { ...viewOpts, hiddenRoutines: ids } }) : undefined}
             renderPopover={(date, routineId, onClose, mode) => (
@@ -1161,9 +1160,6 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
                 completeSession={completeSession}
                 timezone={state.timezone}
                 timeSettings={state.timeSettings}
-                includeRestTimeInTasks={state.includeRestTimeInTasks}
-                standardSessionMinutes={state.standardSessionMinutes}
-                standardRestMinutes={state.standardRestMinutes}
                 locations={getWorkstationLocations(state)}
                 defaultLocation={getEffectiveTimerLocation(state)}
                 onClose={onClose}
@@ -1292,7 +1288,6 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
           rewardPool={state.rewardPool || []}
           timeSettings={state.timeSettings}
           period={showDailySessionsPeriod}
-          includeRestTimeInTasks={state.includeRestTimeInTasks}
           tags={state.tags || []}
           onUpdateTags={(tags) => onUpdateState?.({ tags })}
           locations={getWorkstationLocations(state)}

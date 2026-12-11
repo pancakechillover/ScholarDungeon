@@ -28,7 +28,6 @@ interface RoutineDetailModalProps {
   majorDungeons: MajorDungeon[];
   timeSettings?: AppState['timeSettings'];
   timezone?: string;
-  includeRestTimeInTasks?: boolean;
   onClose: () => void;
 }
 
@@ -41,7 +40,6 @@ export const RoutineDetailModal: React.FC<RoutineDetailModalProps> = ({
   majorDungeons,
   timeSettings,
   timezone,
-  includeRestTimeInTasks,
   onClose,
 }) => {
   const todayDate = useMemo(() => {
@@ -102,7 +100,7 @@ export const RoutineDetailModal: React.FC<RoutineDetailModalProps> = ({
       const dayStr = getSessionSettlementDate(session, timeSettings, timezone);
       if (dayStr < startStr || dayStr > endStr) return;
 
-      totalDuration += getSessionEffectiveMinutes(session, !!includeRestTimeInTasks);
+      totalDuration += getSessionEffectiveMinutes(session);
 
       if (routineType === 'monthly') {
         completedPeriodsSet.add(dayStr.substring(0, 7));
@@ -147,7 +145,7 @@ export const RoutineDetailModal: React.FC<RoutineDetailModalProps> = ({
       unitPlural,
       avgUnit,
     };
-  }, [history, routine, routineType, start, end, timeSettings, timezone, includeRestTimeInTasks, dungeons]);
+  }, [history, routine, routineType, start, end, timeSettings, timezone, dungeons]);
 
   if (!routine) return null;
 

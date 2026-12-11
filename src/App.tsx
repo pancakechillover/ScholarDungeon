@@ -10,10 +10,8 @@ import {
   LayoutDashboard,
   Settings as SettingsIcon,
   Coins,
-  Network,
   Package,
   Scroll,
-  Puzzle,
   RefreshCw,
   Flame
 } from 'lucide-react';
@@ -26,7 +24,6 @@ import { ExploreView } from './components/expedition/ExploreView';
 import { WorkstationStatusChip } from './components/workstation/WorkstationStatusChip';
 import { DungeonsView } from './components/dungeons/DungeonsView';
 import { VaultView } from './components/vault/VaultView';
-import { TalentsView } from './components/talents/TalentsView';
 import { ShopView } from './components/shop/ShopView';
 import { JournalView } from './components/journal/JournalView';
 import { StatsView } from './components/record/StatsView';
@@ -37,7 +34,6 @@ import { GuideBookModal } from './components/modals/GuideModals';
 import { LevelUpModal } from './components/modals/LevelUpModal';
 import { RewardCompletionModal } from './components/modals/RewardCompletionModal';
 import { GachaResultModal } from './components/shop/GachaResultModal';
-import { BulkClaimModal } from './components/modals/BulkClaimModal';
 import { useGameState } from './hooks/useGameState';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
@@ -45,6 +41,8 @@ import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
 import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds } from './lib/utils';
 import { playSound } from './lib/sound';
+import { getSessionRateAmount } from './lib/rewardLogic';
+import { getTierTargetMinutes } from './lib/expeditionPlan';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
 import { CloudSyncModal } from './components/settings/CloudSyncModal';
 import { ScholarPassportModal } from './components/settings/ScholarPassportModal';
@@ -54,6 +52,7 @@ import { PipDutyRail } from './components/workstation/PipDutyRail';
 import { UpdateChecker } from './components/common/UpdateChecker';
 import { useHistoryRoute } from './hooks/useHistoryRoute';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { DurationText } from './components/common/DurationText';
 import { useTimerStore } from './hooks/useTimerStore';
 import { resolveAutoSyncMode } from './utils/syncMode';
 import { renderAvatar } from './components/guild/TeamModule';
@@ -118,24 +117,10 @@ function App() {
   // startup check. A refused or hanging request must not hold the page back.
   const [startOfDaySyncWaitElapsed, setStartOfDaySyncWaitElapsed] = useState(false);
   const [activeTab, setActiveTab] = useHistoryRoute(
-    ['dashboard', 'explore', 'dungeons', 'talents', 'shop', 'stats', 'journal', 'settings', 'vault', 'start-of-day', 'end-of-day'],
+    ['dashboard', 'explore', 'dungeons', 'shop', 'stats', 'journal', 'settings', 'vault', 'start-of-day', 'end-of-day'],
     'dashboard'
   );
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
-
-  useEffect(() => {
-    // Inject any custom Quest Board CSS at app startup
-    const savedCss = localStorage.getItem('questBoardCustomCss');
-    if (savedCss && savedCss.trim() !== '') {
-      let styleEl = document.getElementById('questboard-live-css');
-      if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = 'questboard-live-css';
-        document.head.appendChild(styleEl);
-      }
-      styleEl.innerHTML = savedCss;
-    }
-  }, []);
 
   useEffect(() => {
     const handleNavToExplore = () => {
@@ -314,14 +299,11 @@ function App() {
       }
     }
   };
-  const [dungeonSubTab, setDungeonSubTab] = useState<'list' | 'quests' | 'achievements'>('list');
   const [isAddingMajor, setIsAddingMajor] = useState(false);
   const [isDungeonEditMode, setIsDungeonEditMode] = useState(false);
-  const [isAddingQuest, setIsAddingQuest] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showTopStreakModal, setShowTopStreakModal] = useState(false);
   const [showXpTooltip, setShowXpTooltip] = useState(false);
-  const [showTalentTooltip, setShowTalentTooltip] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     return localStorage.getItem('sidebar_collapsed') === 'true';
   });
@@ -429,8 +411,6 @@ function App() {
     completeSession, 
     drawGacha,
     resetIchibanPool,
-    unlockTalent, 
-    toggleTalent,
     setState,
     reorderMajorDungeon,
     reorderSubDungeon,
@@ -438,19 +418,15 @@ function App() {
     finalizeMajorDungeon: finalizeMajorDungeonBase,
     updateSession,
     deleteSession,
-    claimDailyTalentReward,
-    claimQuestReward,
     saveDailyLog,
     purchaseShopItem,
     forceCompleteSubDungeon,
-    claimAllQuestRewards,
     undoDungeonDrag,
     saveDungeonHistory,
     dungeonHistory,
     bulkCreateSessions,
     bulkDeleteSessions,
     bulkUpdateSessions,
-    combineShards,
     repairStreak,
     selectReward,
     resetLootPool,
@@ -1149,99 +1125,99 @@ function App() {
   );
 
   // The header widget and the floating timer each used to do this arithmetic
-  // themselves, and only one of them remembered the rest-time setting.
+  // themselves. Progress is minutes now, so there is one number to agree on.
   const currentDungeonProgress = useMemo(
-    () => getDungeonProgress(currentDungeon, dungeons, state),
-    [
-      currentDungeon,
-      dungeons,
-      state.standardSessionMinutes,
-      state.standardRestMinutes,
-      state.includeRestTimeInTasks,
-    ]
+    () => getDungeonProgress(currentDungeon, dungeons),
+    [currentDungeon, dungeons]
   );
 
+  /**
+   * Preview of the next session's payout.
+   *
+   * Everything is per focused minute, so the numbers here are the session
+   * length (the timer's current duration) times the configured rate. Inventory
+   * buffs still multiply XP, because they are rewards rather than rules.
+   */
   const nextSessionStats = useMemo(() => {
-    let xp = 100;
-    let minXP = 100;
-    let maxXP = 100;
-    let minCoins = 5;
-    let maxCoins = 15;
+    const minutes = Math.max(1, focusDuration || 25);
+    const xpCfg = {
+      mode: state.xpPerMinuteMode,
+      value: state.xpPerMinute ?? 1,
+      min: state.xpPerMinuteMin ?? 1,
+      max: state.xpPerMinuteMax ?? 3,
+    };
+    const coinCfg = {
+      mode: state.coinPerMinuteMode,
+      value: state.coinsPerFocusMinute ?? 1,
+      min: state.coinPerMinuteMin ?? 1,
+      max: state.coinPerMinuteMax ?? 3,
+    };
 
-    if (state.devModeEnabled) {
-      if (state.devXpMode === 'random') {
-        minXP = state.devMinXP ?? 50;
-        maxXP = state.devMaxXP ?? 150;
-      } else {
-        xp = state.devBaseXP ?? 100;
-        minXP = maxXP = xp;
-      }
+    const xpBaseMin = getSessionRateAmount(minutes, { ...xpCfg, mode: 'fixed' }, 1);
+    const xpBaseMax = xpCfg.mode === 'random' ? getSessionRateAmount(minutes, { ...xpCfg, value: xpCfg.max }, 3) : xpBaseMin;
+    const coinBaseMin = getSessionRateAmount(minutes, { ...coinCfg, mode: 'fixed' }, 1);
+    const coinBaseMax = coinCfg.mode === 'random' ? getSessionRateAmount(minutes, { ...coinCfg, value: coinCfg.max }, 3) : coinBaseMin;
 
-      if (state.devCoinMode === 'fixed') {
-        minCoins = maxCoins = state.devBaseCoins ?? 10;
-      } else {
-        minCoins = state.devMinCoins ?? 5;
-        maxCoins = state.devMaxCoins ?? 15;
-      }
-    }
+    let xp = xpBaseMin;
+    let minXP = xpBaseMin;
+    let maxXP = xpBaseMax;
+    let minCoins = coinBaseMin;
+    let maxCoins = coinBaseMax;
 
     const breakdown: { source: string; xpEffect?: string; coinEffect?: string }[] = [];
-    breakdown.push({ 
-      source: 'Base Reward', 
-      xpEffect: minXP === maxXP ? `+${minXP}` : `+${minXP}-${maxXP}`, 
-      coinEffect: minCoins === maxCoins ? `+${minCoins}` : `+${minCoins}-${maxCoins}` 
+    breakdown.push({
+      source: `Base Reward (${minutes}m)`,
+      xpEffect: minXP === maxXP ? `+${minXP}` : `+${minXP}-${maxXP}`,
+      coinEffect: minCoins === maxCoins ? `+${minCoins}` : `+${minCoins}-${maxCoins}`
     });
 
-    const activeTalents = state.activeTalents || [];
-    if (activeTalents.includes('a1')) {
-      xp *= 1.1; // only accurately shown if fixed, but display is abstract enough
-      minXP *= 1.1;
-      maxXP *= 1.1;
-      breakdown.push({ source: 'Talent: Mind Lubrication', xpEffect: '+10%' });
-    }
-    if (activeTalents.includes('b1')) {
-      minCoins *= 1.15;
-      maxCoins *= 1.15;
-      breakdown.push({ source: 'Talent: Alchemy', coinEffect: '+15%' });
-    }
-    if (activeTalents.includes('c3')) {
-      const critChance = state.devModeEnabled ? (state.devCritChance ?? 0.05) : 0.05;
-      const critMult = state.devModeEnabled ? (state.devCritMultiplier ?? 5) : 5;
-      breakdown.push({ source: 'Talent: Critical Intuition', coinEffect: `${critChance * 100}% chance for x${critMult}` });
-    }
-    
     // Inventory
     (state.inventory || []).forEach(cardId => {
       const card = (state.rewardPool || []).find(c => c.id === cardId);
       if (card && card.type === 'item') {
         if (card.itemType === 'xp_bonus_percent') {
           xp *= (1 + (card.amount || 0) / 100);
+          minXP *= (1 + (card.amount || 0) / 100);
+          maxXP *= (1 + (card.amount || 0) / 100);
           breakdown.push({ source: `Card: ${card.name}`, xpEffect: `+${card.amount}%` });
-        }
-        if (card.itemType === 'coin_bonus_percent') {
-          minCoins *= (1 + (card.amount || 0) / 100);
-          maxCoins *= (1 + (card.amount || 0) / 100);
-          breakdown.push({ source: `Card: ${card.name}`, coinEffect: `+${card.amount}%` });
         }
         if (card.itemType === 'double_xp') {
           xp *= 2;
+          minXP *= 2;
+          maxXP *= 2;
           breakdown.push({ source: `Card: ${card.name}`, xpEffect: 'x2' });
-        }
-        if (card.itemType === 'double_coin') {
-          minCoins *= 2;
-          maxCoins *= 2;
-          breakdown.push({ source: `Card: ${card.name}`, coinEffect: 'x2' });
         }
       }
     });
 
     return { xp: Math.floor(xp), minCoins: Math.ceil(minCoins), maxCoins: Math.ceil(maxCoins), breakdown };
-  }, [state.devModeEnabled, state.devBaseXP, state.devXpMode, state.devMinXP, state.devMaxXP, state.devCoinMode, state.devBaseCoins, state.devMinCoins, state.devMaxCoins, state.activeTalents, state.dailySessions, state.streak, state.inventory, state.rewardPool]);
+  }, [focusDuration, state.xpPerMinuteMode, state.xpPerMinute, state.xpPerMinuteMin, state.xpPerMinuteMax, state.coinPerMinuteMode, state.coinsPerFocusMinute, state.coinPerMinuteMin, state.coinPerMinuteMax, state.dailyFocusMinutes, state.streak, state.inventory, state.rewardPool]);
 
   const finalizeMajorDungeon = (id: string) => {
     finalizeMajorDungeonBase(id);
     setHasUnsyncedChanges(true);
   };
+
+  /**
+   * Dev tool: strip coin rewards from every expedition.
+   *
+   * New expeditions ship without a default payout, but anything created before
+   * v1.0.0 still carries the old 100-coin bonus and any hand-added coin reward.
+   * Clearing them one dungeon at a time is tedious, so this sweeps both lists:
+   * the structured `rewards` array and the legacy `rewardCoins` field.
+   */
+  const clearExpeditionCoinRewards = useCallback(() => {
+    const keepNonCoin = (rewards?: DungeonReward[]) => (rewards || []).filter((r) => r.type !== 'coins');
+    setDungeons((prev) => prev.map((d) => ({
+      ...d,
+      rewards: keepNonCoin(d.rewards),
+      rewardCoins: 0,
+    })));
+    setMajorDungeons((prev) => prev.map((m) => ({
+      ...m,
+      rewards: keepNonCoin(m.rewards),
+    })));
+  }, [setDungeons, setMajorDungeons]);
 
   const archiveMajorDungeon = useCallback((id: string) => {
     setMajorDungeons(prev => prev.map(m => m.id === id ? { ...m, status: 'archived' } : m));
@@ -1391,7 +1367,7 @@ function App() {
         // it whenever the target length or the open-ended flag changes. Progress
         // is left exactly as it was — only the verdict is recomputed.
         if (!needsResumeReset && (updates.targetMinutes !== undefined || updates.isOpenEnded !== undefined)) {
-          const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes: state.standardSessionMinutes, standardRestMinutes: state.standardRestMinutes, includeRestTimeInTasks: state.includeRestTimeInTasks });
+          const timePerRoom = getSessionUnitMinutes();
           const verdict = recomputeDungeonCompletion(newSub, timePerRoom);
           newSub.status = verdict.status;
           newSub.completedAt = verdict.completedAt;
@@ -1495,9 +1471,6 @@ function App() {
   };
 
 
-  const unclaimedQuestsCount = (state.quests || []).filter(q => !q.isAchievement && q.completed && !q.claimed).length;
-  const unclaimedAchievementsCount = (state.quests || []).filter(q => q.isAchievement && q.completed && !q.claimed).length;
-
   // Both Explore and Journal take the whole screen; the global sidebar would
   // otherwise eat 256px of a page that is itself a workspace.
   // Every full-screen page owns the whole viewport; the rail would eat 256px of
@@ -1513,7 +1486,6 @@ function App() {
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
     { id: 'dungeons', label: 'Dungeons', icon: Sword },
     { id: 'explore', label: 'Explore', icon: TimerIcon },
-    { id: 'talents', label: 'Talents', icon: Network },
     { id: 'shop', label: 'Merchant', icon: ShoppingBag },
     { id: 'vault', label: 'Vault', icon: Package },
     { id: 'stats', label: 'Record', icon: BarChart3 },
@@ -1777,7 +1749,6 @@ function App() {
               label={item.label} 
               collapsed={isSidebarCollapsed}
               showDot={
-                (item.id === 'dungeons' && state.unclaimedQuests > 0 && state.questNotificationStyle === 'red_dot') ||
                 (item.id === 'explore' && isTimerActive) ||
                 (item.id === 'dashboard' && hasUnreadFellowship)
               }
@@ -1837,17 +1808,14 @@ function App() {
                   <span className="text-[9px] text-slate-600 tabular-nums shrink-0 inline-flex items-center">
                     {currentDungeonProgress.isOpenEnded ? (
                       <>
-                        <span className="font-bold">{Math.round(currentDungeonProgress.completedMinutes)}</span>
-                        <span className="font-medium">m</span>
+                        <DurationText minutes={currentDungeonProgress.completedMinutes} />
                         <span className="ml-1 font-medium">focused</span>
                       </>
                     ) : (
                       <>
-                        <span className="font-bold">{Math.round(currentDungeonProgress.completedMinutes)}</span>
-                        <span className="font-medium">m</span>
-                        <span className="mx-0.5 opacity-60">/</span>
-                        <span className="font-bold">{Math.round(currentDungeonProgress.targetMinutes)}</span>
-                        <span className="font-medium">m</span>
+                        <DurationText minutes={currentDungeonProgress.completedMinutes} />
+                        <span className="mx-1 opacity-55">/</span>
+                        <DurationText minutes={currentDungeonProgress.targetMinutes} />
                       </>
                     )}
                   </span>
@@ -2018,53 +1986,10 @@ function App() {
             )}
 
 
-            {/* Talent Shards and Scrolls */}
-            <div className="relative flex items-center shrink-0">
-              <div 
-                className="flex items-center cursor-pointer hover:bg-white/5 active:scale-95 transition-all p-1 -m-1 rounded-lg space-x-2 sm:space-x-3" 
-                onClick={() => setShowTalentTooltip(!showTalentTooltip)}
-              >
-                <div className="hidden xl:flex items-center space-x-1.5 shrink-0" title="Talent Shards">
-                  <Puzzle className="text-amber-400" size={14} />
-                  <span className="font-bold text-white text-sm">{state.talentShards}<span className="text-slate-500 text-xs">/3</span></span>
-                </div>
-                <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0" title="Talent Scrolls">
-                  <Scroll className="text-emerald-400 shrink-0" size={14} />
-                  <span className="font-bold text-white text-xs sm:text-sm">{state.talentPoints}</span>
-                </div>
-              </div>
-
-              {/* Tooltip on Click */}
-              <div className={cn(
-                "absolute top-[calc(100%+0.5rem)] right-0 sm:left-1/2 sm:-translate-x-1/2 p-3 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.5)] transition-all duration-200 z-50 origin-top min-w-[200px]",
-                showTalentTooltip ? "opacity-100 scale-100 pointer-events-auto" : "opacity-0 scale-95 pointer-events-none"
-              )}>
-                <div className="flex flex-col gap-3 text-left">
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-300">Talent Shards</span>
-                      <div className="flex items-center gap-1.5">
-                        <Puzzle className="text-amber-400" size={12} />
-                        <span className="text-sm font-bold text-white">{state.talentShards}<span className="text-xs text-slate-500">/3</span></span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] text-slate-500 leading-relaxed max-w-[200px] whitespace-normal">Combine 3 Talent Shards to forge 1 unified Talent Scroll.</span>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (state.talentShards >= 3) {
-                         combineShards();
-                         playSound('redeem', state.soundVolume, state.soundEnabled);
-                      }
-                    }}
-                    disabled={state.talentShards < 3}
-                    className={cn("w-full py-2 rounded-lg text-xs font-bold transition-all", state.talentShards >= 3 ? "bg-indigo-600 text-white hover:bg-indigo-500 active:scale-95" : "bg-slate-800 text-slate-500 cursor-not-allowed")}
-                  >
-                    Combine Shards
-                  </button>
-                </div>
-              </div>
+            {/* Talent Scrolls — still granted on level up, no tree to spend them in yet */}
+            <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0" title="Talent Scrolls">
+              <Scroll className="text-emerald-400 shrink-0" size={14} />
+              <span className="font-bold text-white text-xs sm:text-sm">{state.talentPoints}</span>
             </div>
 
             {/* Coins */}
@@ -2168,20 +2093,18 @@ function App() {
                   
                   if (plan.reward.amount > 0) newMajor.rewards?.push({ type: 'coins', amount: plan.reward.amount });
                   if (plan.reward.xp > 0) newMajor.rewards?.push({ type: 'xp', amount: plan.reward.xp });
-                  if (plan.reward.shards > 0) newMajor.rewards?.push({ type: 'item', itemType: 'talent_shard', amount: plan.reward.shards });
 
                   const newSubs: Dungeon[] = plan.tiers.map(tier => {
                     const subRewards: DungeonReward[] = [];
                     if (tier.reward.amount > 0) subRewards.push({ type: 'coins', amount: tier.reward.amount });
                     if (tier.reward.xp > 0) subRewards.push({ type: 'xp', amount: tier.reward.xp });
-                    if (tier.reward.shards > 0) subRewards.push({ type: 'item', itemType: 'talent_shard', amount: tier.reward.shards });
 
                     return {
                       id: generateId(),
                       parentId: majorId,
                       name: tier.name,
                       description: tier.requirement,
-                      targetMinutes: (tier.sessions || 1) * getSessionUnitMinutes(state),
+                      targetMinutes: getTierTargetMinutes(tier),
                       totalFocusTime: 0,
                       rewardCoins: tier.reward.amount || 0,
                       rewardXP: tier.reward.xp || 0,
@@ -2252,7 +2175,6 @@ function App() {
                  handleTimerCustomChange={handleTimerCustomChange}
                  activeTab={activeTab}
                  setActiveTab={setActiveTab}
-                 setDungeonSubTab={setDungeonSubTab}
                  isFullscreenExplore={isFullscreenExplore}
                  setIsFullscreenExplore={setIsFullscreenExplore}
                  _showCoinRain={showCoinRain}
@@ -2265,7 +2187,6 @@ function App() {
                  syncToCloud={syncToCloud}
                  updateSession={updateSession}
                  deleteSession={deleteSession}
-                 claimDailyTalentReward={claimDailyTalentReward}
                  bulkCreateSessions={bulkCreateSessions}
                  bulkDeleteSessions={bulkDeleteSessions}
                  bulkUpdateSessions={bulkUpdateSessions}
@@ -2275,9 +2196,7 @@ function App() {
                  canPip={canPip}
                  _isPWA={isPWA}
                  _isDesktop={isDesktop}
-                 unclaimedQuestsCount={unclaimedQuestsCount}
-                 unclaimedAchievementsCount={unclaimedAchievementsCount}
-                 openTimerSettings={() => {
+                   openTimerSettings={() => {
                    setActiveSettingsSection('timer');
                    setActiveTab('settings');
                  }}
@@ -2299,18 +2218,12 @@ function App() {
                 state={state}
                 dungeons={dungeons}
                 majorDungeons={majorDungeons}
-                dungeonSubTab={dungeonSubTab}
-                setDungeonSubTab={setDungeonSubTab}
                 isDungeonEditMode={isDungeonEditMode}
                 setIsDungeonEditMode={setIsDungeonEditMode}
                 isAddingMajor={isAddingMajor}
                 setIsAddingMajor={setIsAddingMajor}
-                isAddingQuest={isAddingQuest}
-                setIsAddingQuest={setIsAddingQuest}
                 isArchiveView={isArchiveView}
                 setIsArchiveView={setIsArchiveView}
-                unclaimedQuestsCount={unclaimedQuestsCount}
-                unclaimedAchievementsCount={unclaimedAchievementsCount}
                 setState={setState}
                 handleCreateMajor={handleCreateMajor}
                 handleCreateSub={handleCreateSub}
@@ -2329,21 +2242,6 @@ function App() {
                 finalizeMajorDungeon={finalizeMajorDungeon}
                 archiveMajorDungeon={archiveMajorDungeon}
                 forceCompleteSubDungeon={forceCompleteSubDungeon}
-                claimQuestReward={claimQuestReward}
-                claimAllQuestRewards={claimAllQuestRewards}
-                questHistory={state.questHistory}
-              />
-            )}
-
-            {activeTab === 'talents' && (
-              <TalentsView 
-                state={state}
-                unlockTalent={unlockTalent}
-                toggleTalent={toggleTalent}
-                openGuideBook={(chapter) => {
-                  setGuideInitialPage(chapter || 0);
-                  setShowGuideBook(true);
-                }}
               />
             )}
 
@@ -2451,7 +2349,6 @@ function App() {
                 getNow={getNow}
                 activeSection={activeSettingsSection}
                 setActiveSection={setActiveSettingsSection}
-                onTabChange={setActiveTab}
                 onOpenAstralArchives={() => setShowCloudSync(true)}
                 isSyncing={isSyncing}
                 hasUnsyncedChanges={hasUnsyncedChanges}
@@ -2472,6 +2369,7 @@ function App() {
                     }
                   )
                 }
+                onClearExpeditionCoinRewards={clearExpeditionCoinRewards}
                 triggerSyncCheck={(force) => {
                   if (force) setShowCloudSync(true);
                   checkCloudSync(force);
@@ -2535,13 +2433,12 @@ function App() {
       <RewardCompletionModal 
         rewardData={state.lastCompletionRewards}
         onClose={() => setState(s => ({ ...s, lastCompletionRewards: null }))}
-        onNavigate={(tab, subTab) => {
+        onNavigate={(tab) => {
           if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => {});
           }
           setIsFullscreenExplore(false);
           setActiveTab(tab as any);
-          if (subTab) setDungeonSubTab(subTab as any);
           setState(s => ({ ...s, lastCompletionRewards: null }));
         }}
       />
@@ -2558,7 +2455,6 @@ function App() {
                 icon={<item.icon size={22} />} 
                 label={item.label}
                 showDot={
-                  (item.id === 'dungeons' && state.unclaimedQuests > 0 && state.questNotificationStyle === 'red_dot') ||
                   (item.id === 'explore' && isTimerActive) ||
                   (item.id === 'dashboard' && hasUnreadFellowship)
                 }
@@ -2667,11 +2563,8 @@ function App() {
             }, 250);
           }
         }}
-        onTabChange={(tab, subTab) => {
+        onTabChange={(tab) => {
           setActiveTab(tab);
-          if (subTab && tab === 'dungeons') {
-            setDungeonSubTab(subTab as any);
-          }
           setShowGuideBook(false);
         }}
       />
@@ -2730,13 +2623,6 @@ function App() {
             />
           )}
 
-          {state.bulkClaimResult && (
-            <BulkClaimModal 
-              isOpen={!!state.bulkClaimResult}
-              result={state.bulkClaimResult}
-              onClose={() => setState(prev => ({ ...prev, bulkClaimResult: null }))}
-            />
-          )}
         </AnimatePresence>,
         document.body
       )}

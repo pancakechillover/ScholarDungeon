@@ -28,7 +28,6 @@ interface RoutineTrackerProps {
   majorDungeons?: MajorDungeon[];
   timeSettings?: AppState['timeSettings'];
   timezone?: string;
-  includeRestTimeInTasks?: boolean;
   renderPopover?: (date: Date, routineId: string, onClose?: () => void, mode?: RoutineTrackerMode) => React.ReactNode;
   hiddenRoutines?: string[];
   onUpdateHiddenRoutines?: (hiddenIds: string[]) => void;
@@ -40,7 +39,6 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
   majorDungeons = [],
   timeSettings,
   timezone,
-  includeRestTimeInTasks,
   renderPopover,
   hiddenRoutines = [],
   onUpdateHiddenRoutines,
@@ -453,7 +451,6 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
           majorDungeons={majorDungeons}
           timeSettings={timeSettings}
           timezone={timezone}
-          includeRestTimeInTasks={includeRestTimeInTasks}
           onClose={() => setDetailRoutineId(null)}
         />
       )}

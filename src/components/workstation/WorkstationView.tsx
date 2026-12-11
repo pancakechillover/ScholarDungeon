@@ -35,6 +35,7 @@ import {
 import { playSound } from '../../lib/sound';
 import { useWorkstation } from '../../hooks/useWorkstation';
 import { DatePicker } from '../common/DatePicker';
+import { DurationText } from '../common/DurationText';
 import { LocationIcon } from './LocationIcon';
 import { ManageLocationsModal } from './ManageLocationsModal';
 
@@ -101,7 +102,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
       const endIso = getSessionEndTime(s);
       return endIso && getSettlementDay(new Date(endIso), state.timeSettings) === selectedDate;
     })
-    .reduce((acc, s) => acc + getSessionEffectiveMinutes(s, state.includeRestTimeInTasks ?? false), 0);
+    .reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0);
 
   const totalPresenceMinutes = getWorkstationTotalMinutes(selectedDate, state, now);
 
@@ -770,13 +771,11 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   let totalDiff = (eH * 60 + eM) - (sH * 60 + sM);
                   const isCrossDay = totalDiff <= 0;
                   if (isCrossDay) totalDiff += 24 * 60;
-                  const durH = Math.floor(totalDiff / 60);
-                  const durM = totalDiff % 60;
                   return (
                     <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-xs font-mono">
                       <span className="text-slate-400 font-sans font-semibold">Calculated Duration:</span>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-indigo-400">{durH}h {durM}m</span>
+                        <span className="font-bold text-indigo-400"><DurationText minutes={totalDiff} /></span>
                         <span className="text-[11px] text-slate-500 font-sans">
                           ({formStartTime} → {formEndTime}{isCrossDay ? ' +1 day' : ''})
                         </span>

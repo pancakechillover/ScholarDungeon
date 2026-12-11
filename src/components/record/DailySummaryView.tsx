@@ -34,6 +34,7 @@ import { MoodSelector } from '../common/MoodSelector';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
 import { StarRating } from '../common/StarRating';
 import { useEditorTypography, getTitleFontSize } from '../../hooks/useEditorTypography';
+import { DurationText } from '../common/DurationText';
 
 interface DailySummaryViewProps {
   state: AppState;
@@ -142,7 +143,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     
     const goldEarned = sessionsToday.reduce((sum, s) => sum + s.coinsEarned, 0);
     const xpEarned = sessionsToday.reduce((sum, s) => sum + s.xpEarned, 0);
-    const effectiveMinutes = sessionsToday.reduce((sum, s) => sum + getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks), 0);
+    const effectiveMinutes = sessionsToday.reduce((sum, s) => sum + getSessionEffectiveMinutes(s), 0);
     
     const levelsGained = rewardsToday.filter(r => r.source === 'LevelUp').length;
     
@@ -152,9 +153,6 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
 
     const completedDungeonsCount = dungeons.filter(d => d.status === 'completed' && d.completedAt && getAssignedDate(new Date(d.completedAt)) === today.dateString).length;
     const completedMajorsCount = majorDungeons.filter(m => m.status === 'completed' && m.completedAt && getAssignedDate(new Date(m.completedAt)) === today.dateString).length;
-    
-    const questsCompletedToday = state.quests.filter(q => q.completed && !q.isAchievement && q.lastReset && getAssignedDate(new Date(q.lastReset)) === today.dateString).length;
-    const achievementsCompletedToday = state.quests.filter(q => q.completed && q.isAchievement && q.lastReset && getAssignedDate(new Date(q.lastReset)) === today.dateString).length;
 
     const itemsBought = rewardsToday.filter(r => r.source === 'Shop');
     const itemsGacha = rewardsToday.filter(r => r.source === 'Gacha');
@@ -165,8 +163,8 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     const day = days.indexOf(dateStr);
     
     const dailyGoal = state.useSameDailyProgressGoalEveryDay ?? true 
-      ? (state.dailyProgressGoal ?? 8) 
-      : (state.dailyProgressGoalConfig?.[day] ?? 8);
+      ? (state.dailyProgressGoal ?? 200) 
+      : (state.dailyProgressGoalConfig?.[day] ?? 200);
 
     const getSessionDistractionCount = (distractions?: any): number => {
       if (!distractions) return 0;
@@ -177,7 +175,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     const totalDistractions = sessionsToday.reduce((sum, s) => sum + getSessionDistractionCount(s.distractions), 0);
 
     return {
-      sessions: state.dailySessions,
+      sessions: state.dailyFocusMinutes,
       effectiveMinutes,
       totalDistractions,
       gold: goldEarned,
@@ -186,8 +184,6 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
       highTier: highTierItems,
       streak: state.streak,
       dungeons: completedDungeonsCount + completedMajorsCount,
-      quests: questsCompletedToday,
-      achievements: achievementsCompletedToday,
       bought: itemsBought,
       gacha: itemsGacha,
       dailyGoal
@@ -378,8 +374,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
           {/* Daily Progress */}
           <div className="bg-slate-950/50 rounded-2xl border border-slate-800 p-3 sm:p-4">
             {(() => {
-              const pomodoroDuration = (state.standardSessionMinutes || 25) + (state.standardRestMinutes || 5);
-              const dailyGoalInMinutes = dailyStats.dailyGoal * pomodoroDuration;
+              const dailyGoalInMinutes = dailyStats.dailyGoal;
               return (
                 <>
                   <div className="flex items-center justify-between mb-2.5">
@@ -387,7 +382,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                       <Target size={16} className="text-indigo-400" /> Daily Progress
                     </h3>
                     <span className="text-xs font-bold text-slate-400">
-                      {formatDuration(dailyStats.effectiveMinutes)} <span className="text-slate-600">/</span> {formatDuration(dailyGoalInMinutes)}
+                      <DurationText minutes={dailyStats.effectiveMinutes} /> <span className="text-slate-600">/</span> <DurationText minutes={dailyGoalInMinutes} />
                     </span>
                   </div>
                   <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
@@ -435,14 +430,14 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                       <StatCard icon={Calendar} label="Streak" value={`${dailyStats.streak} Days`} color="text-orange-400" />
                     </div>
 
-                    {(dailyStats.levels > 0 || dailyStats.quests > 0 || dailyStats.achievements > 0 || dailyStats.dungeons > 0) && (
+                    {(dailyStats.levels > 0 || dailyStats.dungeons > 0) && (
                       <div className="grid grid-cols-2 gap-3 sm:gap-4">
                         {dailyStats.levels > 0 && <StatCard icon={Trophy} label="Levels" value={`+${dailyStats.levels}`} color="text-rose-400" />}
-                        {(dailyStats.quests > 0 || dailyStats.achievements > 0 || dailyStats.dungeons > 0) && (
+                        {dailyStats.dungeons > 0 && (
                           <StatCard 
                             icon={Target} 
                             label="Completed" 
-                            value={`${dailyStats.quests + dailyStats.achievements + dailyStats.dungeons}`} 
+                            value={`${dailyStats.dungeons}`} 
                             color="text-blue-400" 
                           />
                         )}

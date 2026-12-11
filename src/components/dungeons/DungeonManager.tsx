@@ -4,7 +4,7 @@ import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react'
 import { Dungeon, MajorDungeon, DungeonReward, Tag, TagColor } from '../../types';
 import { Plus, Target, Sword, CheckCircle2, ChevronRight, Trash2, ChevronDown, Gift, X, Edit2, Coins, Zap, Trophy, Square, CheckSquare, Archive, Search, Calendar, GripVertical, Scroll, RefreshCcw, PauseCircle, PlayCircle, ArrowUp, ArrowDown, ArrowUpToLine, Tags, FolderInput, MapPin } from 'lucide-react';
 import { RowActionsMenu } from './RowActionsMenu';
-import { cn, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getNextRoutineResetDate, isDungeonRoutinePaused } from '../../lib/utils';
+import { cn, formatDuration, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getNextRoutineResetDate, isDungeonRoutinePaused } from '../../lib/utils';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { PresetControl, getAutoLoadedPreset } from '../dashboard/PresetControl';
@@ -14,6 +14,7 @@ import { LocationIcon } from '../workstation/LocationIcon';
 import { DEFAULT_WORKSTATION_LOCATIONS, getInheritedDungeonLocation } from '../../lib/workstationUtils';
 import { getInheritedTagIds, getEffectiveDungeonTagIds, canMoveSubDungeonToParent, generateTagId } from '../../lib/tags';
 import { useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
+import { DurationText } from '../common/DurationText';
 import { format } from 'date-fns';
 
 const EXPANDED_MAJORS_KEY = 'expedition_expanded_majors';
@@ -241,9 +242,6 @@ interface DungeonManagerProps {
   onUpdateTags?: (tags: Tag[]) => void;
   onOpenTagManager?: () => void;
   currentDungeonId: string | null;
-  standardSessionMinutes?: number;
-  standardRestMinutes?: number;
-  includeRestTimeInTasks?: boolean;
   isAddingMajor: boolean;
   setIsAddingMajor: (val: boolean) => void;
   onSelect: (id: string) => void;
@@ -277,9 +275,6 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   onUpdateTags,
   onOpenTagManager,
   currentDungeonId,
-  standardSessionMinutes = 25,
-  standardRestMinutes = 5,
-  includeRestTimeInTasks = false,
   defaultOpenEndedDungeon,
   isAddingMajor,
   setIsAddingMajor,
@@ -365,7 +360,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   const [newMajor, setNewMajor] = useState({ 
     name: '', 
     description: '', 
-    rewards: [{ type: 'coins', amount: 100 }] as DungeonReward[],
+    rewards: [] as DungeonReward[],
     isRoutine: false,
     routineType: 'daily' as 'daily' | 'weekly' | 'monthly',
     deadline: undefined as string | undefined,
@@ -380,7 +375,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     rewardCoins: 0,
     rewardXP: 0,
     rewardText: '',
-    rewards: [{ type: 'coins', amount: 100 }] as DungeonReward[],
+    rewards: [] as DungeonReward[],
     isLongTerm: false,
     isRoutine: false,
     routineType: 'daily' as 'daily' | 'weekly' | 'monthly',
@@ -482,7 +477,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       setNewMajor({ 
         name: '', 
         description: '', 
-        rewards: [{ type: 'coins', amount: 100 }],
+        rewards: [],
         isRoutine: false,
         routineType: 'daily',
         deadline: undefined,
@@ -499,7 +494,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         setNewMajor({
           name: '',
           description: preset.description || '',
-          rewards: preset.rewards || [{ type: 'coins', amount: 100 }],
+          rewards: preset.rewards || [],
           isRoutine: preset.isRoutine || false,
           routineType: preset.routineType || 'daily',
           deadline: undefined,
@@ -512,7 +507,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       setNewMajor({
         name: '',
         description: '',
-        rewards: [{ type: 'coins', amount: 100 }],
+        rewards: [],
         isRoutine: false,
         routineType: 'daily',
         deadline: undefined,
@@ -529,12 +524,12 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         setNewSub({
           name: '',
           description: preset.description || '',
-          targetMinutes: preset.targetMinutes || preset.totalSessions * (getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks })) || 60,
+          targetMinutes: preset.targetMinutes || preset.totalSessions * (getSessionUnitMinutes()) || 60,
           isOpenEnded: defaultOpenEndedDungeon || false,
           rewardCoins: preset.rewardCoins || 0,
           rewardXP: preset.rewardXP || 0,
           rewardText: preset.rewardText || '',
-          rewards: preset.rewards || [{ type: 'coins', amount: 100 }],
+          rewards: preset.rewards || [],
           isLongTerm: preset.isLongTerm || false,
           isRoutine: preset.isRoutine || false,
           routineType: preset.routineType || 'daily',
@@ -553,7 +548,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         rewardCoins: 0,
         rewardXP: 0,
         rewardText: '',
-        rewards: [{ type: 'coins', amount: 100 }],
+        rewards: [],
         isLongTerm: false,
         isRoutine: false,
         routineType: 'daily',
@@ -726,7 +721,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
           const hasChildren = dungeons.some(d => d.parentId === sub.id);
           const isExpanded = expandedSubDungeons.includes(sub.id);
           const currentDepth = getSubDungeonDepth(sub.id);
-          const timePerRoomRow = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
+          const timePerRoomRow = getSessionUnitMinutes();
           const stats = getDungeonHierarchyStats(sub.id, dungeons, timePerRoomRow);
 
           return (
@@ -879,19 +874,12 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 <div className="flex items-center gap-2 md:gap-3 shrink-0">
                   <div className="hidden sm:flex items-center gap-2 opacity-85">
                     {(() => {
-                      const formatTime = (mins: number) => {
-                        if (mins < 60) return <>{Math.floor(mins)}<span className="text-[9px] opacity-70 ml-[1px]">m</span></>;
-                        const h = Math.floor(mins / 60);
-                        const m = Math.floor(mins % 60);
-                        return m > 0 
-                          ? <>{h}<span className="text-[9px] opacity-70 ml-[1px]">h</span> {m}<span className="text-[9px] opacity-70 ml-[1px]">m</span></>
-                          : <>{h}<span className="text-[9px] opacity-70 ml-[1px]">h</span></>;
-                      };
+                      const formatTime = (mins: number) => <DurationText minutes={mins} />;
 
                       if (stats.isOpenEnded) {
                         return (
-                          <span className="text-[10px] font-bold text-slate-400 tabular-nums flex items-center justify-start w-20 font-mono whitespace-nowrap overflow-hidden text-ellipsis mr-auto">
-                            {Math.round(stats.completedMinutes)}m focused
+                          <span className="text-[10px] font-bold text-slate-400 tabular-nums flex items-center justify-start w-[5.9rem] font-mono whitespace-nowrap overflow-hidden text-ellipsis mr-auto">
+                            <DurationText minutes={stats.completedMinutes} /> focused
                           </span>
                         );
                       }
@@ -910,7 +898,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                             )}
                             title={
                               stats.tierSegments.length > 0
-                                ? `Total: ${stats.completedMinutes}m (${stats.tierSegments.map(s => `${s.label}: ${s.minutes}m`).join(', ')})`
+                                ? `Total: ${formatDuration(stats.completedMinutes)} (${stats.tierSegments.map(s => `${s.label}: ${formatDuration(s.minutes)}`).join(', ')})`
                                 : undefined
                             }
                           >
@@ -926,7 +914,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                             ))}
                           </div>
                           <span className={cn(
-                            "text-[10px] tabular-nums flex items-center justify-start w-20 font-mono",
+                            "text-[10px] tabular-nums flex items-center justify-start w-[5.9rem] font-mono",
                             isCompleted ? "font-bold text-emerald-400" : isParent ? "font-semibold text-slate-300" : "font-bold text-slate-300"
                           )}>
                             {formatTime(stats.completedMinutes)}
@@ -1029,7 +1017,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                                 setModalConfig({
                                   isOpen: true,
                                   title: "Force Complete Task",
-                                  message: `Are you sure you want to magically force complete "${sub.name}"? This will grant the remaining rewards immediately without completing the required sessions.`,
+                                  message: `Are you sure you want to magically force complete "${sub.name}"? This will grant the remaining rewards immediately without completing the required time.`,
                                   confirmText: "Force Complete",
                                   type: "warning",
                                   onConfirm: () => onForceCompleteSub?.(sub.id)
@@ -1170,7 +1158,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       _defaultData={(isAddingMajor ? {
                         name: '',
                         description: '',
-                        rewards: [{ type: 'coins', amount: 100 }],
+                        rewards: [],
                         isRoutine: false,
                         routineType: 'daily'
                       } : {
@@ -1180,7 +1168,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                         rewardCoins: 0,
                         rewardXP: 0,
                         rewardText: '',
-                        rewards: [{ type: 'coins', amount: 100 }],
+                        rewards: [],
                         isLongTerm: false,
                         isRoutine: false,
                         routineType: 'daily'
@@ -1333,7 +1321,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   {(editingSub || isAddingSub) && (() => {
                     const isOpenEnded = isAddingSub ? !!newSub.isOpenEnded : !!editingSub?.isOpenEnded;
                     const hasChildren = editingSub ? dungeons.some(d => d.parentId === editingSub.id) : false;
-                    const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
+                    const timePerRoom = getSessionUnitMinutes();
                     const hierStats = (hasChildren && editingSub) ? getDungeonHierarchyStats(editingSub.id, dungeons, timePerRoom) : null;
 
                     return (
@@ -1377,7 +1365,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                           {!isOpenEnded ? (
                             hasChildren && hierStats ? (
                               <div className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 h-[38px] flex items-center justify-between">
-                                <span className="font-mono font-bold text-xs text-white">{hierStats.targetMinutes}m</span>
+                                <span className="font-mono text-xs text-white"><DurationText minutes={hierStats.targetMinutes} /></span>
                                 <span className="text-[10px] text-indigo-400 italic pr-1 truncate ml-1">From children</span>
                               </div>
                             ) : (
@@ -1716,17 +1704,15 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                                 <div className="grid grid-cols-2 gap-2">
                                   <select
                                     disabled={isRewardLocked}
-                                    value={reward.itemType || 'talent_shard'}
+                                    value={reward.itemType || 'double_xp'}
                                     onChange={e => updateReward(idx, 'itemType', e.target.value as any, isMajorModal)}
                                     className={cn(
                                       "bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500",
                                       isRewardLocked ? "text-slate-500 cursor-not-allowed opacity-70" : "text-white"
                                     )}
                                   >
-                                    <option value="talent_shard">Talent Shard</option>
                                     <option value="death_defying_medal">Death Defying Medal</option>
                                     <option value="double_xp">2x XP Potion</option>
-                                    <option value="double_coin">2x Coin Potion</option>
                                   </select>
                                   <input
                                     type="text"
@@ -1786,7 +1772,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       // on legacy saves. Validating it would reject every such save.
                       const hasChildren = editingSub ? dungeons.some(d => d.parentId === editingSub.id) : false;
                       if (!isOpenEnded && !hasChildren) {
-                        const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
+                        const timePerRoom = getSessionUnitMinutes();
                         const rawTarget = isAddingSub ? newSub.targetMinutes : editingSub?.targetMinutes;
                         // Mirror the value the inputs display: fall back to the legacy
                         // totalSessions-derived target instead of reading the raw field.
@@ -2276,24 +2262,17 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 <div className="flex items-center gap-2 md:gap-3 shrink-0">
                   <div className="hidden sm:flex items-center gap-2 opacity-85">
                     {(() => {
-                      const timePerRoom = getSessionUnitMinutes({ standardSessionMinutes, standardRestMinutes, includeRestTimeInTasks });
+                      const timePerRoom = getSessionUnitMinutes();
                       const stats = getDungeonHierarchyStats(major.id, dungeons, timePerRoom);
 
                       if (!stats.hasChildren) return null;
 
-                      const formatTime = (mins: number) => {
-                        if (mins < 60) return <>{Math.floor(mins)}<span className="text-[9px] opacity-70 ml-[1px]">m</span></>;
-                        const h = Math.floor(mins / 60);
-                        const m = Math.floor(mins % 60);
-                        return m > 0 
-                          ? <>{h}<span className="text-[9px] opacity-70 ml-[1px]">h</span> {m}<span className="text-[9px] opacity-70 ml-[1px]">m</span></>
-                          : <>{h}<span className="text-[9px] opacity-70 ml-[1px]">h</span></>;
-                      };
+                      const formatTime = (mins: number) => <DurationText minutes={mins} />;
 
                       if (stats.isOpenEnded) {
                         return (
-                          <span className="text-[10px] font-bold text-slate-400 tabular-nums flex items-center justify-start w-20 font-mono whitespace-nowrap overflow-hidden text-ellipsis mr-auto">
-                            {Math.round(stats.completedMinutes)}m focused
+                          <span className="text-[10px] font-bold text-slate-400 tabular-nums flex items-center justify-start w-[5.9rem] font-mono whitespace-nowrap overflow-hidden text-ellipsis mr-auto">
+                            <DurationText minutes={stats.completedMinutes} /> focused
                           </span>
                         );
                       }
@@ -2309,7 +2288,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                             )}
                             title={
                               stats.tierSegments.length > 0
-                                ? `Total: ${stats.completedMinutes}m (${stats.tierSegments.map(s => `${s.label}: ${s.minutes}m`).join(', ')})`
+                                ? `Total: ${formatDuration(stats.completedMinutes)} (${stats.tierSegments.map(s => `${s.label}: ${formatDuration(s.minutes)}`).join(', ')})`
                                 : undefined
                             }
                           >
@@ -2325,7 +2304,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                             ))}
                           </div>
                           <span className={cn(
-                            "text-[10px] tabular-nums flex items-center justify-start w-20 font-mono",
+                            "text-[10px] tabular-nums flex items-center justify-start w-[5.9rem] font-mono",
                             isCompleted ? "font-bold text-emerald-400" : "font-semibold text-amber-400"
                           )}>
                             {formatTime(stats.completedMinutes)}

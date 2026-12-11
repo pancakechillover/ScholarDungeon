@@ -50,14 +50,12 @@ export function filterRecentSessionsList({
   dungeons,
   majorDungeons,
   timeSettings,
-  includeRestTimeInTasks = false,
 }: {
   sessions: StudySession[];
   criteria: RecentSessionFilterCriteria;
   dungeons: Dungeon[];
   majorDungeons: MajorDungeon[];
   timeSettings?: TimeSettings;
-  includeRestTimeInTasks?: boolean;
 }): StudySession[] {
   if (!hasActiveRecentSessionFilter(criteria)) {
     return sessions;
@@ -125,7 +123,7 @@ export function filterRecentSessionsList({
 
     let matchesDuration = true;
     if ((minMins !== null && !Number.isNaN(minMins)) || (maxMins !== null && !Number.isNaN(maxMins))) {
-      const effectiveDuration = getSessionEffectiveMinutes(session, includeRestTimeInTasks);
+      const effectiveDuration = getSessionEffectiveMinutes(session);
       if (minMins !== null && !Number.isNaN(minMins)) {
         matchesDuration = matchesDuration && effectiveDuration >= minMins;
       }
@@ -148,14 +146,12 @@ export function getSessionsForRecentExport({
   dungeons,
   majorDungeons,
   timeSettings,
-  includeRestTimeInTasks = false,
 }: {
   allSessions: StudySession[];
   criteria: RecentSessionFilterCriteria;
   dungeons: Dungeon[];
   majorDungeons: MajorDungeon[];
   timeSettings?: TimeSettings;
-  includeRestTimeInTasks?: boolean;
 }): { sessions: StudySession[]; isFiltered: boolean } {
   const isFiltered = hasActiveRecentSessionFilter(criteria);
   if (!isFiltered) {
@@ -168,7 +164,6 @@ export function getSessionsForRecentExport({
       dungeons,
       majorDungeons,
       timeSettings,
-      includeRestTimeInTasks,
     }),
     isFiltered: true,
   };

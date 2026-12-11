@@ -72,6 +72,7 @@ import { TimePicker } from '../common/TimePicker';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { resolveMatchingDungeonIds } from '../../lib/recentSessionsFilter';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
+import { DurationText } from '../common/DurationText';
 import { ConfirmModal } from './ConfirmModal';
 
 interface BulkSessionModalProps {
@@ -92,7 +93,6 @@ interface BulkSessionModalProps {
   majorDungeons?: MajorDungeon[];
   history?: StudySession[];
   timeSettings?: TimeSettings;
-  includeRestTimeInTasks?: boolean;
   locations?: string[];
   locationIcons?: Record<string, string>;
   tags?: Tag[];
@@ -128,7 +128,6 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
   majorDungeons = [],
   history = [],
   timeSettings,
-  includeRestTimeInTasks = false,
   locations = [...DEFAULT_WORKSTATION_LOCATIONS],
   locationIcons,
   tags = [],
@@ -597,11 +596,11 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
         groups.push(bucket);
       }
       bucket.sessions.push(session);
-      bucket.totalFocus += getSessionEffectiveMinutes(session, includeRestTimeInTasks);
+      bucket.totalFocus += getSessionEffectiveMinutes(session);
     });
 
     return groups;
-  }, [filteredSessions, timeSettings, includeRestTimeInTasks]);
+  }, [filteredSessions, timeSettings]);
 
   const flatFilteredIds = useMemo(() => filteredSessions.map((s) => s.id), [filteredSessions]);
 
@@ -665,7 +664,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
       0
     );
     const totalEffective = selectedSessions.reduce(
-      (acc, s) => acc + getSessionEffectiveMinutes(s, includeRestTimeInTasks),
+      (acc, s) => acc + getSessionEffectiveMinutes(s),
       0
     );
     return {
@@ -673,7 +672,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
       totalFocus: Math.round(totalFocus),
       totalEffective: Math.round(totalEffective),
     };
-  }, [selectedSessions, includeRestTimeInTasks]);
+  }, [selectedSessions]);
 
   // ---- Batch Actions ----
   const handleBatchReassign = () => {
@@ -751,7 +750,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
         s.location || '',
         s.focusDuration ?? s.duration ?? 0,
         s.restDuration ?? 0,
-        getSessionEffectiveMinutes(s, includeRestTimeInTasks),
+        getSessionEffectiveMinutes(s),
         s.xpEarned,
         s.coinsEarned,
         s.note || '',
@@ -1530,9 +1529,9 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                                   </span>
                                 </div>
                                 <div className="text-xs font-mono shrink-0">
-                                  <span className="text-indigo-400 font-bold">{slot.focusDuration}m</span>
+                                  <span className="text-indigo-400"><DurationText minutes={slot.focusDuration} /></span>
                                   {slot.restDuration > 0 && (
-                                    <span className="text-slate-500"> +{slot.restDuration}m</span>
+                                    <span className="text-slate-500"> +<DurationText minutes={slot.restDuration} /></span>
                                   )}
                                 </div>
                               </div>
@@ -2616,11 +2615,11 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                                   )}
 
                                   <div className="text-xs font-mono text-right">
-                                    <span className="font-bold text-indigo-400">
-                                      {session.focusDuration ?? session.duration ?? 0}m
+                                    <span className="text-indigo-400">
+                                      <DurationText minutes={session.focusDuration ?? session.duration ?? 0} />
                                     </span>
                                     {(session.restDuration || 0) > 0 && (
-                                      <span className="text-slate-500"> +{session.restDuration}m</span>
+                                      <span className="text-slate-500"> +<DurationText minutes={session.restDuration} /></span>
                                     )}
                                   </div>
 

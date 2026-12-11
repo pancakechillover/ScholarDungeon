@@ -8,12 +8,10 @@ import {
   DailyLog,
   WorkstationInterval,
   RewardHistoryItem,
-  QuestHistoryItem,
   Transaction,
   TodayTodo,
-  Quest,
 } from '../types';
-import { INITIAL_REWARD_POOL, DEFAULT_QUESTS, DEFAULT_SAGE_PROMPTS } from '../constants';
+import { INITIAL_REWARD_POOL, DEFAULT_SAGE_PROMPTS } from '../constants';
 import { CURRENT_SCHEMA_VERSION } from './migrations';
 
 export const PRE_DEMO_BACKUP_KEY = 'scholars_dungeon_pre_demo_backup';
@@ -92,7 +90,6 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       rewards: [
         { type: 'coins', amount: 400 },
         { type: 'xp', amount: 600 },
-        { type: 'item', amount: 1, itemType: 'talent_shard', itemName: '天赋碎片' },
       ],
     },
     {
@@ -204,7 +201,6 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       rewardText: '',
       rewards: [
         { type: 'coins', amount: 180 },
-        { type: 'item', amount: 1, itemType: 'talent_shard', itemName: '天赋碎片' },
       ],
       isLongTerm: true,
       status: 'active',
@@ -548,9 +544,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       const focusDuration = sIdx === 2 && daysAgo % 2 === 0 ? 50 : 25;
       const restDuration = focusDuration === 50 ? 10 : 5;
       const duration = focusDuration + restDuration;
-      const isCrit = (daysAgo + sIdx) % 9 === 0;
       const baseCoins = focusDuration === 50 ? 28 : 14;
-      const coinsEarned = isCrit ? baseCoins * 5 : baseCoins + ((daysAgo + sIdx) % 6);
+      const coinsEarned = baseCoins;
       const xpEarned = focusDuration === 50 ? 95 : 48;
       const rewardPick = rewardCardNames[(daysAgo + sIdx) % rewardCardNames.length];
       const period = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'night';
@@ -577,7 +572,6 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         rewardName: rewardPick.name,
         rewardIcon: rewardPick.icon,
         note: dInfo.notes[(daysAgo + sIdx) % dInfo.notes.length],
-        isCrit,
         period,
         assignedDateStr: dateStr,
         tags: dInfo.tags,
@@ -744,82 +738,6 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
   ];
 
-  // 8. Quests & Achievements (with 2 completed & unclaimed so the user can test claiming!)
-  const quests: Quest[] = DEFAULT_QUESTS.map((q) => {
-    if (q.id === 'q_daily_1') {
-      return { ...q, progress: 5, completed: true, claimed: true };
-    }
-    if (q.id === 'q_daily_2') {
-      return { ...q, progress: 5, completed: true, claimed: false }; // Unclaimed!
-    }
-    if (q.id === 'q_daily_3') {
-      return { ...q, progress: 5, completed: true, claimed: false }; // Unclaimed!
-    }
-    if (q.id === 'q_weekly_1') {
-      return { ...q, progress: 22, completed: true, claimed: true };
-    }
-    if (q.id === 'q_weekly_2') {
-      return { ...q, progress: 22, completed: false, claimed: false };
-    }
-    if (q.id === 'q_monthly_1') {
-      return { ...q, progress: 68, completed: true, claimed: true };
-    }
-    if (q.id === 'a_total_10') {
-      return { ...q, progress: 84, completed: true, claimed: true };
-    }
-    if (q.id === 'a_total_50') {
-      return { ...q, progress: 84, completed: true, claimed: true };
-    }
-    if (q.id === 'a_total_100') {
-      return { ...q, progress: 84, completed: false, claimed: false };
-    }
-    if (q.id === 'a_streak_3') {
-      return { ...q, progress: 14, completed: true, claimed: true };
-    }
-    if (q.id === 'a_streak_7') {
-      return { ...q, progress: 14, completed: true, claimed: true };
-    }
-    return q;
-  });
-
-  const questHistory: QuestHistoryItem[] = [
-    {
-      id: 'qh-1',
-      questId: 'q_daily_1',
-      title: 'Daily Warmup',
-      type: 'daily_sessions',
-      timestamp: new Date(now.getTime() - 2 * 3600 * 1000).toISOString(),
-      rewards: [{ type: 'xp', amount: 50 }],
-      isAchievement: false,
-    },
-    {
-      id: 'qh-2',
-      questId: 'q_weekly_1',
-      title: 'Weekly Scholar',
-      type: 'weekly_sessions',
-      timestamp: subDays(now, 1).toISOString(),
-      rewards: [{ type: 'xp', amount: 300 }],
-      isAchievement: false,
-    },
-    {
-      id: 'qh-3',
-      questId: 'a_streak_7',
-      title: 'Unstoppable',
-      type: 'consecutive_days',
-      timestamp: subDays(now, 7).toISOString(),
-      rewards: [{ type: 'item', amount: 1, itemName: 'Death Defying Gold Medal' }],
-      isAchievement: true,
-    },
-    {
-      id: 'qh-4',
-      questId: 'a_total_50',
-      title: 'Getting Serious',
-      type: 'total_sessions',
-      timestamp: subDays(now, 10).toISOString(),
-      rewards: [{ type: 'xp', amount: 500 }],
-      isAchievement: true,
-    },
-  ];
 
   // 9. Reward History (Vault items: unredeemed coupons + redeemed treasures)
   const rewardHistory: RewardHistoryItem[] = [
@@ -888,7 +806,6 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       source: 'Explore',
       timestamp: subDays(now, 4).toISOString(),
       type: 'item',
-      itemType: 'talent_shard',
       amount: 1,
       redeemed: true,
       note: '精读 15 篇文献',
@@ -1130,28 +1047,21 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     xp: 840,
     coins: 4850,
     talentPoints: 5,
-    talentShards: 2,
     deathDefyingMedals: 3,
     doubleXpCards: 2,
-    doubleGoldCards: 2,
     doubleXpActive: true,
-    doubleGoldActive: false,
-    unlockedTalents: ['a1', 'a2', 'b1', 'b2', 'c1', 'c2'],
-    activeTalents: ['a1', 'a2', 'b1', 'b2', 'c1', 'c2'],
     currentDungeonId: 'd-thesis-p2-1',
     history,
     rewardHistory,
     transactionHistory,
-    questHistory,
     lastStudyDate: todayStr,
     streak: 14,
-    dailySessions: 5,
+    dailyFocusMinutes: 150,
     lastDailyReset: todayStr,
     lastWeeklyReset: currentWeekStr,
     lastMonthlyReset: currentMonthStr,
     patchedDays: [format(subDays(now, 9), 'yyyy-MM-dd')],
     dailyRerollUsed: false,
-    claimedDailyTalents: [],
     inventory: ['coffee_bean', 'bookmark'],
     userName: 'Archmage Aria',
     userUniqueId: 'ID-ARIA7',
@@ -1159,20 +1069,12 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     userBio: '毕设、跑步、画画。',
     userAvatar: 'wizard',
     todayTodos,
-    quests,
-    questNotificationStyle: 'red_dot',
-    unclaimedQuests: 2,
     devModeEnabled: false,
-    devBaseXP: 25,
-    devMinXP: 20,
-    devMaxXP: 30,
-    devXpMode: 'random',
-    devBaseCoins: 10,
-    devMinCoins: 5,
-    devMaxCoins: 15,
-    devCoinMode: 'random',
-    devCritChance: 0.05,
-    devCritMultiplier: 5,
+    xpPerMinuteMode: 'fixed',
+    xpPerMinute: 1,
+    coinPerMinuteMode: 'fixed',
+    coinsPerFocusMinute: 1,
+    rewardChestIntervalMinutes: 25,
     theme: 'daylight',
     autoTheme: false,
     dayTheme: 'daylight',
@@ -1185,9 +1087,6 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     ichibanAnimation: 'scratch',
     gachaAllowOverlap: false,
     defaultMarkdownEnabled: true,
-    standardSessionMinutes: 25,
-    standardRestMinutes: 5,
-    includeRestTimeInTasks: true,
     efficiencyRatingConfig: {
       autoCalculateOnOpen: true,
       maxDistractionsPerHour: 10,
@@ -1296,7 +1195,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     activeSageConversationId: 'sage-conv-1',
     workstationLocations: ['实验室', '图书馆', '家'],
     workstationLogs,
-    dailyProgressGoal: 6,
+    dailyProgressGoal: 200,
     useSameDailyProgressGoalEveryDay: true,
     statsViewOpts: {
       showDailyBar: true,

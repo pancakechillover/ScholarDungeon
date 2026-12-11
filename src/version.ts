@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v9.9.8';
+export const APP_VERSION = 'v1.0.2';
 export const LAST_UPDATE_DATE = '2026-12-11';
-export const LAST_UPDATE_TIME = '00:15:00';
+export const LAST_UPDATE_TIME = '20:02:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,50 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.0.2',
+    date: '2026-12-11',
+    time: '20:02:00',
+    title: 'Version 1.0.2 - Vault Hygiene',
+    items: [
+      { category: 'Data', description: 'Inventory ids that no longer resolve to a card in either reward pool are now stripped on load. A retired coin card, or any card deleted in the pool editor, used to leave a dead id behind that every cloud sync carried around forever; now the list heals itself every time the app starts.' },
+      { category: 'Data', description: 'The Vault counters were never affected — they read their own tallies (Talent Scrolls, medals, Double XP cards), not the inventory list. This cleanup changes nothing on screen; it just stops dead ids from riding along in the save.' }
+    ]
+  },
+  {
+    version: 'v1.0.1',
+    date: '2026-12-11',
+    time: '19:43:00',
+    title: 'Version 1.0.1 - Your Own Chest Rhythm',
+    items: [
+      { category: 'Economy', description: 'How often a reward chest opens is now a setting instead of a hard-wired 25 minutes. Settings → Timer → Session Reward Settings has a "Reward Chest Interval" field: a 90-minute session opens floor(90 / interval) chests, never fewer than one. Short intervals mean more, smaller choices; long ones mean fewer, bigger hauls.' },
+      { category: 'Economy', description: 'This does not touch the payout. Gold and XP are still focused minutes x rate, so changing the chest interval never changes how much a minute is worth — only how often you get to pick a card.' },
+      { category: 'Visual', description: 'The Economy Expectation modal now models one chest at your configured interval instead of a fixed "per 25-minute session", and it reads the live per-minute rates rather than the deleted developer overrides.' },
+      { category: 'Internal', description: 'MINUTES_PER_ROOM is now LEGACY_MINUTES_PER_SESSION, because it no longer describes anything the app measures — it converts old session counts to minutes (completed sessions, old targets, old daily goals, old expedition plans). The chest rhythm got its own named constant.' }
+    ]
+  },
+  {
+    version: 'v1.0.0',
+    date: '2026-12-11',
+    time: '19:15:00',
+    title: 'Version 1.0.0 - The Simplified Economy',
+    items: [
+      { category: 'Economy', description: 'Gold is now one coin per focused minute. Rest minutes earn nothing, and no multiplier, buff or dice roll touches the payout. The rate is adjustable in Settings for anyone who wants a different pace.' },
+      { category: 'Economy', description: 'Expeditions no longer hand out 100 coins by default. A new expedition starts with no reward attached; add one only when it means something.' },
+      { category: 'Economy', description: 'Coin cards are gone from the reward pool (double coins, percentage bonuses). They multiplied a number that is no longer multiplied. Existing copies are cleaned out of the pool on load so nothing dead keeps dropping.' },
+      { category: 'Talent Tree', description: 'The Talent Tree, the shard economy, the crit roll and the talent-triggered popups are gone. Talent Scrolls are still granted at every level-up and kept in the Vault, but nothing consumes them yet.' },
+      { category: 'Quests', description: 'Quests and achievements are removed along with their board, bulk-claim modal and notification settings. Expeditions are the only long-form goal now.' },
+      { category: 'Economy', description: 'XP follows the same rule as gold: one XP per focused minute, adjustable in Settings, fixed or random. A 50-minute session pays exactly twice a 25-minute one — the old "standard session" block multiplier and its random 50-150 roll are gone.' },
+      { category: 'Settings', description: 'Time-Based Calculation is removed. Standard focus/rest duration and the "count rest time as task time" switch no longer exist: a session unit is 25 minutes wherever a number has to be quoted, and rest minutes never count as work. Session Reward Settings now holds both per-minute rates, Fixed or Random, integers only.' },
+      { category: 'Settings', description: 'The daily progress goal is minutes instead of a session count, defaulting to 200. Old saves are converted once (sessions × 25) so the numbers on screen do not jump.' },
+      { category: 'Settings', description: 'Settings search stopped pointing at things that no longer exist: the Time-Based Calculation entry was a link to a deleted block, and the heatmap entry pointed at a panel that moved to the Record page. A test now cross-checks every entry against the sections that actually render, so a deleted block cannot leave a dead result behind again.' },
+      { category: 'Explore', description: 'Expedition plan tiers are measured in minutes (targetMinutes) instead of a session count. Plans from older Sage prompts still load: a session count is converted at 25 minutes per session, so an old "14 sessions" tier becomes 350 minutes instead of being read as 14.' },
+      { category: 'Data', description: 'AppState.dailySessions is now dailyFocusMinutes. The field had been holding minutes for a while while its name said sessions; a v5 migration moves the value and drops the old key.' },
+      { category: 'Visual', description: 'Every duration on screen now reads as hours and minutes once it passes an hour ("3h20m", never "200m"), and the digits are bold while the h/m units are lighter. One component renders all of it, so the expedition rows, the timer header, session lists and stat cards finally agree.' },
+      { category: 'Data', description: 'Saves are migrated once on load: retired fields (quests, talent state, coin buffs, the whole Time-Based set, the per-session dev overrides) are deleted rather than parked, retired reward cards are filtered out of both pools, and the goal is converted to minutes.' },
+      { category: 'Developer', description: 'New Developer Panel action: Clear Expedition Coin Rewards. Expeditions created before this release still carry the old 100-coin default, and clearing them one by one is tedious, so this sweeps every expedition and major dungeon in one pass and reports how many payouts it found first. XP, text and item rewards are left alone.' }
+    ]
+  },
   {
     version: 'v9.9.8',
     date: '2026-12-11',

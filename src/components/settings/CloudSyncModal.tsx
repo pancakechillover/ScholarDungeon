@@ -41,7 +41,7 @@ interface CloudSyncModalProps {
 // Phrase cycling for sync overlay
 const SYNC_PHRASES = [
   "The maiden is praying...",
-  "Tip: Complete daily quests to earn valuable talent shards.",
+  "Tip: Every focused minute earns one gold coin. Rest earns nothing.",
   "Tip: Join a guild to embark on shared focus journeys.",
   "Tip: Review your timeline to discover your optimal focus hours.",
   "Tip: Adjust your level-up notifications in the settings menu.",

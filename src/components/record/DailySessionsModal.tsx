@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { EditSessionModal } from '../modals/EditSessionModal';
 import { TagBadge } from '../common/TagBadge';
+import { DurationText } from '../common/DurationText';
 import { getSessionEffectiveTagIds } from '../../lib/tags';
 
 function formatDailySessionSpan(session: StudySession): string {
@@ -56,7 +57,6 @@ interface DailySessionsModalProps {
   rewardPool: RewardCard[];
   timeSettings: AppState['timeSettings'];
   period?: string;
-  includeRestTimeInTasks?: boolean;
   tags?: Tag[];
   onUpdateTags?: (tags: Tag[]) => void;
   locations?: string[];
@@ -76,7 +76,6 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   rewardPool,
   timeSettings,
   period,
-  includeRestTimeInTasks,
   tags = [],
   onUpdateTags: _onUpdateTags,
   locations,
@@ -336,11 +335,11 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
                         <td className="px-5 py-4 text-center whitespace-nowrap">
                           <div className="flex flex-col items-center">
                             <div className="text-[11px] font-bold">
-                              <span className="text-indigo-400">{session.focusDuration || session.duration || 0}m</span>
+                              <span className="text-indigo-400"><DurationText minutes={session.focusDuration || session.duration || 0} /></span>
                               <span className="text-slate-600 mx-1">+</span>
-                              <span className="text-emerald-400">{session.restDuration || 0}m</span>
+                              <span className="text-emerald-400"><DurationText minutes={session.restDuration || 0} /></span>
                             </div>
-                            <div className="text-[9px] text-slate-500 uppercase tracking-tighter mt-0.5">Total: {getSessionEffectiveMinutes(session, includeRestTimeInTasks)}m</div>
+                            <div className="text-[9px] text-slate-500 uppercase tracking-tighter mt-0.5">Total: <DurationText minutes={getSessionEffectiveMinutes(session)} /></div>
                             {session.distractions && (
                               (typeof session.distractions === 'number' && session.distractions > 0) ||
                               (typeof session.distractions === 'object' && ((session.distractions.internal || 0) > 0 || (session.distractions.external || 0) > 0 || (session.distractions.unavoidable || 0) > 0))
@@ -417,7 +416,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
 
         {/* Footer info */}
         <div className="p-4 bg-slate-900 border-t border-slate-800 text-[10px] text-slate-600 text-center font-bold uppercase tracking-widest">
-          {dailyHistory.length} Sessions Recorded • Total Focus: {dailyHistory.reduce((acc, s) => acc + getSessionEffectiveMinutes(s, includeRestTimeInTasks), 0)}m
+          {dailyHistory.length} Sessions Recorded • Total Focus: {dailyHistory.reduce((acc, s) => acc + getSessionEffectiveMinutes(s), 0)}m
         </div>
       </motion.div>
 

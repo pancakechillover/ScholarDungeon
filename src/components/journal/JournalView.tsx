@@ -305,7 +305,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
     let completedSessionsCount = 0;
 
     sessions.forEach(s => {
-      effectiveMinutes += getSessionEffectiveMinutes(s, !!state.includeRestTimeInTasks);
+      effectiveMinutes += getSessionEffectiveMinutes(s);
       if (s.duration > 0 || (s.focusDuration && s.focusDuration > 0)) {
         completedSessionsCount++;
       }
@@ -336,7 +336,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
       conversionRate: targetFocusStats.conversionRate,
       completionPercent: Math.min(100, Math.round((effectiveMinutes / (defaultTargetHours * 60)) * 100))
     };
-  }, [state.history, state.workstationLogs, state.activeWorkstationSession, state.includeRestTimeInTasks, state.useSameDailyProgressGoalEveryDay, state.dailyProgressGoal, state.dailyProgressGoalConfig, state.standardSessionMinutes, state.standardRestMinutes, selectedDate, selectedDateStr, getPeriodInfo]);
+  }, [state.history, state.workstationLogs, state.activeWorkstationSession, state.useSameDailyProgressGoalEveryDay, state.dailyProgressGoal, state.dailyProgressGoalConfig, selectedDate, selectedDateStr, getPeriodInfo]);
 
   // Navigate day helper with page flip animation
   const navigateDay = (direction: 'prev' | 'next') => {
