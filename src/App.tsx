@@ -10,7 +10,6 @@ import {
   LayoutDashboard,
   Settings as SettingsIcon,
   Coins,
-  Package,
   Scroll,
   RefreshCw,
   Flame
@@ -23,7 +22,6 @@ import { DashboardView } from './components/dashboard/DashboardView';
 import { ExploreView } from './components/expedition/ExploreView';
 import { WorkstationStatusChip } from './components/workstation/WorkstationStatusChip';
 import { DungeonsView } from './components/dungeons/DungeonsView';
-import { VaultView } from './components/vault/VaultView';
 import { ShopView } from './components/shop/ShopView';
 import { JournalView } from './components/journal/JournalView';
 import { StatsView } from './components/record/StatsView';
@@ -93,7 +91,7 @@ const getNextTalentLevel = (currentLvl: number, levelRewards?: any[]) => {
 /** Settings sub-pages live in the URL as /settings/<id>. */
 const SETTINGS_SECTIONS = [
   'menu', 'general', 'cloud', 'timer', 'rewards', 'shop', 'gacha', 'dev',
-  'levelRewards', 'about', 'level', 'merchant', 'calculator', 'sage',
+  'levelRewards', 'about', 'level', 'merchant', 'calculator', 'sage', 'vault',
 ] as const;
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
@@ -145,6 +143,15 @@ function App() {
       window.history.pushState(null, '', target);
     }
   }, []);
+
+  // Vault used to be a top-level tab. Keep old /vault links (and the in-app
+  // shortcuts that still call setActiveTab('vault')) working by forwarding them
+  // to Settings → Reward Vault.
+  useEffect(() => {
+    if (activeTab !== 'vault') return;
+    setActiveTab('settings');
+    setActiveSettingsSection('vault');
+  }, [activeTab, setActiveTab, setActiveSettingsSection]);
 
   // Browser back / forward has to restore the sub-page too.
   useEffect(() => {
@@ -229,6 +236,8 @@ function App() {
     setIsResting(false);
     setDuration(focus);
     useTimerStore.getState().setTimeLeft(focus * 60);
+    useTimerStore.getState().setRunStartTime(null);
+    useTimerStore.getState().setPausedAt(null);
     setIsTimerActive(false);
     setTimerEndTime(null);
   };
@@ -290,6 +299,8 @@ function App() {
     setFocusDuration(safeFocus);
     setRestDuration(safeRest);
     if (!isTimerActive) {
+      useTimerStore.getState().setRunStartTime(null);
+      useTimerStore.getState().setPausedAt(null);
       if (isResting) {
         setDuration(safeRest);
         useTimerStore.getState().setTimeLeft(safeRest * 60);
@@ -1487,7 +1498,6 @@ function App() {
     { id: 'dungeons', label: 'Dungeons', icon: Sword },
     { id: 'explore', label: 'Explore', icon: TimerIcon },
     { id: 'shop', label: 'Merchant', icon: ShoppingBag },
-    { id: 'vault', label: 'Vault', icon: Package },
     { id: 'stats', label: 'Record', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
@@ -1596,18 +1606,28 @@ function App() {
   }, [shouldShowStartOfDayOnStartup, openStartOfDayPage]);
 
   const toggleTimerPip = useCallback(() => {
+    const store = useTimerStore.getState();
     if (isTimerActive) {
+      store.setPausedAt(Date.now());
       setIsTimerActive(false);
       setTimerEndTime(null);
     } else {
       if (!isResting && isLooping && loopTarget > 0 && loopCount >= loopTarget) {
         setLoopCount(0);
       }
+      // Exclude the paused duration from the completed session's start→end span.
+      if (store.pausedAt !== null && store.runStartTime !== null) {
+        const pausedFor = Math.max(0, Date.now() - store.pausedAt);
+        if (pausedFor > 0) {
+          store.setRunStartTime(store.runStartTime + pausedFor);
+        }
+      }
+      store.setPausedAt(null);
       if (!isResting && useTimerStore.getState().runStartTime === null) {
         useTimerStore.getState().setRunStartTime(Date.now());
       }
       setIsTimerActive(true);
-      setTimerEndTime(Date.now() + useTimerStore.getState().timeLeft * 1000);
+      setTimerEndTime(Date.now() + store.timeLeft * 1000);
     }
   }, [isTimerActive, isResting, isLooping, loopTarget, loopCount]);
 
@@ -1619,6 +1639,7 @@ function App() {
     useTimerStore.getState().setTimeLeft(focusDuration * 60);
     useTimerStore.getState().setStudyNote('');
     useTimerStore.getState().setRunStartTime(null);
+    useTimerStore.getState().setPausedAt(null);
     setLoopCount(0);
   }, [focusDuration]);
 
@@ -1694,6 +1715,7 @@ function App() {
             useTimerStore.getState().setTimeLeft(focusDuration * 60);
             useTimerStore.getState().setStudyNote('');
             useTimerStore.getState().setRunStartTime(Date.now());
+            useTimerStore.getState().setPausedAt(null);
             setIsTimerActive(true);
             setTimerEndTime(Date.now() + focusDuration * 60 * 1000);
           }}
@@ -2205,14 +2227,6 @@ function App() {
                />
              )}
 
-            {activeTab === 'vault' && (
-              <VaultView 
-                state={state}
-                toggleRewardRedeemed={toggleRewardRedeemed}
-                consumeInventoryItem={consumeInventoryItem}
-              />
-            )}
-
             {activeTab === 'dungeons' && (
               <DungeonsView 
                 state={state}
@@ -2346,6 +2360,8 @@ function App() {
               <SettingsView 
                 state={state}
                 setState={setState}
+                toggleRewardRedeemed={toggleRewardRedeemed}
+                consumeInventoryItem={consumeInventoryItem}
                 resetLootPool={resetLootPool}
                 addXP={addXP}
                 getNow={getNow}
@@ -2446,7 +2462,7 @@ function App() {
       />
 
       {/* Modern Floating Bottom Navigation for Mobile */}
-      {!isFullscreenExplore && (
+      {!isFullscreenExplore && !isFullPageTab && (
         <div className="md:hidden fixed bottom-6 left-4 right-4 z-[90] pb-[env(safe-area-inset-bottom)]">
           <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-[2rem] p-2 flex justify-between items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] shadow-indigo-500/10 mx-auto max-w-sm">
             {navItems.filter(i => i.id !== 'settings').map(item => (

@@ -1,5 +1,5 @@
 import { MarkdownEditor } from "../common/MarkdownEditor";
-import React, { useState, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { format, parseISO } from 'date-fns';
 import { 
@@ -60,6 +60,51 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
   const [isCalculating, setIsCalculating] = useState(false);
 
   const hasInitializedFromLog = useRef(false);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+
+  // iOS Safari can leave 100dvh stuck at the keyboard-open height after the
+  // keyboard closes, which shows a black band below the page. Follow the
+  // visual viewport instead so the page always fills the visible screen.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    let raf = 0;
+    const update = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        setViewportHeight(Math.round(vv?.height ?? window.innerHeight));
+      });
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  // This page owns the whole screen; locking html+body stops iOS from panning
+  // the document behind the page when a textarea brings up the keyboard.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevOverscroll = html.style.overscrollBehavior;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      html.style.overscrollBehavior = prevOverscroll;
+    };
+  }, []);
 
   // Title follows the entry body size so the heading never ends up smaller.
   const { fontSize: bodyFontSize } = useEditorTypography();
@@ -121,7 +166,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
   // Autosave replaces the old per-field draft keys, which were one shared set
   // for every date: yesterday's unsaved text used to open tonight, and the real
   // save only happened on "Save & Rest".
-  const { markDirty, status: saveStatus } = useAutosave(
+  const { markDirty } = useAutosave(
     [rating, reflection, mood, title],
     () => onSave(today.dateString, rating, reflection, mood, title)
   );
@@ -328,7 +373,10 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
 
   // A page, not a dialog — see StartOfDayView. Reached by URL (/end-of-day).
   const page = (
-    <div className="bg-slate-900 w-full h-[100dvh] overflow-hidden relative flex flex-col">
+    <div
+      className="bg-slate-900 w-full h-[100dvh] overflow-hidden relative flex flex-col"
+      style={viewportHeight !== null ? { height: `${viewportHeight}px` } : undefined}
+    >
         {/* Header */}
         <div className="py-4 px-6 sm:px-8 border-b border-slate-800 flex justify-between items-start bg-gradient-to-r from-indigo-500/10 to-transparent relative overflow-hidden flex-shrink-0">
           <div className="absolute top-0 right-0 p-4 opacity-[0.03] pointer-events-none z-0">
@@ -368,7 +416,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
           </div>
         </div>
 
-        <div className="p-5 sm:p-8 overflow-y-auto flex-grow custom-scrollbar lg:flex lg:flex-row lg:items-stretch lg:gap-8 space-y-6 lg:space-y-0 relative h-full">
+        <div className="p-5 sm:p-8 overflow-y-auto flex-grow custom-scrollbar lg:flex lg:flex-row lg:items-stretch lg:gap-8 space-y-6 lg:space-y-0 relative min-h-0 overscroll-contain">
           {/* Left Column */}
           <div className="space-y-2.5 sm:space-y-3 flex flex-col lg:w-1/2 lg:flex-1 lg:h-full">
           {/* Daily Progress */}
@@ -543,7 +591,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
           {/* Right Column */}
           <div className="space-y-4 flex flex-col lg:w-1/2 lg:flex-1 min-h-[500px] lg:h-full">
           {/* Daily Reflection */}
-          <div className="bg-slate-800/20 rounded-2xl p-4 sm:p-6 border border-slate-700/30 space-y-3 flex flex-col flex-1">
+          <div className="bg-slate-800/20 rounded-2xl p-4 sm:p-6 border border-slate-700/30 space-y-3 flex flex-col flex-1 min-h-0">
             <div className="flex items-center justify-between pb-2 border-b border-slate-700/40 gap-3 min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <MessageSquare size={15} className="text-sky-400 shrink-0" />
@@ -559,12 +607,6 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                   />
                 </div>
               </div>
-              {saveStatus !== 'idle' && (
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 shrink-0">
-                  {saveStatus === 'saving' ? 'Saving…' : 'Saved'}
-                </span>
-              )}
-
               <ReflectionHeaderControls
                 reflection={reflection}
                 onSelectTemplate={(text) => { setReflection(text); markDirty(); }}
@@ -595,7 +637,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
               value={reflection}
               onChange={(v) => { setReflection(v); markDirty(); }}
               placeholder="Write down your thoughts, achievements, or what you learned today... (Markdown shortcuts supported)"
-              className="flex-1 h-full min-h-[300px]"
+              className="flex-1 min-h-[300px]"
             />
           </div>
 

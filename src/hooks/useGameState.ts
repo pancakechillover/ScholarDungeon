@@ -1209,11 +1209,21 @@ export function useGameState() {
       unavoidable: Number(distractions.unavoidable) || 0
     } : { internal: 0, external: 0, unavoidable: 0 };
 
-    const endIso = absoluteNow.toISOString();
     const startIso =
       typeof startTimeMs === 'number' && Number.isFinite(startTimeMs)
         ? new Date(startTimeMs).toISOString()
-        : inferSessionStartTime(endIso, focusDuration, duration);
+        : inferSessionStartTime(absoluteNow.toISOString(), focusDuration, duration);
+    // A completed focus block ends at startTime + focusDuration. Rest is a
+    // separate phase and must never extend the recorded session end.
+    const startMs = new Date(startIso).getTime();
+    const effectiveFocusMinutes = Number(focusDuration ?? duration) || 0;
+    const endIso =
+      !isManualBackfill &&
+      typeof startTimeMs === 'number' &&
+      Number.isFinite(startMs) &&
+      effectiveFocusMinutes > 0
+        ? new Date(startMs + effectiveFocusMinutes * 60_000).toISOString()
+        : absoluteNow.toISOString();
 
     const taskBoundLocation = getEffectiveDungeonLocation(dungeonId, dungeons, majorDungeons);
     const resolvedLocation = isManualBackfill

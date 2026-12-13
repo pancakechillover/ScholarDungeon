@@ -286,8 +286,10 @@ export const Timer = React.memo<TimerProps>(({
     cancelSkipCharge(); // Ensure skip is cleared on complete
 
     if (isResting) {
-      // Finished rest — advance the just-completed session's endTime to now
-      // so the recorded span covers the full focus + rest block.
+      useTimerStore.getState().setPausedAt(null);
+      // Rest is deliberately excluded from the session's recorded span:
+      // endTime stays at startTime + focusDuration. `restEndMs` is kept for
+      // the last-completed-session UI only.
       const restEndMs = Date.now();
       const prevCompleted = useTimerStore.getState().lastCompletedSession;
       if (prevCompleted) {
@@ -319,6 +321,7 @@ export const Timer = React.memo<TimerProps>(({
         } else {
           // Automatically start the next loop
           useTimerStore.getState().setRunStartTime(Date.now());
+          useTimerStore.getState().setPausedAt(null);
           setIsActive(true);
           setEndTime(Date.now() + focusDuration * 60 * 1000);
         }
@@ -338,9 +341,20 @@ export const Timer = React.memo<TimerProps>(({
         external: Number(liveDistractions.external) || 0,
         unavoidable: Number(liveDistractions.unavoidable) || 0
       };
+      // Skipping while paused should also exclude the paused duration from the
+      // session span, the same way resuming does.
+      const pendingPauseAt = useTimerStore.getState().pausedAt;
+      const pendingRunStart = useTimerStore.getState().runStartTime;
+      if (pendingPauseAt !== null && pendingRunStart !== null) {
+        const pausedFor = Math.max(0, Date.now() - pendingPauseAt);
+        if (pausedFor > 0) {
+          useTimerStore.getState().setRunStartTime(pendingRunStart + pausedFor);
+        }
+      }
       const runStartMs = useTimerStore.getState().runStartTime ?? undefined;
       const session = onComplete(actualDuration, actualFocusDuration, actualRestDuration, recordedDistractions, runStartMs);
       useTimerStore.getState().setRunStartTime(null);
+      useTimerStore.getState().setPausedAt(null);
       useTimerStore.getState()._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
       if (session) {
         setLastCompletedSession({
@@ -428,6 +442,7 @@ export const Timer = React.memo<TimerProps>(({
             setEndTime(null);
           } else {
             useTimerStore.getState().setRunStartTime(Date.now());
+            useTimerStore.getState().setPausedAt(null);
             setIsActive(true);
             setEndTime(Date.now() + focusDuration * 60 * 1000);
           }
@@ -562,13 +577,25 @@ export const Timer = React.memo<TimerProps>(({
 
 
   const toggleTimer = () => {
+    const store = useTimerStore.getState();
     if (isActive) {
+      store.setPausedAt(Date.now());
       setIsActive(false);
       setEndTime(null);
     } else {
       if (!isResting && isLooping && loopTarget > 0 && loopCount >= loopTarget) {
         setLoopCount(0);
       }
+      // Shift the run start forward by the paused duration. Otherwise the
+      // completed session's start→end span includes the pause, and the Time
+      // Breakdown records it as idle time.
+      if (store.pausedAt !== null && store.runStartTime !== null) {
+        const pausedFor = Math.max(0, Date.now() - store.pausedAt);
+        if (pausedFor > 0) {
+          store.setRunStartTime(store.runStartTime + pausedFor);
+        }
+      }
+      store.setPausedAt(null);
       // Record the focus run start only when transitioning from idle → running
       // during focus. Resuming after a pause keeps the original start time, and
       // rest periods never overwrite it.
@@ -591,6 +618,7 @@ export const Timer = React.memo<TimerProps>(({
     setLoopCount(0);
     setStudyNote('');
     useTimerStore.getState().setRunStartTime(null);
+    useTimerStore.getState().setPausedAt(null);
     _setDistractions({ internal: 0, external: 0, unavoidable: 0 });
   };
 
@@ -1156,6 +1184,7 @@ export const Timer = React.memo<TimerProps>(({
                       setShowFocusPrompt(false);
                       setStoreFocusPrompt(false);
                       useTimerStore.getState().setRunStartTime(Date.now());
+                      useTimerStore.getState().setPausedAt(null);
                       setIsActive(true);
                       setEndTime(Date.now() + focusDuration * 60 * 1000);
                       onTimerStart?.();

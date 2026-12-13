@@ -6,11 +6,13 @@ import { AppState } from '../../types';
 interface SettingsViewProps {
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
+  toggleRewardRedeemed: (id: string) => void;
+  consumeInventoryItem: (id: string) => void;
   resetLootPool: () => void;
   addXP: (amount: number) => void;
   getNow: () => Date;
-  activeSection: 'menu' | 'general' | 'timer' | 'rewards' | 'shop' | 'gacha' | 'dev' | 'levelRewards' | 'about' | 'level' | 'merchant' | 'cloud' | 'calculator' | 'sage';
-  setActiveSection: (section: 'menu' | 'general' | 'timer' | 'rewards' | 'shop' | 'gacha' | 'dev' | 'levelRewards' | 'about' | 'level' | 'merchant' | 'cloud' | 'calculator' | 'sage') => void;
+  activeSection: 'menu' | 'general' | 'timer' | 'rewards' | 'shop' | 'gacha' | 'dev' | 'levelRewards' | 'about' | 'level' | 'merchant' | 'cloud' | 'calculator' | 'sage' | 'vault';
+  setActiveSection: (section: 'menu' | 'general' | 'timer' | 'rewards' | 'shop' | 'gacha' | 'dev' | 'levelRewards' | 'about' | 'level' | 'merchant' | 'cloud' | 'calculator' | 'sage' | 'vault') => void;
   onOpenAstralArchives?: () => void;
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
@@ -28,6 +30,8 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({
   state,
   setState,
+  toggleRewardRedeemed,
+  consumeInventoryItem,
   resetLootPool,
   addXP,
   getNow,
@@ -54,6 +58,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <Settings 
         state={state}
         setState={setState}
+        toggleRewardRedeemed={toggleRewardRedeemed}
+        consumeInventoryItem={consumeInventoryItem}
         rewardPool={state.rewardPool || []}
         shopItems={state.shopItems || []}
         gachaPools={state.gachaPools || []}

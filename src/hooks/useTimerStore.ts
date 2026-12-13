@@ -22,6 +22,7 @@ export interface LastCompletedSessionInfo {
 interface TimerStore {
   timeLeft: number;
   runStartTime: number | null;
+  pausedAt: number | null;
   distractions: DistractionsState;
   activeRewardSession: ActiveRewardSession | null;
   showFocusPrompt: boolean;
@@ -29,6 +30,7 @@ interface TimerStore {
   lastCompletedSession: LastCompletedSessionInfo | null;
   setTimeLeft: (time: number) => void;
   setRunStartTime: (ms: number | null) => void;
+  setPausedAt: (ms: number | null) => void;
   _setDistractions: (distractions: DistractionsState | ((prev: DistractionsState) => DistractionsState)) => void;
   setActiveRewardSession: (session: ActiveRewardSession | null) => void;
   setShowFocusPrompt: (show: boolean) => void;
@@ -38,9 +40,9 @@ interface TimerStore {
 
 const defaultDistractions = { internal: 0, external: 0, unavoidable: 0 };
 
-const loadRunStartTime = (): number | null => {
+const loadTimestamp = (key: string): number | null => {
   try {
-    const raw = localStorage.getItem('timer_runStartTime');
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const parsed = parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
@@ -48,6 +50,8 @@ const loadRunStartTime = (): number | null => {
     return null;
   }
 };
+
+const loadRunStartTime = (): number | null => loadTimestamp('timer_runStartTime');
 
 const loadLastCompletedSession = (): LastCompletedSessionInfo | null => {
   try {
@@ -61,6 +65,7 @@ const loadLastCompletedSession = (): LastCompletedSessionInfo | null => {
 export const useTimerStore = create<TimerStore>((set) => ({
   timeLeft: parseInt(localStorage.getItem('timer_timeLeft') || '1500', 10),
   runStartTime: loadRunStartTime(),
+  pausedAt: loadTimestamp('timer_pausedAt'),
   distractions: JSON.parse(localStorage.getItem('timer_distractions') || JSON.stringify(defaultDistractions)),
   activeRewardSession: null,
   showFocusPrompt: false,
@@ -77,6 +82,15 @@ export const useTimerStore = create<TimerStore>((set) => ({
     } else {
       localStorage.removeItem('timer_runStartTime');
       set({ runStartTime: null });
+    }
+  },
+  setPausedAt: (ms) => {
+    if (ms !== null && Number.isFinite(ms)) {
+      localStorage.setItem('timer_pausedAt', Math.floor(ms).toString());
+      set({ pausedAt: Math.floor(ms) });
+    } else {
+      localStorage.removeItem('timer_pausedAt');
+      set({ pausedAt: null });
     }
   },
   _setDistractions: (newDistractions) => set((state) => {

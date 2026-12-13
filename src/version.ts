@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.0.3';
-export const LAST_UPDATE_DATE = '2026-12-12';
-export const LAST_UPDATE_TIME = '10:06:43';
+export const APP_VERSION = 'v1.0.4';
+export const LAST_UPDATE_DATE = '2026-12-13';
+export const LAST_UPDATE_TIME = '23:58:24';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,22 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.0.4',
+    date: '2026-12-13',
+    time: '23:58:24',
+    title: 'Version 1.0.4 - Tidy Logs, Honest Sessions',
+    items: [
+      { category: 'Mobile', description: 'The login modal now fits narrow phones: tighter padding, smaller headings, and a wrapping captcha row so the image and input no longer get clipped.' },
+      { category: 'Mobile', description: 'Start of the Day, End of the Day and Journal are now true full-page views: the floating bottom bar is hidden, and the Save button no longer sits behind it. The End of the Day editor also follows the visual viewport, so the iPad keyboard no longer leaves a black band under the page.' },
+      { category: 'Timer', description: 'Pausing and resuming no longer leaves the paused minutes inside the recorded session. A finished focus block is always startTime + focusDuration; rest is excluded from its endTime.' },
+      { category: 'Recent Sessions', description: 'While a focus is running (including while paused) Recent Sessions shows a live row with the start time, goal and planned focus/rest. It is not written to history and does not affect totals or exports.' },
+      { category: 'Vault', description: 'The old sidebar Vault is now Settings → Log → Reward Log, with its three compartments shown as a Settings-style list. Old /vault links and in-app shortcuts redirect there.' },
+      { category: 'Record', description: 'Desk Intervals in Time Breakdown can be removed again: a manual interval is deleted, an auto interval is hidden from this view without deleting its focus sessions.' },
+      { category: 'Dashboard', description: 'The Recent 7 / This Week switch now lives inside the date picker instead of a separate dropdown next to it.' },
+      { category: 'Settings', description: 'The Saving… / Saved labels are gone from the Start of the Day and End of the Day headers; autosave still runs silently.' }
+    ]
+  },
   {
     version: 'v1.0.3',
     date: '2026-12-12',

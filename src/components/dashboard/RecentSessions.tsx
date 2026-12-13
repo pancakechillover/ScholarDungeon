@@ -39,8 +39,16 @@ function formatSessionSpan(session: StudySession): string {
     : `${format(start, 'MM/dd HH:mm')}–${format(end, 'MM/dd HH:mm')}`;
 }
 
+export interface LiveSessionInfo {
+  startTime: number;
+  focusDuration: number;
+  restDuration: number;
+  dungeonId: string | null;
+}
+
 interface RecentSessionsProps {
   history: StudySession[];
+  liveSession?: LiveSessionInfo | null;
   dungeons: Dungeon[];
   majorDungeons: MajorDungeon[];
   updateSession: (id: string, updates: Partial<StudySession>) => void;
@@ -98,6 +106,7 @@ function loadRecentSessionsPrefs(): RecentSessionsPrefs {
 
 export const RecentSessions: React.FC<RecentSessionsProps> = ({
   history,
+  liveSession,
   dungeons,
   majorDungeons,
   updateSession,
@@ -315,6 +324,16 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
 
     return segments;
   }, [filteredSessions, getPeriod, showAll]);
+
+  const liveSessionDungeon = useMemo(() => {
+    if (!liveSession) return null;
+    const dungeon = dungeons.find(d => d.id === liveSession.dungeonId);
+    const directMajor = !dungeon ? majorDungeons.find(m => m.id === liveSession.dungeonId) : null;
+    const majorDungeon = dungeon?.parentId
+      ? majorDungeons.find(m => m.id === dungeon.parentId)
+      : null;
+    return { dungeon, directMajor, majorDungeon };
+  }, [liveSession, dungeons, majorDungeons]);
 
 useMemo(() => {
     return {
@@ -615,7 +634,7 @@ useMemo(() => {
 
       <div className="overflow-hidden border border-slate-800 rounded-3xl bg-slate-900/40 backdrop-blur-sm">
         <div className="overflow-x-auto">
-          {filteredSessions.length === 0 ? (
+          {filteredSessions.length === 0 && !liveSession ? (
             <div className="p-12 flex flex-col items-center text-center">
               <SearchX size={48} className="text-slate-700 mb-4" />
               <h4 className="text-slate-500 font-bold">No sessions found</h4>
@@ -761,6 +780,46 @@ useMemo(() => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/50">
+                {liveSession && (
+                  <tr className="bg-indigo-500/[0.06]">
+                    <td className="px-3 sm:px-6 py-4 whitespace-nowrap text-center">
+                      <div className="text-[10px] sm:text-xs font-bold text-indigo-300">
+                        {format(new Date(liveSession.startTime), 'MM/dd HH:mm')} → LIVE
+                      </div>
+                    </td>
+                    <td className="px-3 sm:px-6 py-4">
+                      <div className="flex flex-col min-w-0">
+                        {liveSessionDungeon?.majorDungeon && (
+                          <span className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 truncate">
+                            {liveSessionDungeon.majorDungeon.name}
+                          </span>
+                        )}
+                        <span className="text-xs sm:text-sm font-bold text-slate-100 truncate">
+                          {liveSessionDungeon?.dungeon?.name || liveSessionDungeon?.directMajor?.name || 'Free Study'}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 sm:px-6 py-4 whitespace-nowrap text-center">
+                      <div className="text-[10px] sm:text-xs font-bold text-slate-300">
+                        <span className="text-indigo-400">{liveSession.focusDuration} min</span>
+                        <span className="text-slate-500"> + </span>
+                        <span className="text-emerald-400">{liveSession.restDuration} min</span>
+                      </div>
+                    </td>
+                    <td className="px-3 sm:px-6 py-4 text-center">
+                      <span className="text-[10px] sm:text-xs text-slate-500 italic">Pending</span>
+                    </td>
+                    <td className="px-3 sm:px-6 py-4 text-center">
+                      <span className="text-[10px] text-slate-600">—</span>
+                    </td>
+                    <td className="px-3 sm:px-6 py-3 whitespace-nowrap text-center">
+                      <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-indigo-300/80">
+                        <Clock size={11} />
+                        Running
+                      </span>
+                    </td>
+                  </tr>
+                )}
                 <AnimatePresence initial={false}>
                   {rowSegments.map((segment) => {
                     const getBgStyle = (variant: number) => ({

@@ -456,7 +456,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
       : 'Unknown');
 
   return createPortal(
-    <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[220] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -470,16 +470,16 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
         </div>
 
         {/* Header */}
-        <div className="relative z-10 px-6 pt-6 pb-4 border-b border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-indigo-500/15 border border-indigo-500/30 rounded-2xl text-indigo-400">
+        <div className="relative z-10 px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="p-2 sm:p-2.5 bg-indigo-500/15 border border-indigo-500/30 rounded-2xl text-indigo-400 shrink-0">
               <Cloud size={22} />
             </div>
-            <div>
-              <h3 className="text-lg font-black text-white uppercase tracking-tight italic pr-1">
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-black text-white uppercase tracking-tight italic pr-1">
                 Scholar Passport
               </h3>
-              <p className="text-[11px] text-slate-400 font-medium">
+              <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium leading-snug">
                 Unified Cloud Archive, Fellowship Guild & Push Identity
               </p>
             </div>
@@ -494,14 +494,14 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                 onClose();
               }
             }}
-            className="p-2 bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white rounded-full transition-colors"
+            className="p-2 bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white rounded-full transition-colors shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="relative z-10 p-6 overflow-y-auto custom-scrollbar space-y-5 flex-1">
+        <div className="relative z-10 p-4 sm:p-6 overflow-y-auto custom-scrollbar space-y-5 flex-1">
           {/* Prompt Banner (e.g. when redirected from Join/Create Guild) */}
           {!isAuthenticated && !showUserAgreement && promptMessage && (
             <div className="p-3.5 bg-indigo-500/10 border border-indigo-500/30 rounded-2xl flex items-start gap-3">
@@ -1012,7 +1012,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                       Refresh
                     </button>
                   </label>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <input
                       type="text"
                       maxLength={4}
@@ -1020,7 +1020,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                       placeholder="4-char code"
                       value={captchaInput}
                       onChange={(e) => setCaptchaInput(e.target.value.toUpperCase())}
-                      className="flex-1 px-4 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-600 text-sm font-mono font-bold tracking-widest uppercase focus:outline-none transition-colors"
+                      className="flex-1 min-w-[160px] px-4 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-600 text-sm font-mono font-bold tracking-widest uppercase focus:outline-none transition-colors"
                     />
                     <button
                       type="button"
@@ -1078,7 +1078,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-slate-500 px-1">
                     <span>By logging in, you accept our covenant.</span>
                     <button
                       type="button"

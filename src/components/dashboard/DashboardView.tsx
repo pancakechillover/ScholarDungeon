@@ -289,24 +289,35 @@ useMemo(() => {
                  <span className="sm:hidden truncate">Horizon</span>
               </span>
               <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-                <select
-                  value={horizonMode}
-                  onChange={(e) => {
-                    setHorizonMode(e.target.value as 'recent' | 'week');
-                    setHorizonDate(new Date());
-                  }}
-                  className={cn(
-                    "text-[10px] font-bold uppercase tracking-wider outline-none cursor-pointer rounded-md px-1.5 py-0.5 border text-center appearance-none transition-colors shrink-0",
-                    "bg-slate-900 border-slate-700 text-slate-300 hover:border-indigo-500"
-                  )}
-                >
-                  <option value="recent">Recent 7</option>
-                  <option value="week">This Week</option>
-                </select>
                 <DatePicker
                   value={format(horizonDate, 'yyyy-MM-dd')}
                   indicators={datePickerIndicators}
                   timeSettings={state.timeSettings}
+                  popoverHeader={
+                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-slate-950/60 p-1">
+                      {([
+                        ['recent', 'Recent 7'],
+                        ['week', 'This Week'],
+                      ] as const).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => {
+                            setHorizonMode(value);
+                            setHorizonDate(new Date());
+                          }}
+                          className={cn(
+                            "px-2 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors",
+                            horizonMode === value
+                              ? "bg-indigo-600 text-white shadow-sm"
+                              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  }
                   onChange={(val) => {
                     if (val) {
                        setHorizonDate(new Date(val + 'T12:00:00'));

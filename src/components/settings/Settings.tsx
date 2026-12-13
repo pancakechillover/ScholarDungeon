@@ -21,11 +21,13 @@ import { DeveloperSettings } from './DeveloperSettings';
 import { CalcSettingsSection } from './CalcSettingsSection';
 import { SageSettingsSection } from './SageSettingsSection';
 import { CloudSettingsSection } from './CloudSettingsSection';
+import { VaultView } from '../vault/VaultView';
 
-/** Nav grouping — four buckets, in the order the rail shows them. */
+/** Nav grouping — five buckets, in the order the rail shows them. */
 const SETTINGS_GROUP_LAYOUT: { id: string; label: string; ids: string[] }[] = [
   { id: 'personal', label: 'Personal', ids: ['general', 'sage'] },
   { id: 'data', label: 'Data', ids: ['cloud'] },
+  { id: 'log', label: 'Log', ids: ['vault'] },
   { id: 'gameplay', label: 'Gameplay', ids: ['timer', 'level', 'merchant', 'calculator'] },
   { id: 'about', label: 'About', ids: ['dev', 'about'] },
 ];
@@ -48,6 +50,15 @@ const SETTINGS_COMPARTMENTS = [
     borderColor: 'hover:border-blue-500',
     iconColor: 'text-blue-400',
     bgColor: 'bg-blue-300/10 border-blue-500/20'
+  },
+  {
+    id: 'vault' as const,
+    title: 'Reward Log',
+    desc: 'Reward history, inventory, and the economy log.',
+    icon: Package,
+    borderColor: 'hover:border-cyan-500',
+    iconColor: 'text-cyan-400',
+    bgColor: 'bg-cyan-300/10 border-cyan-500/20'
   },
   {
     id: 'timer' as const,
@@ -117,6 +128,8 @@ const SETTINGS_COMPARTMENTS = [
 export interface SettingsProps {
   state: any;
   setState: React.Dispatch<React.SetStateAction<any>>;
+  toggleRewardRedeemed: (id: string) => void;
+  consumeInventoryItem: (id: string) => void;
   rewardPool: RewardCard[];
   shopItems: ShopItem[];
   gachaPools: GachaPool[];
@@ -145,6 +158,8 @@ export interface SettingsProps {
 export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () => void }>(({
   state,
   setState,
+  toggleRewardRedeemed,
+  consumeInventoryItem,
   rewardPool,
   shopItems,
   gachaPools,
@@ -505,6 +520,16 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   hasUnsyncedChanges={hasUnsyncedChanges}
                   setShowClearConfirm={setShowClearConfirm}
                 />
+              )}
+              {effectiveTab === 'vault' && (
+                <div id="settings-vault">
+                  <VaultView
+                    state={state}
+                    toggleRewardRedeemed={toggleRewardRedeemed}
+                    consumeInventoryItem={consumeInventoryItem}
+                    embedded
+                  />
+                </div>
               )}
               {(effectiveTab === 'level' || effectiveTab === 'levelRewards') && (
                 <LevelRewardsSettings state={state} setState={setState} />

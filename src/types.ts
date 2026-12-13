@@ -187,6 +187,8 @@ export interface TimeBreakdownIntervalEdit {
   startMin?: number;
   endMin?: number;
   location?: string;
+  /** Removes an auto-inferred interval from the Time Breakdown without deleting sessions. */
+  hidden?: boolean;
 }
 
 export interface EfficiencyRatingConfig {

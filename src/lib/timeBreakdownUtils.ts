@@ -721,6 +721,9 @@ export function inferDayDeskBlocks(
     const autoS = g.sortS % 1440;
     const autoE = g.sortE % 1440;
     const edit = dayEdits[id];
+    // A hidden edit is the auto-interval equivalent of delete: the underlying
+    // focus sessions stay in history, but this block disappears from the breakdown.
+    if (edit?.hidden) continue;
 
     const finalS = edit?.startMin !== undefined ? edit.startMin : autoS;
     const finalE = edit?.endMin !== undefined ? edit.endMin : autoE;

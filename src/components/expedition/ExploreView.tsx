@@ -260,6 +260,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     } catch {}
   }, [showWorkstationLogView]);
 
+  const liveRunStartTime = useTimerStore((s) => s.runStartTime);
+
   const todayEffectiveMinutes = React.useMemo(() => {
     if (!state.history) return 0;
     const now = new Date();
@@ -464,12 +466,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           
           return result;
         }}
-        onRestComplete={(sessionId, restEndMs) => {
+        onRestComplete={() => {
+          // Rest is not part of the recorded focus block; keep the session's
+          // endTime at startTime + focusDuration instead of extending it here.
           playSound('success', state.soundVolume, state.soundEnabled);
-          if (sessionId && restEndMs) {
-            const endIso = new Date(restEndMs).toISOString();
-            updateSession(sessionId, { endTime: endIso, timestamp: endIso });
-          }
         }}
         onInventoryAdd={(id) => setState(prev => ({ ...prev, inventory: [...prev.inventory, id] }))}
         _onReroll={() => setState(prev => ({ ...prev, dailyRerollUsed: true }))}
@@ -899,6 +899,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div id="recent-sessions-anchor" className="mt-8 shrink-0 w-full">
           <RecentSessions 
             history={state.history}
+            liveSession={!isResting && liveRunStartTime ? {
+              startTime: liveRunStartTime,
+              focusDuration,
+              restDuration: enableRest ? restDuration : 0,
+              dungeonId: state.currentDungeonId || null,
+            } : null}
             dungeons={dungeons}
             majorDungeons={majorDungeons}
             updateSession={updateSession}

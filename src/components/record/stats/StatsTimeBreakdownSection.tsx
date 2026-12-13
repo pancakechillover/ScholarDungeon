@@ -15,6 +15,7 @@ import {
   Layers,
   Plus,
   Settings2,
+  Trash2,
   TrendingUp,
   Wand2,
   Zap,
@@ -44,6 +45,7 @@ import { LocationIcon } from '../../workstation/LocationIcon';
 import { ManageLocationsModal } from '../../workstation/ManageLocationsModal';
 import { TimeBreakdownFilterMenu } from './TimeBreakdownFilterMenu';
 import { TimeBreakdownIntervalModal } from './TimeBreakdownIntervalModal';
+import { ConfirmModal } from '../../modals/ConfirmModal';
 import { IdleBadge, TimeBreakdownRing } from './TimeBreakdownRing';
 import { TimeBreakdownTrend } from './TimeBreakdownTrend';
 import type { SessionSubsetFilter } from '../DailySessionsModal';
@@ -148,6 +150,7 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
     mode: 'add' | 'edit';
     block: DeskBlock | null;
   }>({ open: false, mode: 'add', block: null });
+  const [intervalToDelete, setIntervalToDelete] = useState<DeskBlock | null>(null);
   const [manageLocsOpen, setManageLocsOpen] = useState(false);
 
   // Follow rollover when sitting on today
@@ -523,6 +526,27 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
     },
     [deleteInterval]
   );
+
+  const handleConfirmDeleteInterval = useCallback(() => {
+    if (!intervalToDelete) return;
+    if (intervalToDelete.manual) {
+      deleteInterval(intervalToDelete.dateStr, intervalToDelete.id);
+    } else {
+      // Auto intervals are derived from focus sessions. Hide the block instead of
+      // deleting history, so the sessions still count everywhere else.
+      commitState((prev) => {
+        const allEdits = { ...(prev.timeBreakdownIntervalEdits || {}) };
+        const dayMap = { ...(allEdits[intervalToDelete.dateStr] || {}) };
+        dayMap[intervalToDelete.id] = {
+          ...(dayMap[intervalToDelete.id] || {}),
+          hidden: true,
+        };
+        allEdits[intervalToDelete.dateStr] = dayMap;
+        return { ...prev, timeBreakdownIntervalEdits: allEdits };
+      });
+    }
+    setIntervalToDelete(null);
+  }, [commitState, deleteInterval, intervalToDelete]);
 
   const allDayFocusItems = useMemo(
     () => agg.dayBlocks.flatMap((b) => b.items),
@@ -1048,17 +1072,30 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
                         </div>
 
                         {!b.isLive && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIntervalModal({ open: true, mode: 'edit', block: b });
-                            }}
-                            title="Edit location & time window"
-                            className="p-1.5 rounded-lg bg-slate-800/50 hover:bg-slate-700 text-slate-400 hover:text-indigo-400 cursor-pointer shrink-0 transition-colors"
-                          >
-                            <Edit3 size={13} />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setIntervalModal({ open: true, mode: 'edit', block: b });
+                              }}
+                              title="Edit location & time window"
+                              className="p-1.5 rounded-lg bg-slate-800/50 hover:bg-slate-700 text-slate-400 hover:text-indigo-400 cursor-pointer shrink-0 transition-colors"
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setIntervalToDelete(b);
+                              }}
+                              title={b.manual ? 'Delete interval' : 'Remove interval from Time Breakdown'}
+                              className="p-1.5 rounded-lg bg-slate-800/50 hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 cursor-pointer shrink-0 transition-colors"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
                         )}
                       </div>
                     );
@@ -1172,6 +1209,32 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
         onDeleteManual={handleDeleteManual}
         onEditSession={onEditSession}
         onOpenManageLocations={() => setManageLocsOpen(true)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(intervalToDelete)}
+        onClose={() => setIntervalToDelete(null)}
+        onConfirm={handleConfirmDeleteInterval}
+        title={intervalToDelete?.manual ? 'Delete Desk Interval?' : 'Remove Desk Interval?'}
+        message={
+          intervalToDelete ? (
+            <>
+              <span className="font-mono font-bold text-slate-200">
+                {formatMinutesHHMM(intervalToDelete.s)} – {formatMinutesHHMM(intervalToDelete.e)}
+              </span>
+              {' · '}
+              {intervalToDelete.loc}
+              <br />
+              {intervalToDelete.manual
+                ? 'This deletes the manual workstation interval. Focus sessions inside it return to the automatic view.'
+                : 'This removes the interval from the Time Breakdown. The focus sessions inside stay in your history and other views.'}
+            </>
+          ) : (
+            ''
+          )
+        }
+        confirmText={intervalToDelete?.manual ? 'Delete' : 'Remove'}
+        type="danger"
       />
 
       {/* Manage Locations Modal */}

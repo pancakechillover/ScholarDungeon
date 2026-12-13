@@ -34,6 +34,9 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
   // Data Management
   { id: 'setting-data-management', tab: 'cloud', title: 'Data Management', description: 'Export backup, import JSON file, reset local data', keywords: ['download data', 'upload data', 'wipe data', 'clear storage', 'reset'] },
 
+  // Log
+  { id: 'settings-vault', tab: 'vault', title: 'Reward Log', description: 'Rewards, inventory, and the economy log', keywords: ['vault', 'reward log', 'rewards', 'inventory', 'economy log', 'treasures', 'redeem', 'gold', 'xp'] },
+
   // Timer Settings
   { id: 'setting-banner', tab: 'timer', title: 'Compact Timer Banner', description: 'Display a minimalist floating countdown banner globally', keywords: ['floating timer', 'minimal', 'overlay', 'global'] },
   { id: 'setting-manual-start', tab: 'timer', title: 'Manual Focus Start', description: 'Require explicit button click to begin next focus', keywords: ['auto start', 'continuous', 'pause', 'wait'] },

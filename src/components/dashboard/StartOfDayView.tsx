@@ -318,7 +318,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   // Autosave. "Start My Focus" used to be the only thing that wrote the
   // reflection and the sleep times, so pressing Back, switching tabs or
   // closing the tab lost them.
-  const { markDirty, status: saveStatus } = useAutosave(
+  const { markDirty } = useAutosave(
     [reflection, title, sleepTime, wakeTime, sleepStatus],
     () => onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus)
   );
@@ -957,12 +957,6 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                     </div>
                   </div>
                   
-                  {saveStatus !== 'idle' && (
-                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 shrink-0">
-                      {saveStatus === 'saving' ? 'Saving…' : 'Saved'}
-                    </span>
-                  )}
-
                   <ReflectionHeaderControls
                     reflection={reflection}
                     onSelectTemplate={(text) => { setReflection(text); markDirty(); }}
