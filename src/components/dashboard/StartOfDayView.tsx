@@ -26,7 +26,7 @@ import {
   ArrowUpDown
 } from 'lucide-react';
 import { TimePicker } from '../common/TimePicker';
-import { AppState, Dungeon, MajorDungeon, TodayTodo } from '../../types';
+import { AppState, Dungeon, MajorDungeon, TodayTodo, SleepStatus } from '../../types';
 import { cn, getSettlementDay, getDayStartHour, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getSessionEndTime } from '../../lib/utils';
 import { useAgenda } from '../../hooks/useAgenda';
 import { ConfirmModal } from '../modals/ConfirmModal';
@@ -40,7 +40,7 @@ interface StartOfDayViewProps {
   dungeons: Dungeon[];
   majorDungeons?: MajorDungeon[];
   onClose: () => void;
-  onSave: (date: string, sleepTime: string, wakeTime: string, sleepDurationMin: number, reflection: string, mood?: string, title?: string) => void;
+  onSave: (date: string, sleepTime: string, wakeTime: string, sleepDurationMin: number, reflection: string, mood?: string, title?: string, sleepStatus?: SleepStatus) => void;
   repairStreak?: (dateStr: string) => void;
   initialDateStr?: string;
   onUpdateState?: (update: Partial<AppState>) => void;
@@ -205,6 +205,8 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   const dailyLog = state.dailyLogs?.[todayStr];
   const [sleepTime, setSleepTime] = useState(dailyLog?.sleepTime || '23:00');
   const [wakeTime, setWakeTime] = useState(dailyLog?.wakeTime || '07:00');
+  const [sleepStatus, setSleepStatus] = useState<SleepStatus>(dailyLog?.sleepStatus || 'slept');
+  const isNoSleep = sleepStatus !== 'slept';
   const [reflection, setReflection] = useState(() => {
     if (dailyLog?.reflection?.trim()) return dailyLog.reflection;
     if (state.autoLoadTemplateId && state.reflectionTemplates) {
@@ -287,6 +289,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
 
 
   const { sleepDurationMin, isTimeValid } = useMemo(() => {
+    if (sleepStatus !== 'slept') return { sleepDurationMin: 0, isTimeValid: true };
     if (!sleepTime || !wakeTime) return { sleepDurationMin: 0, isTimeValid: false };
     const [sH, sM] = sleepTime.split(':').map(Number);
     const [wH, wM] = wakeTime.split(':').map(Number);
@@ -307,7 +310,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
     const valid = duration > 0 && duration <= 16 * 60;
     
     return { sleepDurationMin: duration, isTimeValid: valid };
-  }, [sleepTime, wakeTime]);
+  }, [sleepStatus, sleepTime, wakeTime]);
 
   const durationHours = Math.floor(sleepDurationMin / 60);
   const durationMins = sleepDurationMin % 60;
@@ -316,8 +319,8 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   // reflection and the sleep times, so pressing Back, switching tabs or
   // closing the tab lost them.
   const { markDirty, status: saveStatus } = useAutosave(
-    [reflection, title, sleepTime, wakeTime],
-    () => onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title)
+    [reflection, title, sleepTime, wakeTime, sleepStatus],
+    () => onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus)
   );
 
   const [confirmRepairDate, setConfirmRepairDate] = useState<string | null>(null);
@@ -366,7 +369,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   const availableMedals = state.deathDefyingMedals || 0;
 
   const handleSave = () => {
-    onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title);
+    onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus);
     onClose();
   };
 
@@ -420,39 +423,73 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
              <div className="space-y-2.5 sm:space-y-3 flex flex-col">
              {/* Sleep Tracker */}
              <div className="bg-slate-800/20 rounded-xl p-3 sm:p-4 border border-slate-700/30">
-                <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2 mb-2.5">
-                   <Moon className="text-indigo-400" size={16} /> Sleep Tracker 
-                </h3>
-                <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 items-center">
-                   <div className="flex-1 w-full bg-slate-950/50 rounded-xl p-2.5 border border-slate-800/50">
-                     <div className="w-full">
-                       <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Fell Asleep</label>
-                       <TimePicker 
-                          value={sleepTime} 
-                          onChange={(v) => { setSleepTime(v); markDirty(); }}
-                          className="w-full relative z-40"
-                       />
-                     </div>
-                   </div>
-                   
-                   <div className="flex-1 w-full bg-slate-950/50 rounded-xl p-2.5 border border-slate-800/50">
-                     <div className="w-full">
-                       <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Woke Up</label>
-                       <TimePicker 
-                          value={wakeTime} 
-                          onChange={(v) => { setWakeTime(v); markDirty(); }}
-                          className="w-full relative z-30"
-                       />
-                     </div>
-                   </div>
-
-                   <div className="sm:w-32 w-full flex items-center justify-center gap-2 bg-emerald-500/10 text-emerald-400 rounded-xl p-2.5 border border-emerald-500/20 flex-shrink-0">
-                     <Clock size={18} />
-                     <span className="font-bold whitespace-nowrap">
-                       {durationHours}h {durationMins}min
-                     </span>
-                   </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2">
+                     <Moon className="text-indigo-400" size={16} /> Sleep Tracker
+                  </h3>
+                  <div className="flex items-center gap-1">
+                    {([
+                      ['slept', 'Slept'],
+                      ['allnighter', 'All-nighter'],
+                      ['insomnia', 'Insomnia'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => { setSleepStatus(value); markDirty(); }}
+                        className={cn(
+                          'px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-colors',
+                          sleepStatus === value
+                            ? value === 'slept'
+                              ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300'
+                              : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                            : 'bg-slate-950/40 border-slate-700/50 text-slate-500 hover:text-slate-300'
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                {isNoSleep ? (
+                  <div className="flex items-center justify-center gap-2 bg-rose-500/10 text-rose-300 rounded-xl p-3 border border-rose-500/20">
+                    <Moon size={18} />
+                    <span className="font-bold text-sm">
+                      {sleepStatus === 'allnighter' ? 'All-nighter' : 'Insomnia'} · 0h sleep
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 items-center">
+                     <div className="flex-1 w-full bg-slate-950/50 rounded-xl p-2.5 border border-slate-800/50">
+                       <div className="w-full">
+                         <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Fell Asleep</label>
+                         <TimePicker
+                            value={sleepTime}
+                            onChange={(v) => { setSleepTime(v); markDirty(); }}
+                            className="w-full relative z-40"
+                         />
+                       </div>
+                     </div>
+
+                     <div className="flex-1 w-full bg-slate-950/50 rounded-xl p-2.5 border border-slate-800/50">
+                       <div className="w-full">
+                         <label className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Woke Up</label>
+                         <TimePicker
+                            value={wakeTime}
+                            onChange={(v) => { setWakeTime(v); markDirty(); }}
+                            className="w-full relative z-30"
+                         />
+                       </div>
+                     </div>
+
+                     <div className="sm:w-32 w-full flex items-center justify-center gap-2 bg-emerald-500/10 text-emerald-400 rounded-xl p-2.5 border border-emerald-500/20 flex-shrink-0">
+                       <Clock size={18} />
+                       <span className="font-bold whitespace-nowrap">
+                         {durationHours}h {durationMins}min
+                       </span>
+                     </div>
+                  </div>
+                )}
              </div>
 
              {/* Streak */}
@@ -946,7 +983,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                       }
                     }}
                     onOpenImmersive={() => {
-                      onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title);
+                      onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus);
                       onClose();
                       onOpenJournal?.(todayStr);
                     }}

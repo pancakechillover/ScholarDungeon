@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.0.2';
-export const LAST_UPDATE_DATE = '2026-12-11';
-export const LAST_UPDATE_TIME = '20:02:00';
+export const APP_VERSION = 'v1.0.3';
+export const LAST_UPDATE_DATE = '2026-12-12';
+export const LAST_UPDATE_TIME = '10:06:43';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,17 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.0.3',
+    date: '2026-12-12',
+    time: '10:06:43',
+    title: 'Version 1.0.3 - No-Sleep Nights',
+    items: [
+      { category: 'Sleep', description: 'Sleep Tracker can now record an all-nighter or a night of insomnia instead of forcing a fake bedtime. Both the Start of Day card and the Stats editor offer Slept, All-nighter and Insomnia; the two no-sleep states save 0h and leave bedtime and wake time empty.' },
+      { category: 'Visual', description: 'A no-sleep night shows as a short red tick at 0h on the Sleep Duration chart, with a 0h label and a Status row in the tooltip. The Sleep Times chart leaves that night blank because there is no bedtime to plot; the calendar still marks the day as tracked.' },
+      { category: 'Data', description: 'DailyLog.sleepStatus is optional and defaults to "slept" for every existing record, so old saves, cloud sync and the demo data keep working without a migration.' }
+    ]
+  },
   {
     version: 'v1.0.2',
     date: '2026-12-11',

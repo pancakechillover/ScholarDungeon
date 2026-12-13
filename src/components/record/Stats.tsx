@@ -336,7 +336,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
         // A day with sleep logged but no study session used to show nothing in
         // the calendar, because only `state.history` and reflections fed this
         // map. Sleep counts as activity too.
-        if (log.sleepDurationMin) {
+        if (log.sleepDurationMin || (log.sleepStatus && log.sleepStatus !== 'slept')) {
           if (!res[dateStr]) res[dateStr] = {};
           res[dateStr].highlight = true;
         }
@@ -858,11 +858,14 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
     return sleepDays.map(date => {
       const dateStr = format(date, 'yyyy-MM-dd');
       const log = dailyLogs[dateStr] || ({} as any);
-      const durationHours = (log.sleepDurationMin || 0) / 60;
+      const sleepStatus: 'slept' | 'allnighter' | 'insomnia' = log.sleepStatus || 'slept';
+      const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
+      const durationHours = isNoSleep ? 0 : (log.sleepDurationMin || 0) / 60;
+      const hasRecord = !!log.sleepDurationMin || isNoSleep;
       
       let sleepTimeNum: number | null = null;
       let wakeTimeNum: number | null = null;
-      if (log.sleepTime && log.wakeTime) {
+      if (!isNoSleep && log.sleepTime && log.wakeTime) {
          const [sh, sm] = log.sleepTime.split(':').map(Number);
          const [wh, wm] = log.wakeTime.split(':').map(Number);
          
@@ -879,22 +882,29 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
          }
          sleepTimeNum = s;
          wakeTimeNum = w;
-      } else if (log.sleepTime) {
+      } else if (!isNoSleep && log.sleepTime) {
          const [h, m] = log.sleepTime.split(':').map(Number);
          sleepTimeNum = h < 12 ? h + 24 + m/60 : h + m/60;
-      } else if (log.wakeTime) {
+      } else if (!isNoSleep && log.wakeTime) {
          const [h, m] = log.wakeTime.split(':').map(Number);
          wakeTimeNum = h + 24 + m/60;
       }
 
+      const roundedDuration = Number(durationHours.toFixed(1));
       return {
         name: format(date, 'EEE'),
         fullName: format(date, 'eeee, MMM do'),
         dateStr,
-        duration: Number(durationHours.toFixed(1)),
+        duration: roundedDuration,
+        durationLabel: !hasRecord
+          ? ''
+          : isNoSleep
+            ? '0h'
+            : `${Number.isInteger(roundedDuration) ? roundedDuration : roundedDuration.toFixed(1)}h`,
         sleepTime: sleepTimeNum !== null ? Number(sleepTimeNum.toFixed(2)) : null,
         wakeTime: wakeTimeNum !== null ? Number(wakeTimeNum.toFixed(2)) : null,
-        hasRecord: !!log.sleepDurationMin
+        sleepStatus,
+        hasRecord
       };
     });
   }, [sleepDays, dailyLogs]);
@@ -1218,8 +1228,9 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
           state={state}
           initialDate={bulkSleepInitialDate}
           onClose={() => setShowBulkSleepModal(false)}
-          onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin) => {
+          onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin, sleepStatus) => {
              const existing = state.dailyLogs?.[dateStr] || {};
+             const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
              if (onUpdateState) {
                onUpdateState({
                  dailyLogs: {
@@ -1228,9 +1239,10 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
                      rating: 0,
                      reflection: '',
                      ...existing,
-                     sleepTime,
-                     wakeTime,
-                     sleepDurationMin
+                     sleepTime: isNoSleep ? undefined : sleepTime,
+                     wakeTime: isNoSleep ? undefined : wakeTime,
+                     sleepDurationMin: isNoSleep ? 0 : sleepDurationMin,
+                     sleepStatus: sleepStatus || 'slept'
                    }
                  }
                });

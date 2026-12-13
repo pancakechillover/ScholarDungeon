@@ -2304,9 +2304,10 @@ function App() {
                 onUpdateState={(update) => setState(s => ({ ...s, ...update }))}
                 onClose={closeStartOfDayPage}
                 onOpenJournal={(dateStr) => handleOpenJournalPage(dateStr, startOfDayReturnRef.current)}
-                onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title) => {
+                onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus) => {
                   const logs = state.dailyLogs || {};
                   const current = logs[dateStr] || { rating: 0, reflection: '' };
+                  const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
                   setState(s => ({
                     ...s,
                     lastStartOfDayPrompt: dateStr,
@@ -2314,9 +2315,10 @@ function App() {
                       ...logs,
                       [dateStr]: {
                         ...current,
-                        sleepTime,
-                        wakeTime,
-                        sleepDurationMin,
+                        sleepTime: isNoSleep ? undefined : sleepTime,
+                        wakeTime: isNoSleep ? undefined : wakeTime,
+                        sleepDurationMin: isNoSleep ? 0 : sleepDurationMin,
+                        sleepStatus: sleepStatus || 'slept',
                         reflection,
                         mood: mood || current.mood,
                         ...(title !== undefined ? { title: title.trim() || undefined } : {})

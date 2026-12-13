@@ -210,6 +210,8 @@ export interface TodayTodo {
   tags?: string[];
 }
 
+export type SleepStatus = 'slept' | 'allnighter' | 'insomnia';
+
 export interface DailyLog {
   title?: string;
   rating: number;
@@ -219,6 +221,7 @@ export interface DailyLog {
   sleepTime?: string;
   wakeTime?: string;
   sleepDurationMin?: number;
+  sleepStatus?: SleepStatus;
 }
 
 export interface AppState {

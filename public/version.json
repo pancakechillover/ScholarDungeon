@@ -1,29 +1,25 @@
 {
-  "version": "v1.0.1",
-  "date": "2026-12-11",
+  "version": "v1.0.3",
+  "date": "2026-12-12",
   "latestRelease": {
-    "version": "v1.0.1",
-    "date": "2026-12-11",
-    "time": "19:43:00",
-    "title": "Version 1.0.1 - Your Own Chest Rhythm",
+    "version": "v1.0.3",
+    "date": "2026-12-12",
+    "time": "10:06:43",
+    "title": "Version 1.0.3 - No-Sleep Nights",
     "items": [
       {
-        "category": "Economy",
-        "description": "How often a reward chest opens is now a setting instead of a hard-wired 25 minutes. Settings → Timer → Session Reward Settings has a \"Reward Chest Interval\" field: a 90-minute session opens floor(90 / interval) chests, never fewer than one. Short intervals mean more, smaller choices; long ones mean fewer, bigger hauls."
-      },
-      {
-        "category": "Economy",
-        "description": "This does not touch the payout. Gold and XP are still focused minutes x rate, so changing the chest interval never changes how much a minute is worth — only how often you get to pick a card."
+        "category": "Sleep",
+        "description": "Sleep Tracker can now record an all-nighter or a night of insomnia instead of forcing a fake bedtime. Both the Start of Day card and the Stats editor offer Slept, All-nighter and Insomnia; the two no-sleep states save 0h and leave bedtime and wake time empty."
       },
       {
         "category": "Visual",
-        "description": "The Economy Expectation modal now models one chest at your configured interval instead of a fixed \"per 25-minute session\", and it reads the live per-minute rates rather than the deleted developer overrides."
+        "description": "A no-sleep night shows as a short red tick at 0h on the Sleep Duration chart, with a 0h label and a Status row in the tooltip. The Sleep Times chart leaves that night blank because there is no bedtime to plot; the calendar still marks the day as tracked."
       },
       {
-        "category": "Internal",
-        "description": "MINUTES_PER_ROOM is now LEGACY_MINUTES_PER_SESSION, because it no longer describes anything the app measures — it converts old session counts to minutes (completed sessions, old targets, old daily goals, old expedition plans). The chest rhythm got its own named constant."
+        "category": "Data",
+        "description": "DailyLog.sleepStatus is optional and defaults to \"slept\" for every existing record, so old saves, cloud sync and the demo data keep working without a migration."
       }
     ]
   },
-  "timestamp": 1796990032428
+  "timestamp": 1797091743466
 }
