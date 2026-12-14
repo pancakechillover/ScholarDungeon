@@ -1,21 +1,17 @@
 {
-  "version": "v1.0.5",
+  "version": "v1.0.6",
   "date": "2026-12-14",
   "latestRelease": {
-    "version": "v1.0.5",
+    "version": "v1.0.6",
     "date": "2026-12-14",
-    "time": "17:47:14",
-    "title": "Version 1.0.5 - Cleanup & Dropdown Polish",
+    "time": "18:06:53",
+    "title": "Version 1.0.6 - Settings Search Anchor Fix",
     "items": [
       {
-        "category": "Internal",
-        "description": "Removed four unreferenced legacy files left behind after the v1.0 simplification: TalentIcon (and the empty talents directory), RewardModal, WorkstationHeaderControls, and the empty timerStore stub."
-      },
-      {
-        "category": "Journal",
-        "description": "The Reflection Templates dropdown no longer slides off the left edge of narrow screens. It now renders through the shared PopoverPortal, clamping itself inside the viewport next to the Templates button, and closes on Escape or any click outside it."
+        "category": "Settings",
+        "description": "Renamed the Reward Log search anchor from settings-vault to setting-vault so Settings search highlights the section properly and matches the anchor convention checked by tests."
       }
     ]
   },
-  "timestamp": 1797241730156
+  "timestamp": 1797242880656
 }

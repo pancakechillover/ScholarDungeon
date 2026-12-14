@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.0.5';
+export const APP_VERSION = 'v1.0.6';
 export const LAST_UPDATE_DATE = '2026-12-14';
-export const LAST_UPDATE_TIME = '17:47:14';
+export const LAST_UPDATE_TIME = '18:06:53';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.0.6',
+    date: '2026-12-14',
+    time: '18:06:53',
+    title: 'Version 1.0.6 - Settings Search Anchor Fix',
+    items: [
+      { category: 'Settings', description: 'Renamed the Reward Log search anchor from settings-vault to setting-vault so Settings search highlights the section properly and matches the anchor convention checked by tests.' }
+    ]
+  },
   {
     version: 'v1.0.5',
     date: '2026-12-14',

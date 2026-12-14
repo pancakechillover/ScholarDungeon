@@ -522,7 +522,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 />
               )}
               {effectiveTab === 'vault' && (
-                <div id="settings-vault">
+                <div id="setting-vault">
                   <VaultView
                     state={state}
                     toggleRewardRedeemed={toggleRewardRedeemed}
