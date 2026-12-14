@@ -1,25 +1,21 @@
 {
-  "version": "v1.0.3",
-  "date": "2026-12-12",
+  "version": "v1.0.5",
+  "date": "2026-12-14",
   "latestRelease": {
-    "version": "v1.0.3",
-    "date": "2026-12-12",
-    "time": "10:06:43",
-    "title": "Version 1.0.3 - No-Sleep Nights",
+    "version": "v1.0.5",
+    "date": "2026-12-14",
+    "time": "17:47:14",
+    "title": "Version 1.0.5 - Cleanup & Dropdown Polish",
     "items": [
       {
-        "category": "Sleep",
-        "description": "Sleep Tracker can now record an all-nighter or a night of insomnia instead of forcing a fake bedtime. Both the Start of Day card and the Stats editor offer Slept, All-nighter and Insomnia; the two no-sleep states save 0h and leave bedtime and wake time empty."
+        "category": "Internal",
+        "description": "Removed four unreferenced legacy files left behind after the v1.0 simplification: TalentIcon (and the empty talents directory), RewardModal, WorkstationHeaderControls, and the empty timerStore stub."
       },
       {
-        "category": "Visual",
-        "description": "A no-sleep night shows as a short red tick at 0h on the Sleep Duration chart, with a 0h label and a Status row in the tooltip. The Sleep Times chart leaves that night blank because there is no bedtime to plot; the calendar still marks the day as tracked."
-      },
-      {
-        "category": "Data",
-        "description": "DailyLog.sleepStatus is optional and defaults to \"slept\" for every existing record, so old saves, cloud sync and the demo data keep working without a migration."
+        "category": "Journal",
+        "description": "The Reflection Templates dropdown no longer slides off the left edge of narrow screens. It now renders through the shared PopoverPortal, clamping itself inside the viewport next to the Templates button, and closes on Escape or any click outside it."
       }
     ]
   },
-  "timestamp": 1797091743466
+  "timestamp": 1797241730156
 }

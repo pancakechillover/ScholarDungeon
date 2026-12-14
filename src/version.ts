@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.0.4';
-export const LAST_UPDATE_DATE = '2026-12-13';
-export const LAST_UPDATE_TIME = '23:58:24';
+export const APP_VERSION = 'v1.0.5';
+export const LAST_UPDATE_DATE = '2026-12-14';
+export const LAST_UPDATE_TIME = '17:47:14';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,16 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.0.5',
+    date: '2026-12-14',
+    time: '17:47:14',
+    title: 'Version 1.0.5 - Cleanup & Dropdown Polish',
+    items: [
+      { category: 'Internal', description: 'Removed four unreferenced legacy files left behind after the v1.0 simplification: TalentIcon (and the empty talents directory), RewardModal, WorkstationHeaderControls, and the empty timerStore stub.' },
+      { category: 'Journal', description: 'The Reflection Templates dropdown no longer slides off the left edge of narrow screens. It now renders through the shared PopoverPortal, clamping itself inside the viewport next to the Templates button, and closes on Escape or any click outside it.' }
+    ]
+  },
   {
     version: 'v1.0.4',
     date: '2026-12-13',
