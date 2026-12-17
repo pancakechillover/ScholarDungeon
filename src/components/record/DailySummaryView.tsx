@@ -21,8 +21,20 @@ import {
   Heart,
   Moon,
   SlidersHorizontal,
-  Calculator
+  Calculator,
+  Clock,
+  Sparkles
 } from 'lucide-react';
+import {
+  computeDayLedgerStats,
+  formatIsoToHHMM,
+  formatMinutesCompact,
+  getActiveLedgerCategories,
+  insertPointEntry,
+  LEDGER_CAT_IDS,
+  sortLedgerEntries,
+} from '../../lib/ledgerUtils';
+import { TAG_COLOR_STYLES } from '../../lib/tags';
 import { cn, getSessionEffectiveMinutes, formatDuration, getDayStartHour, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { getEffectiveTargetFocusMinutes } from '../../lib/workstationUtils';
 import { playSound } from '../../lib/sound';
@@ -53,6 +65,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
   const [mood, setMood] = useState('');
   const [title, setTitle] = useState('');
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
+  const [isLedgerExpanded, setIsLedgerExpanded] = useState(false);
 
   // Efficiency Calculation State
   const [customTargetHours, setCustomTargetHours] = useState<number | null>(null);
@@ -170,6 +183,42 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     [rating, reflection, mood, title],
     () => onSave(today.dateString, rating, reflection, mood, title)
   );
+
+  const ledgerCategories = useMemo(() => getActiveLedgerCategories(state).filter((c) => !c.archived), [state.ledgerCategories]);
+  const todayLedgerEntries = useMemo(
+    () => sortLedgerEntries((state.ledgerEntries || []).filter((e) => e.settlementDate === today.dateString)),
+    [state.ledgerEntries, today.dateString]
+  );
+  const todayLedgerStats = useMemo(
+    () => computeDayLedgerStats(state.ledgerEntries || [], ledgerCategories, today.dateString),
+    [state.ledgerEntries, ledgerCategories, today.dateString]
+  );
+  const unclassifiedToday = useMemo(
+    () => todayLedgerEntries.filter((e) => !e.categoryId),
+    [todayLedgerEntries]
+  );
+
+  const handleQuickClassify = (entryId: string, categoryId: string) => {
+    const next = (state.ledgerEntries || []).map((e) =>
+      e.id === entryId ? { ...e, categoryId } : e
+    );
+    onUpdateState?.({ ledgerEntries: next, lastUpdated: new Date().toISOString() });
+  };
+
+  const handleSaveAndSleepNow = () => {
+    onSave(today.dateString, rating, reflection, mood, title);
+    const sleepCat =
+      ledgerCategories.find((c) => c.isSleep)?.id || LEDGER_CAT_IDS.sleep;
+    const { entries: nextEntries } = insertPointEntry(state.ledgerEntries || [], {
+      settlementDate: today.dateString,
+      startedAt: new Date().toISOString(),
+      event: 'Sleep',
+      categoryId: sleepCat,
+      source: 'point',
+    });
+    onUpdateState?.({ ledgerEntries: nextEntries, lastUpdated: new Date().toISOString() });
+    onNavigateToStats();
+  };
 
   const dailyStats = useMemo(() => {
     const ts = state.timeSettings || {
@@ -521,6 +570,105 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
             </AnimatePresence>
           </div>
 
+          {/* Compact Collapsible Lyubishev Ledger Settlement */}
+          <div className="bg-slate-800/20 rounded-xl p-3 sm:p-4 border border-slate-700/30 space-y-2">
+            <button
+              type="button"
+              onClick={() => setIsLedgerExpanded(!isLedgerExpanded)}
+              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock size={15} className="ld-indigo shrink-0" />
+                <span className="text-sm font-bold text-slate-200 truncate">Ledger Settlement</span>
+                {unclassifiedToday.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-amber-500/45 text-[10px] font-bold ld-amber shrink-0">
+                    {unclassifiedToday.length} to classify
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0 text-[11px] font-semibold text-slate-400 tabular-nums">
+                <span>
+                  {formatMinutesCompact(todayLedgerStats.awakeMinutes)} ·{' '}
+                  <strong className="ld-indigo">
+                    {(todayLedgerStats.productiveShare * 100).toFixed(0)}%
+                  </strong>
+                </span>
+                {isLedgerExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </div>
+            </button>
+
+            {isLedgerExpanded && (
+              <div className="pt-2 border-t border-slate-800/60 space-y-2.5">
+                {unclassifiedToday.length > 0 ? (
+                  (() => {
+                    const currentItem = unclassifiedToday[0];
+                    return (
+                      <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-mono font-bold text-slate-400 shrink-0">
+                            {formatIsoToHHMM(currentItem.startedAt)}
+                          </span>
+                          <span className="font-bold text-slate-100 truncate flex-1">
+                            {currentItem.event}
+                          </span>
+                          <span className="text-[10px] font-bold ld-amber shrink-0">
+                            1 / {unclassifiedToday.length}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {ledgerCategories.map((c) => {
+                            const st = TAG_COLOR_STYLES[c.color];
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => handleQuickClassify(currentItem.id, c.id)}
+                                className={cn(
+                                  'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer',
+                                  st.bg,
+                                  st.border,
+                                  st.text
+                                )}
+                              >
+                                <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+                                {c.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="text-xs text-slate-400">
+                    {todayLedgerEntries.length > 0
+                      ? `All ${todayLedgerEntries.length} ledger entries classified cleanly.`
+                      : 'No ledger time points logged today yet.'}
+                  </div>
+                )}
+
+                {todayLedgerStats.outputs.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                      <Sparkles size={11} className="ld-indigo" />
+                      Today&apos;s Outputs
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {todayLedgerStats.outputs.map((o) => (
+                        <span
+                          key={o.id}
+                          className="px-2 py-0.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-[11px] font-semibold ld-indigo"
+                        >
+                          {o.output}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
         {/* Mood Selection */}
           <div className="bg-slate-800/20 rounded-xl p-3 sm:p-4 border border-slate-700/30 space-y-2.5">
             <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2">
@@ -641,16 +789,25 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
             />
           </div>
 
-          <button
-            onClick={() => {
-              onSave(today.dateString, rating, reflection, mood, title);
-              onNavigateToStats();
-            }}
-            className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 flex-shrink-0"
-          >
-            <span>Save & Rest</span>
-            <ArrowRight size={20} />
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-shrink-0">
+            <button
+              onClick={() => {
+                onSave(today.dateString, rating, reflection, mood, title);
+                onNavigateToStats();
+              }}
+              className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-2xl font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all"
+            >
+              <span>Save Reflection</span>
+              <ArrowRight size={16} />
+            </button>
+            <button
+              onClick={handleSaveAndSleepNow}
+              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 cursor-pointer"
+            >
+              <Moon size={16} />
+              <span>Save & Sleep Now</span>
+            </button>
+          </div>
           </div>
         </div>
       </div>

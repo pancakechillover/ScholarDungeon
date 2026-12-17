@@ -1,17 +1,17 @@
 {
-  "version": "v1.0.6",
-  "date": "2026-12-14",
+  "version": "v1.1.40",
+  "date": "2026-12-17",
   "latestRelease": {
-    "version": "v1.0.6",
-    "date": "2026-12-14",
-    "time": "18:06:53",
-    "title": "Version 1.0.6 - Settings Search Anchor Fix",
+    "version": "v1.1.40",
+    "date": "2026-12-17",
+    "time": "23:59:30",
+    "title": "Version 1.1.40 - Theme-Colored Time Needle & Day/3 Days/Week Dropdown",
     "items": [
       {
-        "category": "Settings",
-        "description": "Renamed the Reward Log search anchor from settings-vault to setting-vault so Settings search highlights the section properly and matches the anchor convention checked by tests."
+        "category": "Ledger Calendar",
+        "description": "Updated the current-time indicator needle to use the active theme accent color (indigo-500) instead of hardcoded rose, and converted the 1D/3D/Week range toggle into a compact Day / 3 Days / Week dropdown menu."
       }
     ]
   },
-  "timestamp": 1797242880656
+  "timestamp": 1797524171345
 }

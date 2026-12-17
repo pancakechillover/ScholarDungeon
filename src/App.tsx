@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -15,23 +15,20 @@ import {
   Flame
 } from 'lucide-react';
 import { AppIcon } from './components/icons/AppIcon';
-import { DailySummaryView } from './components/record/DailySummaryView';
-import { StartOfDayView } from './components/dashboard/StartOfDayView';
+import { TimelineIcon } from './components/icons/TimelineIcon';
+import { HeaderTimerBar } from './components/ledger/HeaderTimerBar';
+import {
+  buildPointIso,
+  generateLedgerId,
+  getActiveLedgerCategories,
+  getSettlementDayStartHour,
+  insertPointEntry,
+  LEDGER_CAT_IDS,
+  resolveTagAndCategoryFromDungeon,
+  sortLedgerEntries,
+} from './lib/ledgerUtils';
 import { CoinRain } from './components/dashboard/CoinRain';
-import { DashboardView } from './components/dashboard/DashboardView';
-import { ExploreView } from './components/expedition/ExploreView';
 import { WorkstationStatusChip } from './components/workstation/WorkstationStatusChip';
-import { DungeonsView } from './components/dungeons/DungeonsView';
-import { ShopView } from './components/shop/ShopView';
-import { JournalView } from './components/journal/JournalView';
-import { StatsView } from './components/record/StatsView';
-import { SettingsView } from './components/settings/SettingsView';
-import { ProfileModal } from './components/settings/ProfileModal';
-import { StreakRecordModal } from './components/record/StreakRecordModal';
-import { GuideBookModal } from './components/modals/GuideModals';
-import { LevelUpModal } from './components/modals/LevelUpModal';
-import { RewardCompletionModal } from './components/modals/RewardCompletionModal';
-import { GachaResultModal } from './components/shop/GachaResultModal';
 import { useGameState } from './hooks/useGameState';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
@@ -41,26 +38,58 @@ import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgre
 import { playSound } from './lib/sound';
 import { getSessionRateAmount } from './lib/rewardLogic';
 import { getTierTargetMinutes } from './lib/expeditionPlan';
-import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession } from './types';
-import { CloudSyncModal } from './components/settings/CloudSyncModal';
-import { ScholarPassportModal } from './components/settings/ScholarPassportModal';
+import { generateTagId } from './lib/tags';
+import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession, Tag, TagColor } from './types';
 import { SplashScreen } from './components/common/SplashScreen';
-import { CompactTimer } from './components/dashboard/CompactTimer';
-import { PipDutyRail } from './components/workstation/PipDutyRail';
 import { UpdateChecker } from './components/common/UpdateChecker';
 import { useHistoryRoute } from './hooks/useHistoryRoute';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { DurationText } from './components/common/DurationText';
-import { useTimerStore } from './hooks/useTimerStore';
+import { useTimerStore, type TimerMode } from './hooks/useTimerStore';
+import {
+  computeSpanFocusMinutes,
+  planCountdownPause,
+  planCountdownResume,
+  planCountdownToStopwatch,
+  planStopwatchPause,
+  planStopwatchResume,
+  planStopwatchStop,
+  planStopwatchToCountdown,
+  remainingMsToDisplaySeconds,
+} from './lib/timerMath';
 import { resolveAutoSyncMode } from './utils/syncMode';
-import { renderAvatar } from './components/guild/TeamModule';
-import { WorkstationTimeoutModal, WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
+import { renderAvatar } from './components/guild/avatarUtils';
+import type { WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
+
+// Lazy-loaded route views & heavy modals to prevent Vite dev-mode burst HTTP
+// requests from triggering preview rate limits and to speed up initial boot.
+const DashboardView = lazy(() => import('./components/dashboard/DashboardView').then(m => ({ default: m.DashboardView })));
+const ExploreView = lazy(() => import('./components/expedition/ExploreView').then(m => ({ default: m.ExploreView })));
+const LedgerView = lazy(() => import('./components/ledger/LedgerView').then(m => ({ default: m.LedgerView })));
+const DungeonsView = lazy(() => import('./components/dungeons/DungeonsView').then(m => ({ default: m.DungeonsView })));
+const ShopView = lazy(() => import('./components/shop/ShopView').then(m => ({ default: m.ShopView })));
+const JournalView = lazy(() => import('./components/journal/JournalView').then(m => ({ default: m.JournalView })));
+const StatsView = lazy(() => import('./components/record/StatsView').then(m => ({ default: m.StatsView })));
+const SettingsView = lazy(() => import('./components/settings/SettingsView').then(m => ({ default: m.SettingsView })));
+const StartOfDayView = lazy(() => import('./components/dashboard/StartOfDayView').then(m => ({ default: m.StartOfDayView })));
+const DailySummaryView = lazy(() => import('./components/record/DailySummaryView').then(m => ({ default: m.DailySummaryView })));
+const ProfileModal = lazy(() => import('./components/settings/ProfileModal').then(m => ({ default: m.ProfileModal })));
+const StreakRecordModal = lazy(() => import('./components/record/StreakRecordModal').then(m => ({ default: m.StreakRecordModal })));
+const GuideBookModal = lazy(() => import('./components/modals/GuideModals').then(m => ({ default: m.GuideBookModal })));
+const LevelUpModal = lazy(() => import('./components/modals/LevelUpModal').then(m => ({ default: m.LevelUpModal })));
+const RewardCompletionModal = lazy(() => import('./components/modals/RewardCompletionModal').then(m => ({ default: m.RewardCompletionModal })));
+const GachaResultModal = lazy(() => import('./components/shop/GachaResultModal').then(m => ({ default: m.GachaResultModal })));
+const CloudSyncModal = lazy(() => import('./components/settings/CloudSyncModal').then(m => ({ default: m.CloudSyncModal })));
+const ScholarPassportModal = lazy(() => import('./components/settings/ScholarPassportModal').then(m => ({ default: m.ScholarPassportModal })));
+const WorkstationTimeoutModal = lazy(() => import('./components/modals/WorkstationTimeoutModal').then(m => ({ default: m.WorkstationTimeoutModal })));
+const CompactTimer = lazy(() => import('./components/dashboard/CompactTimer').then(m => ({ default: m.CompactTimer })));
+const PipDutyRail = lazy(() => import('./components/workstation/PipDutyRail').then(m => ({ default: m.PipDutyRail })));
 import {
   evaluateForgottenWorkstationCheckout,
   getEffectiveDungeonLocation,
   getMaxWorkstationSessionMinutes,
   getWorkstationLocations,
 } from './lib/workstationUtils';
+import { getEffectiveTimerLocation } from './lib/timeBreakdownUtils';
 import { parseISO, isValid } from 'date-fns';
 
 const isTalentLevel = (lvl: number) => {
@@ -115,7 +144,7 @@ function App() {
   // startup check. A refused or hanging request must not hold the page back.
   const [startOfDaySyncWaitElapsed, setStartOfDaySyncWaitElapsed] = useState(false);
   const [activeTab, setActiveTab] = useHistoryRoute(
-    ['dashboard', 'explore', 'dungeons', 'shop', 'stats', 'journal', 'settings', 'vault', 'start-of-day', 'end-of-day'],
+    ['dashboard', 'explore', 'ledger', 'dungeons', 'shop', 'stats', 'journal', 'settings', 'vault', 'start-of-day', 'end-of-day'],
     'dashboard'
   );
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
@@ -184,6 +213,12 @@ function App() {
     const saved = localStorage.getItem('timer_endTime');
     return saved ? parseInt(saved, 10) : null;
   });
+  // Synchronous mirrors prevent stale-closure double-toggles when Pause/Resume is clicked rapidly
+  // across HeaderTimerBar, Explore, or PiP before React finishes committing state.
+  const countdownActiveRef = useRef(isTimerActive);
+  countdownActiveRef.current = isTimerActive;
+  const countdownEndTimeRef = useRef(timerEndTime);
+  countdownEndTimeRef.current = timerEndTime;
 
   const [pipVictorySummary, setPipVictorySummary] = useState<{ xp: number, coins: number, ts: number } | null>(null);
 
@@ -236,8 +271,11 @@ function App() {
     setIsResting(false);
     setDuration(focus);
     useTimerStore.getState().setTimeLeft(focus * 60);
+    useTimerStore.getState().setRemainingMs(null);
     useTimerStore.getState().setRunStartTime(null);
     useTimerStore.getState().setPausedAt(null);
+    countdownActiveRef.current = false;
+    countdownEndTimeRef.current = null;
     setIsTimerActive(false);
     setTimerEndTime(null);
   };
@@ -299,6 +337,7 @@ function App() {
     setFocusDuration(safeFocus);
     setRestDuration(safeRest);
     if (!isTimerActive) {
+      useTimerStore.getState().setRemainingMs(null);
       useTimerStore.getState().setRunStartTime(null);
       useTimerStore.getState().setPausedAt(null);
       if (isResting) {
@@ -388,25 +427,35 @@ function App() {
   const [showLegacyCloudModal, setShowLegacyCloudModal] = useState(false);
   const [isFullscreenExplore, setIsFullscreenExplore] = useState(false);
 
-  // Global timer check to pop to explore tab and fullscreen when timer completes
+  // Global countdown ticker: keeps HeaderTimerBar live on EVERY tab (even when <Timer /> is unmounted)
+  // and brings Explore to the foreground when the countdown finishes.
   useEffect(() => {
-    let interval: any = null;
-    if (isTimerActive && timerEndTime) {
-      interval = setInterval(() => {
-        if (Date.now() >= timerEndTime) {
-          if (activeTab !== 'explore') {
-            setActiveTab('explore');
-          }
-          if (!isFullscreenExplore && !isResting) {
-            setIsFullscreenExplore(true);
-          }
+    if (!isTimerActive || !timerEndTime) return;
+
+    const syncCountdownTick = () => {
+      const now = Date.now();
+      const remainingSec = remainingMsToDisplaySeconds(timerEndTime - now);
+      const store = useTimerStore.getState();
+      if (store.timeLeft !== remainingSec) {
+        store.setTimeLeft(remainingSec);
+      }
+      if (now >= timerEndTime) {
+        if (store.timerMode !== 'countdown') {
+          store.setTimerMode('countdown');
         }
-      }, 1000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
+        if (activeTab !== 'explore') {
+          setActiveTab('explore');
+        }
+        if (!isFullscreenExplore && !isResting) {
+          setIsFullscreenExplore(true);
+        }
+      }
     };
-  }, [isTimerActive, timerEndTime, activeTab, isFullscreenExplore, isResting]);
+
+    syncCountdownTick();
+    const interval = window.setInterval(syncCountdownTick, 250);
+    return () => window.clearInterval(interval);
+  }, [isTimerActive, timerEndTime, activeTab, isFullscreenExplore, isResting, setActiveTab]);
 
   const [isArchiveView, setIsArchiveView] = useState(false);
   
@@ -1497,6 +1546,7 @@ function App() {
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
     { id: 'dungeons', label: 'Dungeons', icon: Sword },
     { id: 'explore', label: 'Explore', icon: TimerIcon },
+    { id: 'ledger', label: 'Ledger', icon: TimelineIcon },
     { id: 'shop', label: 'Merchant', icon: ShoppingBag },
     { id: 'stats', label: 'Record', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
@@ -1605,31 +1655,655 @@ function App() {
     }
   }, [shouldShowStartOfDayOnStartup, openStartOfDayPage]);
 
-  const toggleTimerPip = useCallback(() => {
+  const isStopwatchRunning = useTimerStore((s) => s.stopwatch.isRunning);
+  const ledgerCategories = useMemo(
+    () => getActiveLedgerCategories(state),
+    [state.ledgerCategories]
+  );
+
+  const appendLedgerSegment = useCallback(
+    (entry: {
+      startMs: number;
+      endMs: number;
+      event: string;
+      categoryId: string | null;
+      tagId?: string;
+      dungeonId?: string;
+      goal?: string;
+      note?: string;
+      output?: string;
+      location?: string;
+      isPause?: boolean;
+      source: 'stopwatch' | 'countdown' | 'pause';
+      linkedSessionId?: string;
+    }) => {
+      if (entry.endMs <= entry.startMs) return;
+      const settlementDate = getSettlementDay(new Date(entry.startMs), state.timeSettings);
+      const startedAt = new Date(entry.startMs).toISOString();
+      const endedAt = new Date(entry.endMs).toISOString();
+      const cleanGoal = entry.goal?.trim() || undefined;
+      const cleanNote = entry.note?.trim() || undefined;
+      const cleanOutput = entry.output?.trim() || undefined;
+      const cleanLocation = entry.location?.trim() || undefined;
+      setState((prev) => ({
+        ...prev,
+        ledgerEntries: sortLedgerEntries([
+          ...(prev.ledgerEntries || []),
+          {
+            id: generateLedgerId(entry.isPause ? 'pau' : 'tim'),
+            settlementDate,
+            startedAt,
+            endedAt,
+            event: entry.event.trim() || (entry.isPause ? 'Paused' : 'Untitled Activity'),
+            categoryId: entry.categoryId,
+            tagId: entry.tagId,
+            dungeonId: entry.dungeonId,
+            goal: cleanGoal,
+            note: cleanNote,
+            output: cleanOutput,
+            location: cleanLocation,
+            isPause: entry.isPause || undefined,
+            source: entry.source,
+            linkedSessionId: entry.linkedSessionId,
+          },
+        ]),
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    [state.timeSettings, setState]
+  );
+
+  const logLedgerPauseSegment = useCallback(
+    (pauseStartMs: number, pauseEndMs: number, label = 'Paused') => {
+      // Misclick guard: pauses shorter than 1 minute are not logged as separate entries
+      if (pauseEndMs - pauseStartMs < 60_000) return;
+      const cleanLabel = label.trim() || 'Paused';
+      appendLedgerSegment({
+        startMs: pauseStartMs,
+        endMs: pauseEndMs,
+        event: cleanLabel,
+        categoryId: null,
+        isPause: true,
+        source: 'pause',
+      });
+    },
+    [appendLedgerSegment]
+  );
+
+  const commitStopwatchSpan = useCallback(
+    (startMs: number, endMs: number) => {
+      const store = useTimerStore.getState();
+      const sw = store.stopwatch;
+      const notes = store.sessionNotes;
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
+      const durMs = endMs - startMs;
+      const mins = computeSpanFocusMinutes(startMs, endMs, 0);
+      const expId = sw.expeditionId || null;
+      const dungeon = expId ? dungeons.find((d) => d.id === expId) : null;
+      const majorDungeon = !dungeon && expId ? majorDungeons.find((m) => m.id === expId) : null;
+      const customEvent = sw.event.trim();
+      const eventLabel = dungeon?.name || majorDungeon?.name || customEvent || 'Untitled Activity';
+      const sessionNote =
+        [
+          notes.goal.trim() ? `Goal: ${notes.goal.trim()}` : '',
+          notes.think.trim(),
+          notes.output.trim() ? `Output: ${notes.output.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined;
+
+      const taskBoundLocation = getEffectiveDungeonLocation(expId, dungeons, majorDungeons);
+      const resolvedLocation =
+        state.activeWorkstationSession?.location?.trim() ||
+        taskBoundLocation ||
+        getEffectiveTimerLocation(state, taskBoundLocation, new Date(endMs)) ||
+        undefined;
+
+      if (durMs >= 30_000 || mins >= 1) {
+        const effectiveMins = Math.max(1, mins);
+        const settlementDate = getSettlementDay(new Date(startMs), state.timeSettings);
+        const sessionDistractions = {
+          internal: store.distractions.internal || 0,
+          external: store.distractions.external || 0,
+          unavoidable: store.distractions.unavoidable || 0,
+        };
+        store._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
+
+        // Always record Stopwatch entries into Recent Sessions; Coins & XP accrue only when an Expedition is bound.
+        let linkedSessionId: string | undefined;
+        const sess = completeSession(
+          expId,
+          effectiveMins,
+          effectiveMins,
+          0,
+          endMs,
+          sessionDistractions,
+          settlementDate,
+          startMs,
+          resolvedLocation,
+          sessionNote,
+          {
+            source: 'stopwatch',
+            activityName: customEvent || undefined,
+            extraTagIds: sw.tagId ? [sw.tagId] : undefined,
+            skipRewards: !expId,
+          }
+        );
+        if (sess?.id) linkedSessionId = sess.id;
+
+        appendLedgerSegment({
+          startMs,
+          endMs,
+          event: eventLabel,
+          categoryId: sw.categoryId,
+          tagId: sw.tagId,
+          dungeonId: expId || undefined,
+          goal: notes.goal,
+          note: notes.think,
+          output: notes.output,
+          location: resolvedLocation,
+          source: 'stopwatch',
+          linkedSessionId,
+        });
+      }
+    },
+    [dungeons, majorDungeons, state, completeSession, appendLedgerSegment]
+  );
+
+  const handleStartStopwatch = useCallback(() => {
     const store = useTimerStore.getState();
-    if (isTimerActive) {
-      store.setPausedAt(Date.now());
+    const nowMs = Date.now();
+    // Ensure Countdown is never left running concurrently
+    if (countdownActiveRef.current || store.pausedAt !== null) {
+      countdownActiveRef.current = false;
+      countdownEndTimeRef.current = null;
       setIsTimerActive(false);
       setTimerEndTime(null);
+      setIsResting(false);
+      setDuration(focusDuration);
+      store.setTimeLeft(focusDuration * 60);
+      store.setRemainingMs(null);
+      store.setRunStartTime(null);
+      store.setPausedAt(null);
+    }
+    store.setPauseReason('');
+    store.setTimerMode('stopwatch');
+    store.patchStopwatch({
+      isRunning: true,
+      isPaused: false,
+      segmentStartMs: nowMs,
+      pauseStartMs: null,
+      pauseEvent: '',
+      accumulatedSec: 0,
+      accumulatedMs: 0,
+      uncommittedMs: 0,
+    });
+  }, [focusDuration]);
+
+  const handlePauseStopwatch = useCallback(() => {
+    const store = useTimerStore.getState();
+    const plan = planStopwatchPause(store.stopwatch, Date.now());
+    if (!plan.changed) return;
+    store.setPauseReason('');
+    store.patchStopwatch(plan.nextPatch);
+  }, []);
+
+  const handleResumeStopwatch = useCallback(() => {
+    const store = useTimerStore.getState();
+    const sw = store.stopwatch;
+    const nowMs = Date.now();
+    const plan = planStopwatchResume(sw, nowMs);
+    if (!plan.changed) return;
+
+    const pauseLabel = store.pauseReason.trim() || sw.pauseEvent.trim() || 'Paused';
+    // Mutate Zustand synchronously FIRST so rapid double-clicks cannot double-commit the same span.
+    store.setPauseReason('');
+    store.patchStopwatch(plan.nextPatch);
+
+    if (plan.commitFocusSpan) {
+      commitStopwatchSpan(plan.commitFocusSpan.startMs, plan.commitFocusSpan.endMs);
+    }
+    if (plan.pauseSpan) {
+      logLedgerPauseSegment(plan.pauseSpan.startMs, plan.pauseSpan.endMs, pauseLabel);
+    }
+  }, [commitStopwatchSpan, logLedgerPauseSegment]);
+
+  const handleStopStopwatch = useCallback(() => {
+    const store = useTimerStore.getState();
+    const sw = store.stopwatch;
+    const nowMs = Date.now();
+    const plan = planStopwatchStop(sw, nowMs);
+    if (!plan.changed) return;
+
+    const pauseLabel = store.pauseReason.trim() || sw.pauseEvent.trim() || 'Paused';
+    // Commit before clearing metadata/notes, but mark Stopwatch idle first to prevent double-stop.
+    store.patchStopwatch({
+      isRunning: false,
+      isPaused: false,
+      segmentStartMs: null,
+      pauseStartMs: null,
+      pauseEvent: '',
+      accumulatedSec: 0,
+      accumulatedMs: 0,
+      uncommittedMs: 0,
+    });
+    if (plan.commitFocusSpan) {
+      commitStopwatchSpan(plan.commitFocusSpan.startMs, plan.commitFocusSpan.endMs);
+    }
+    if (plan.pauseSpan) {
+      logLedgerPauseSegment(plan.pauseSpan.startMs, plan.pauseSpan.endMs, pauseLabel);
+    }
+    store.clearSessionNotes();
+    store.setPauseReason('');
+  }, [commitStopwatchSpan, logLedgerPauseSegment]);
+
+  const handleSwitchStopwatch = useCallback(
+    (next: {
+      event: string;
+      categoryId: string | null;
+      tagId?: string;
+      expeditionId?: string | null;
+    }) => {
+      const store = useTimerStore.getState();
+      const sw = store.stopwatch;
+      const nowMs = Date.now();
+      if (countdownActiveRef.current || store.pausedAt !== null) {
+        countdownActiveRef.current = false;
+        countdownEndTimeRef.current = null;
+        setIsTimerActive(false);
+        setTimerEndTime(null);
+        setIsResting(false);
+        setDuration(focusDuration);
+        store.setTimeLeft(focusDuration * 60);
+        store.setRemainingMs(null);
+        store.setRunStartTime(null);
+        store.setPausedAt(null);
+      }
+      const stopPlan = planStopwatchStop(sw, nowMs);
+      const pauseLabel = store.pauseReason.trim() || sw.pauseEvent.trim() || 'Paused';
+      if (stopPlan.changed) {
+        if (stopPlan.commitFocusSpan) {
+          commitStopwatchSpan(stopPlan.commitFocusSpan.startMs, stopPlan.commitFocusSpan.endMs);
+        }
+        if (stopPlan.pauseSpan) {
+          logLedgerPauseSegment(stopPlan.pauseSpan.startMs, stopPlan.pauseSpan.endMs, pauseLabel);
+        }
+      }
+      store.clearSessionNotes();
+      store.setPauseReason('');
+      store.setTimerMode('stopwatch');
+      store.patchStopwatch({
+        isRunning: true,
+        isPaused: false,
+        segmentStartMs: nowMs,
+        pauseStartMs: null,
+        pauseEvent: '',
+        event: next.event,
+        categoryId: next.categoryId,
+        tagId: next.tagId,
+        expeditionId: next.expeditionId ?? null,
+        accumulatedSec: 0,
+        accumulatedMs: 0,
+        uncommittedMs: 0,
+      });
+      if (next.expeditionId) {
+        setState((prev) => ({ ...prev, currentDungeonId: next.expeditionId || null }));
+      }
+    },
+    [focusDuration, commitStopwatchSpan, logLedgerPauseSegment, setState]
+  );
+
+  const handleResolveStopwatchIdle = useCallback(
+    (action: 'keep' | 'split' | 'discard', idleStartMs: number) => {
+      const store = useTimerStore.getState();
+      const sw = store.stopwatch;
+      if (!sw.isRunning || sw.isPaused || !sw.segmentStartMs) return;
+      const nowMs = Date.now();
+      if (action === 'keep') return;
+      // Commit active work up to idleStartMs
+      const preIdleSegMs = Math.max(0, idleStartMs - sw.segmentStartMs);
+      const totalPreIdleMs = (sw.uncommittedMs ?? 0) + preIdleSegMs;
+      store.patchStopwatch({
+        segmentStartMs: nowMs,
+        accumulatedSec: 0,
+        accumulatedMs: 0,
+        uncommittedMs: 0,
+      });
+      if (totalPreIdleMs > 0) {
+        commitStopwatchSpan(idleStartMs - totalPreIdleMs, idleStartMs);
+      }
+      if (action === 'split') {
+        logLedgerPauseSegment(idleStartMs, nowMs, 'Away / Idle');
+      }
+    },
+    [commitStopwatchSpan, logLedgerPauseSegment]
+  );
+
+  const logCountdownSessionToLedger = useCallback(
+    (session: any, options?: { keepNotes?: boolean }) => {
+      if (!session) return;
+      const startIso = session.startTime;
+      const endIso = session.endTime || session.timestamp;
+      if (!startIso || !endIso) return;
+      const startMs = new Date(startIso).getTime();
+      const endMs = new Date(endIso).getTime();
+      const dungeonId = session.dungeonId && session.dungeonId !== 'free_study' ? session.dungeonId : undefined;
+      const dungeon = dungeonId
+        ? dungeons.find((d) => d.id === dungeonId) || majorDungeons.find((m) => m.id === dungeonId)
+        : null;
+      const resolved = resolveTagAndCategoryFromDungeon(
+        dungeonId,
+        dungeons,
+        majorDungeons,
+        state.tags || [],
+        ledgerCategories
+      );
+      const store = useTimerStore.getState();
+      const notes = store.sessionNotes;
+      const customNote = store.studyNote.trim() || store.stopwatch.event.trim();
+      appendLedgerSegment({
+        startMs,
+        endMs,
+        event: dungeon?.name || customNote || 'Countdown Focus',
+        categoryId: store.stopwatch.categoryId ?? resolved.categoryId ?? null,
+        tagId: store.stopwatch.tagId ?? resolved.tagId,
+        dungeonId,
+        goal: notes.goal,
+        note: notes.think,
+        output: notes.output,
+        location: session.location,
+        source: 'countdown',
+        linkedSessionId: session.id,
+      });
+      if (!options?.keepNotes) {
+        store.clearSessionNotes();
+      }
+      store.setPauseReason('');
+    },
+    [dungeons, majorDungeons, state.tags, ledgerCategories, appendLedgerSegment]
+  );
+
+  const commitCountdownSplitSpan = useCallback(
+    (startMs: number, endMs: number) => {
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
+      const store = useTimerStore.getState();
+      const notes = store.sessionNotes;
+      const focusMins = computeSpanFocusMinutes(startMs, endMs, 1);
+      const dungeonId = state.currentDungeonId || null;
+      const settlementDate = getSettlementDay(new Date(endMs), state.timeSettings);
+      const sessionDistractions = {
+        internal: store.distractions.internal || 0,
+        external: store.distractions.external || 0,
+        unavoidable: store.distractions.unavoidable || 0,
+      };
+      store._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
+
+      const taskBoundLocation = getEffectiveDungeonLocation(dungeonId, dungeons, majorDungeons);
+      const resolvedLocation =
+        state.activeWorkstationSession?.location?.trim() ||
+        taskBoundLocation ||
+        getEffectiveTimerLocation(state, taskBoundLocation, new Date(endMs)) ||
+        undefined;
+      const sessionNote =
+        [
+          notes.goal.trim() ? `Goal: ${notes.goal.trim()}` : '',
+          notes.think.trim(),
+          notes.output.trim() ? `Output: ${notes.output.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined;
+
+      const sess = completeSession(
+        dungeonId,
+        focusMins,
+        focusMins,
+        0,
+        endMs,
+        sessionDistractions,
+        settlementDate,
+        startMs,
+        resolvedLocation,
+        sessionNote,
+        { source: 'countdown' }
+      );
+      if (sess) {
+        logCountdownSessionToLedger(sess, { keepNotes: true });
+      }
+    },
+    [state, dungeons, majorDungeons, completeSession, logCountdownSessionToLedger]
+  );
+
+  const toggleTimerPip = useCallback((): boolean => {
+    const store = useTimerStore.getState();
+    const nowMs = Date.now();
+    if (countdownActiveRef.current) {
+      const plan = planCountdownPause({
+        isActive: true,
+        isResting,
+        durationMinutes: duration,
+        endTime: countdownEndTimeRef.current,
+        remainingMs: store.remainingMs,
+        timeLeft: store.timeLeft,
+        runStartTime: store.runStartTime,
+        nowMs,
+      });
+      if (!plan.changed) return false;
+      countdownActiveRef.current = false;
+      countdownEndTimeRef.current = null;
+      store.setRemainingMs(plan.remainingMs);
+      store.setTimeLeft(plan.timeLeftSec);
+      store.setRunStartTime(plan.runStartTimeMs);
+      store.setPausedAt(plan.pausedAtMs);
+      store.setPauseReason('');
+      setIsTimerActive(false);
+      setTimerEndTime(null);
+      return false;
     } else {
+      const pauseLabel = store.pauseReason.trim() || 'Paused';
+      const plan = planCountdownResume({
+        isActive: false,
+        isResting,
+        durationMinutes: duration,
+        remainingMs: store.remainingMs,
+        timeLeft: store.timeLeft,
+        runStartTime: store.runStartTime,
+        pausedAt: store.pausedAt,
+        nowMs,
+      });
+      if (!plan.changed) return false;
+
       if (!isResting && isLooping && loopTarget > 0 && loopCount >= loopTarget) {
         setLoopCount(0);
       }
-      // Exclude the paused duration from the completed session's start→end span.
-      if (store.pausedAt !== null && store.runStartTime !== null) {
-        const pausedFor = Math.max(0, Date.now() - store.pausedAt);
-        if (pausedFor > 0) {
-          store.setRunStartTime(store.runStartTime + pausedFor);
-        }
-      }
+      // Lock in resumed state synchronously FIRST so rapid clicks cannot double-commit pre-pause segments.
+      countdownActiveRef.current = true;
+      countdownEndTimeRef.current = plan.nextEndTimeMs;
       store.setPausedAt(null);
-      if (!isResting && useTimerStore.getState().runStartTime === null) {
-        useTimerStore.getState().setRunStartTime(Date.now());
-      }
+      store.setRemainingMs(null);
+      store.setPauseReason('');
+      store.setRunStartTime(plan.nextRunStartTimeMs);
       setIsTimerActive(true);
-      setTimerEndTime(Date.now() + store.timeLeft * 1000);
+      setTimerEndTime(plan.nextEndTimeMs);
+
+      if (plan.commitFocusSpan) {
+        commitCountdownSplitSpan(plan.commitFocusSpan.startMs, plan.commitFocusSpan.endMs);
+      }
+      if (plan.pauseSpan) {
+        logLedgerPauseSegment(plan.pauseSpan.startMs, plan.pauseSpan.endMs, pauseLabel);
+      }
+      return true;
     }
-  }, [isTimerActive, isResting, isLooping, loopTarget, loopCount]);
+  }, [
+    isResting,
+    duration,
+    isLooping,
+    loopTarget,
+    loopCount,
+    commitCountdownSplitSpan,
+    logLedgerPauseSegment,
+  ]);
+
+  const handleSwitchTimerMode = useCallback(
+    (targetMode: TimerMode) => {
+      const store = useTimerStore.getState();
+      if (store.timerMode === targetMode) return;
+      const nowMs = Date.now();
+      const sw = store.stopwatch;
+
+      if (targetMode === 'stopwatch') {
+        // Countdown (Pomodoro) -> Stopwatch (Count-up)
+        const plan = planCountdownToStopwatch({
+          isActive: countdownActiveRef.current,
+          isResting,
+          durationMinutes: duration,
+          endTime: countdownEndTimeRef.current,
+          remainingMs: store.remainingMs,
+          timeLeft: store.timeLeft,
+          pausedAt: store.pausedAt,
+          runStartTime: store.runStartTime,
+          nowMs,
+        });
+
+        // Stop & reset countdown cleanly so both timers never run concurrently
+        countdownActiveRef.current = false;
+        countdownEndTimeRef.current = null;
+        setIsTimerActive(false);
+        setTimerEndTime(null);
+        setIsResting(false);
+        setDuration(focusDuration);
+        store.setTimeLeft(focusDuration * 60);
+        store.setRemainingMs(null);
+        store.setRunStartTime(null);
+        store.setPausedAt(null);
+
+        // Carry over shared Expedition, Activity note, and resolved Category/Tag
+        const targetExpId = state.currentDungeonId || sw.expeditionId || null;
+        const resolved = resolveTagAndCategoryFromDungeon(
+          targetExpId || undefined,
+          dungeons,
+          majorDungeons,
+          state.tags || [],
+          ledgerCategories
+        );
+        const syncedEvent = targetExpId
+          ? ''
+          : store.studyNote.trim() || sw.event.trim();
+
+        store.setTimerMode('stopwatch');
+        if (plan.kind === 'transfer') {
+          store.patchStopwatch({
+            isRunning: true,
+            isPaused: plan.isPaused,
+            segmentStartMs: plan.isPaused ? null : nowMs,
+            pauseStartMs: plan.pauseStartMs,
+            pauseEvent: plan.isPaused ? store.pauseReason : '',
+            accumulatedMs: plan.elapsedMs,
+            accumulatedSec: Math.floor(plan.elapsedMs / 1000),
+            uncommittedMs: plan.elapsedMs,
+            expeditionId: targetExpId,
+            event: syncedEvent,
+            categoryId: sw.categoryId ?? resolved.categoryId ?? null,
+            tagId: sw.tagId ?? resolved.tagId,
+          });
+        } else {
+          store.patchStopwatch({
+            expeditionId: targetExpId,
+            event: syncedEvent,
+            categoryId: sw.categoryId ?? resolved.categoryId ?? null,
+            tagId: sw.tagId ?? resolved.tagId,
+          });
+        }
+      } else {
+        // Stopwatch (Count-up) -> Countdown (Pomodoro)
+        const plan = planStopwatchToCountdown({
+          stopwatch: sw,
+          focusDurationMinutes: focusDuration,
+          nowMs,
+        });
+
+        if (plan.shouldCommitStopwatchFirst) {
+          const stopPlan = planStopwatchStop(sw, nowMs);
+          const pauseLabel = store.pauseReason.trim() || sw.pauseEvent.trim() || 'Paused';
+          if (stopPlan.commitFocusSpan) {
+            commitStopwatchSpan(stopPlan.commitFocusSpan.startMs, stopPlan.commitFocusSpan.endMs);
+          }
+          if (stopPlan.pauseSpan) {
+            logLedgerPauseSegment(stopPlan.pauseSpan.startMs, stopPlan.pauseSpan.endMs, pauseLabel);
+          }
+          store.clearSessionNotes();
+          store.setPauseReason('');
+        }
+
+        // Sync Expedition & Activity note into Countdown state
+        const targetExpId = sw.expeditionId ?? state.currentDungeonId ?? null;
+        if (targetExpId !== state.currentDungeonId) {
+          setState((prev) => ({ ...prev, currentDungeonId: targetExpId }));
+        }
+        if (sw.event.trim()) {
+          store.setStudyNote(sw.event.trim());
+        }
+
+        // Clear Stopwatch running state (preserve metadata)
+        store.patchStopwatch({
+          isRunning: false,
+          isPaused: false,
+          segmentStartMs: null,
+          pauseStartMs: null,
+          pauseEvent: '',
+          accumulatedSec: 0,
+          accumulatedMs: 0,
+          uncommittedMs: 0,
+        });
+
+        store.setTimerMode('countdown');
+        setIsResting(false);
+        setDuration(plan.durationMinutes);
+        store.setTimeLeft(plan.timeLeftSec);
+        store.setRemainingMs(plan.countdownActive ? null : plan.remainingMs);
+        store.setRunStartTime(plan.runStartTimeMs);
+        store.setPausedAt(plan.pausedAtMs);
+        countdownActiveRef.current = plan.countdownActive;
+        countdownEndTimeRef.current = plan.endTimeMs;
+        setIsTimerActive(plan.countdownActive);
+        setTimerEndTime(plan.endTimeMs);
+      }
+    },
+    [
+      isTimerActive,
+      isResting,
+      duration,
+      timerEndTime,
+      focusDuration,
+      state.currentDungeonId,
+      state.tags,
+      dungeons,
+      majorDungeons,
+      ledgerCategories,
+      commitStopwatchSpan,
+      logLedgerPauseSegment,
+      setState,
+    ]
+  );
+
+  const handleBindTagToExpedition = useCallback(
+    (expeditionId: string, tagId: string | undefined) => {
+      if (!expeditionId) return;
+      const nextTags = tagId ? [tagId] : [];
+      if (dungeons.some((d) => d.id === expeditionId)) {
+        setDungeons((prev) =>
+          prev.map((d) => (d.id === expeditionId ? { ...d, tags: nextTags } : d))
+        );
+      } else if (majorDungeons.some((m) => m.id === expeditionId)) {
+        setMajorDungeons((prev) =>
+          prev.map((m) => (m.id === expeditionId ? { ...m, tags: nextTags } : m))
+        );
+      } else {
+        return;
+      }
+      setState((prev) => ({ ...prev, lastUpdated: new Date().toISOString() }));
+    },
+    [dungeons, majorDungeons, setDungeons, setMajorDungeons, setState]
+  );
 
   const resetTimerPip = useCallback(() => {
     setIsTimerActive(false);
@@ -1637,6 +2311,7 @@ function App() {
     setIsResting(false);
     setDuration(focusDuration);
     useTimerStore.getState().setTimeLeft(focusDuration * 60);
+    useTimerStore.getState().setRemainingMs(null);
     useTimerStore.getState().setStudyNote('');
     useTimerStore.getState().setRunStartTime(null);
     useTimerStore.getState().setPausedAt(null);
@@ -1658,6 +2333,29 @@ function App() {
     updateSession(sessionId, { note: noteText.trim() });
   }, [updateSession]);
 
+  const handleCreateTag = useCallback(
+    (name: string, color: TagColor, categoryId?: string | null): Tag | null => {
+      const trimmed = name.trim();
+      if (!trimmed) return null;
+      const existing = (state.tags || []).find(
+        (t) => !t.archived && t.name.toLowerCase() === trimmed.toLowerCase()
+      );
+      if (existing) return existing;
+      const newTag: Tag = {
+        id: generateTagId(),
+        name: trimmed,
+        color,
+        ...(categoryId ? { categoryId } : {}),
+      };
+      setState((prev) => ({
+        ...prev,
+        tags: [...(prev.tags || []), newTag],
+      }));
+      return newTag;
+    },
+    [state.tags]
+  );
+
   return (
     <>
       <AnimatePresence>
@@ -1672,6 +2370,7 @@ function App() {
       </AnimatePresence>
 
       {pipWindow && createPortal(
+        <Suspense fallback={null}>
         <PipDutyRail
           pipWindow={pipWindow}
           state={state}
@@ -1713,14 +2412,16 @@ function App() {
             setIsResting(false);
             setDuration(focusDuration);
             useTimerStore.getState().setTimeLeft(focusDuration * 60);
+            useTimerStore.getState().setRemainingMs(null);
             useTimerStore.getState().setStudyNote('');
             useTimerStore.getState().setRunStartTime(Date.now());
             useTimerStore.getState().setPausedAt(null);
             setIsTimerActive(true);
             setTimerEndTime(Date.now() + focusDuration * 60 * 1000);
           }}
-        />,
-        </PipDutyRail>,
+        />
+        </PipDutyRail>
+        </Suspense>,
         pipWindow.document.body
       )}
 
@@ -1771,7 +2472,7 @@ function App() {
               label={item.label} 
               collapsed={isSidebarCollapsed}
               showDot={
-                (item.id === 'explore' && isTimerActive) ||
+                (item.id === 'explore' && (isTimerActive || isStopwatchRunning)) ||
                 (item.id === 'dashboard' && hasUnreadFellowship)
               }
             />
@@ -1810,125 +2511,94 @@ function App() {
         hideSidebar ? "m-0 p-0" : (isSidebarCollapsed ? "md:ml-20" : "md:ml-64")
       )}>
         {!isFullscreenExplore && !hideHeader && (
-          <header className="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-md border-b border-slate-800 px-3 sm:px-8 py-2.5 pt-[calc(0.625rem+env(safe-area-inset-top))] flex items-center justify-between gap-2">
-          {/* Persistent Active Dungeon Widget - Simplified */}
-          {currentDungeon ? (
-            <motion.div 
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              onClick={() => setActiveTab('explore')}
-              className="flex items-center gap-2 sm:gap-3 group cursor-pointer transition-all max-w-[140px] xs:max-w-[180px] sm:max-w-none"
-            >
-              <div className="flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                <Sword size={14} className="text-indigo-400" />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <span className="text-[10px] sm:text-xs font-bold text-white truncate max-w-[45px] xs:max-w-[80px] sm:max-w-[180px] leading-tight">
-                    {currentDungeon.name}
-                  </span>
-                  <span className="text-[9px] text-slate-600 tabular-nums shrink-0 inline-flex items-center">
-                    {currentDungeonProgress.isOpenEnded ? (
-                      <>
-                        <DurationText minutes={currentDungeonProgress.completedMinutes} />
-                        <span className="ml-1 font-medium">focused</span>
-                      </>
-                    ) : (
-                      <>
-                        <DurationText minutes={currentDungeonProgress.completedMinutes} />
-                        <span className="mx-1 opacity-55">/</span>
-                        <DurationText minutes={currentDungeonProgress.targetMinutes} />
-                      </>
-                    )}
-                  </span>
-                </div>
-                {!currentDungeonProgress.isOpenEnded && (
-                  <div className="w-16 sm:w-24 h-0.5 sm:h-1 shrink-0 bg-slate-800 rounded-full overflow-hidden mt-0.5">
-                    <motion.div 
-                      initial={{ width: 0 }}
-                      animate={{ width: `${currentDungeonProgress.percent}%` }}
-                      className={cn(
-                        "h-full shadow-[0_0_8px_rgba(99,102,241,0.3)]",
-                        currentDungeonProgress.isComplete ? "bg-emerald-500" : "bg-indigo-500"
-                      )}
-                    />
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div 
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              onClick={() => setActiveTab('dungeons')}
-              className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer transition-all"
-            >
-              <div className="flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                <Sword size={14} className="text-slate-500 group-hover:text-indigo-400" />
-              </div>
-              <span className="hidden sm:inline text-[10px] sm:text-[11px] font-black text-slate-500 group-hover:text-white uppercase tracking-[0.15em] italic pr-1 transition-colors">
-                Go Dungeons
-              </span>
-            </motion.div>
-          )}
-
-          <div className="shrink-0">
-            <WorkstationStatusChip
-              state={state}
-              setState={setState}
-              syncToCloud={syncToCloud}
-              promptOpen={showLocationCheckInPrompt}
-              onDismissPrompt={() => setShowLocationCheckInPrompt(false)}
-              isTimerRunning={isTimerActive && !isResting}
-              onLocationChanged={handleSyncDungeonLocationChange}
-              onOpenDeskLog={() => {
-                try {
-                  localStorage.setItem('record_showJournalView', 'false');
-                } catch {}
-                const tbVisible =
-                  state.statsViewOpts?.showTimeBreakdown ??
-                  (state.statsViewOpts?.showTagTracker ?? state.statsViewOpts?.showWorkstationTracker ?? true);
-                if (!tbVisible) {
-                  setState((prev) => ({
-                    ...prev,
-                    statsViewOpts: {
-                      ...(prev.statsViewOpts || {}),
-                      showTimeBreakdown: true,
-                      showWorkstationTracker: true,
-                      showTagTracker: true,
-                    },
-                  }));
-                }
-                setActiveTab('stats');
-                setTimeout(() => {
-                  const el = document.getElementById('time-breakdown-section');
-                  if (el) {
-                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    el.classList.add(
-                      'ring-2',
-                      'ring-indigo-500',
-                      'ring-offset-2',
-                      'ring-offset-slate-950',
-                      'transition-all',
-                      'duration-500'
-                    );
-                    setTimeout(
-                      () =>
-                        el.classList.remove(
-                          'ring-2',
-                          'ring-indigo-500',
-                          'ring-offset-2',
-                          'ring-offset-slate-950'
-                        ),
-                      1600
-                    );
+          <header className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/90 pl-2 sm:pl-3 lg:pl-4 pr-3 sm:pr-6 lg:pr-8 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
+          {/* Left Group: Workstation Check-In + Global Toggl-Style Timer Bar */}
+          <div className="flex items-center gap-1 sm:gap-2 flex-1 min-w-0">
+            <div className="shrink-0">
+              <WorkstationStatusChip
+                state={state}
+                setState={setState}
+                syncToCloud={syncToCloud}
+                promptOpen={showLocationCheckInPrompt}
+                onDismissPrompt={() => setShowLocationCheckInPrompt(false)}
+                isTimerRunning={isTimerActive && !isResting}
+                onLocationChanged={handleSyncDungeonLocationChange}
+                onOpenDeskLog={() => {
+                  try {
+                    localStorage.setItem('record_showJournalView', 'false');
+                  } catch {}
+                  const tbVisible =
+                    state.statsViewOpts?.showTimeBreakdown ??
+                    (state.statsViewOpts?.showTagTracker ?? state.statsViewOpts?.showWorkstationTracker ?? true);
+                  if (!tbVisible) {
+                    setState((prev) => ({
+                      ...prev,
+                      statsViewOpts: {
+                        ...(prev.statsViewOpts || {}),
+                        showTimeBreakdown: true,
+                        showWorkstationTracker: true,
+                        showTagTracker: true,
+                      },
+                    }));
                   }
-                }, 220);
-              }}
+                  setActiveTab('stats');
+                  setTimeout(() => {
+                    const el = document.getElementById('time-breakdown-section');
+                    if (el) {
+                      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      el.classList.add(
+                        'ring-2',
+                        'ring-indigo-500',
+                        'ring-offset-2',
+                        'ring-offset-slate-950',
+                        'transition-all',
+                        'duration-500'
+                      );
+                      setTimeout(
+                        () =>
+                          el.classList.remove(
+                            'ring-2',
+                            'ring-indigo-500',
+                            'ring-offset-2',
+                            'ring-offset-slate-950'
+                          ),
+                        1600
+                      );
+                    }
+                  }, 220);
+                }}
+              />
+            </div>
+
+            <div className="hidden sm:block h-3.5 w-px bg-slate-800/80 shrink-0" aria-hidden="true" />
+
+            <HeaderTimerBar
+              categories={ledgerCategories}
+              tags={state.tags || []}
+              dungeons={dungeons}
+              majorDungeons={majorDungeons}
+              isCountdownActive={isTimerActive}
+              isCountdownResting={isResting}
+              focusDuration={focusDuration}
+              timePerRoom={getSessionUnitMinutes()}
+              currentDungeon={currentDungeon || null}
+              onStartStopwatch={handleStartStopwatch}
+              onPauseStopwatch={handlePauseStopwatch}
+              onResumeStopwatch={handleResumeStopwatch}
+              onStopStopwatch={handleStopStopwatch}
+              onToggleCountdown={toggleTimerPip}
+              onResetCountdown={resetTimerPip}
+              onSwitchTimerMode={handleSwitchTimerMode}
+              onSelectExpedition={(dungeonId) =>
+                setState((prev) => ({ ...prev, currentDungeonId: dungeonId }))
+              }
+              onBindTagToExpedition={handleBindTagToExpedition}
+              onCreateTag={handleCreateTag}
+              onOpenExplore={() => setActiveTab('explore')}
             />
           </div>
 
-          <div className="flex-1 flex items-center justify-end gap-2 sm:gap-4 md:gap-6">
+          <div className="shrink-0 flex items-center justify-end gap-2 sm:gap-2.5 xl:gap-3.5">
 
             {/* XP Bar */}
             <div 
@@ -1937,19 +2607,19 @@ function App() {
               title="Experience"
             >
               <span className={cn(
-                "text-[11px] sm:text-xs font-black italic pr-1 leading-none shrink-0 shadow-none sm:shadow-lg bg-transparent sm:bg-indigo-600 px-0 sm:px-2 py-0 sm:py-0.5 rounded-none sm:rounded-lg text-white sm:text-white-pure opacity-100",
+                "text-[11px] sm:text-xs font-black italic pr-1 leading-none shrink-0 shadow-none sm:shadow-sm bg-transparent sm:bg-indigo-600 px-0 sm:px-2 py-0 sm:py-1 rounded-none sm:rounded-md text-white sm:text-white-pure opacity-100",
               )}>
                 LV.{state.level}
               </span>
-              <div className="hidden sm:flex items-center gap-1.5 sm:gap-2">
-                <div className="w-10 sm:w-16 md:w-20 h-1 sm:h-2 bg-slate-800/80 rounded-full overflow-hidden border border-slate-700/50 shrink-0">
+              <div className="hidden lg:flex items-center gap-1.5 xl:gap-2">
+                <div className="w-12 xl:w-16 2xl:w-20 h-1.5 bg-slate-800/80 rounded-full overflow-hidden border border-slate-700/50 shrink-0">
                   <div 
                     className="h-full bg-gradient-to-r from-indigo-400 to-indigo-600 shadow-[0_0_8px_rgba(99,102,241,0.4)] transition-all duration-700 ease-in-out" 
                     style={{ width: `${(state.xp / getXPForLevel(state.level)) * 100}%` }} 
                   />
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
+                <div className="hidden 2xl:flex items-center gap-1 shrink-0">
+                  <span className="text-[10px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
                     {state.xp.toLocaleString()}
                     <span className="text-slate-600 ml-1">/ {getXPForLevel(state.level).toLocaleString()}</span>
                   </span>
@@ -2008,16 +2678,16 @@ function App() {
             )}
 
 
-            {/* Talent Scrolls — still granted on level up, no tree to spend them in yet */}
-            <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0" title="Talent Scrolls">
+            {/* Talent Scrolls — still granted on level up, hidden on narrow viewports */}
+            <div className="hidden xl:flex items-center space-x-1.5 shrink-0" title="Talent Scrolls">
               <Scroll className="text-emerald-400 shrink-0" size={14} />
-              <span className="font-bold text-white text-xs sm:text-sm">{state.talentPoints}</span>
+              <span className="font-bold text-white text-xs sm:text-sm tabular-nums">{state.talentPoints}</span>
             </div>
 
             {/* Coins */}
             <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0">
               <Coins className="text-amber-500 shrink-0" size={14} />
-              <span className="font-bold text-white text-xs sm:text-sm">{state.coins > 999999 ? '999,999+' : state.coins.toLocaleString()}</span>
+              <span className="font-bold text-white text-xs sm:text-sm tabular-nums">{state.coins > 999999 ? '999,999+' : state.coins.toLocaleString()}</span>
             </div>
 
             {/* Streak */}
@@ -2029,8 +2699,8 @@ function App() {
               <div className="relative flex items-center justify-center">
                 <Flame className={cn("shrink-0", state.lastStudyDate === getSettlementDay(getNow(), state.timeSettings) ? "text-orange-500" : "text-rose-500")} size={14} />
               </div>
-              <span className={cn("font-bold text-xs sm:text-sm", state.lastStudyDate === getSettlementDay(getNow(), state.timeSettings) ? "text-white" : "text-rose-500")}>
-                {state.streak} <span className={cn("hidden lg:inline text-[10px]", state.lastStudyDate === getSettlementDay(getNow(), state.timeSettings) ? "text-slate-500" : "text-rose-500/70")}>{state.streak === 1 ? 'Day' : 'Days'}</span>
+              <span className={cn("font-bold text-xs sm:text-sm tabular-nums", state.lastStudyDate === getSettlementDay(getNow(), state.timeSettings) ? "text-white" : "text-rose-500")}>
+                {state.streak} <span className={cn("hidden xl:inline text-[10px]", state.lastStudyDate === getSettlementDay(getNow(), state.timeSettings) ? "text-slate-500" : "text-rose-500/70")}>{state.streak === 1 ? 'Day' : 'Days'}</span>
               </span>
             </div>
             
@@ -2085,6 +2755,13 @@ function App() {
           : isFullPageTab ? "h-[100dvh] pb-0 md:pb-0"
           : "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-8")}>
           <ErrorBoundary key={activeTab} label="This page" onReset={() => setActiveTab('dashboard')}>
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center min-h-[260px]">
+                <div className="w-6 h-6 rounded-full border-2 border-indigo-500/30 border-t-indigo-500 animate-spin" />
+              </div>
+            }
+          >
           <AnimatePresence mode="popLayout" initial={false}>
             {activeTab === 'dashboard' && (
               <DashboardView 
@@ -2224,8 +2901,38 @@ function App() {
                  }}
                  setShowDailySummary={openEndOfDayPage}
                  setShowStartOfDayModal={openStartOfDayPage}
+                 onStartStopwatch={handleStartStopwatch}
+                 onPauseStopwatch={handlePauseStopwatch}
+                 onResumeStopwatch={handleResumeStopwatch}
+                 onStopStopwatch={handleStopStopwatch}
+                 onSwitchStopwatch={handleSwitchStopwatch}
+                 onSwitchTimerMode={handleSwitchTimerMode}
+                 onResolveStopwatchIdle={handleResolveStopwatchIdle}
+                 onLogPauseSegment={logLedgerPauseSegment}
+                 onLogCountdownSessionToLedger={logCountdownSessionToLedger}
+                 onToggleCountdown={toggleTimerPip}
+                 onBindTagToExpedition={handleBindTagToExpedition}
+                 onCreateTag={handleCreateTag}
+                 timePerRoom={getSessionUnitMinutes()}
                />
              )}
+
+            {activeTab === 'ledger' && (
+              <LedgerView
+                state={state}
+                setState={setState}
+                dungeons={dungeons}
+                majorDungeons={majorDungeons}
+                onResumeEntry={(entry) => {
+                  handleSwitchStopwatch({
+                    event: entry.event,
+                    categoryId: entry.categoryId,
+                    tagId: entry.tagId,
+                    expeditionId: entry.dungeonId || null,
+                  });
+                }}
+              />
+            )}
 
             {activeTab === 'dungeons' && (
               <DungeonsView 
@@ -2322,23 +3029,66 @@ function App() {
                   const logs = state.dailyLogs || {};
                   const current = logs[dateStr] || { rating: 0, reflection: '' };
                   const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
-                  setState(s => ({
-                    ...s,
-                    lastStartOfDayPrompt: dateStr,
-                    dailyLogs: {
-                      ...logs,
-                      [dateStr]: {
-                        ...current,
-                        sleepTime: isNoSleep ? undefined : sleepTime,
-                        wakeTime: isNoSleep ? undefined : wakeTime,
-                        sleepDurationMin: isNoSleep ? 0 : sleepDurationMin,
-                        sleepStatus: sleepStatus || 'slept',
-                        reflection,
-                        mood: mood || current.mood,
-                        ...(title !== undefined ? { title: title.trim() || undefined } : {})
+                  setState(s => {
+                    let nextLedger = s.ledgerEntries || [];
+                    const dayStartHr = getSettlementDayStartHour(s.timeSettings);
+                    const hasTodayWake = nextLedger.some(
+                      (e) => e.settlementDate === dateStr && e.source === 'point'
+                    );
+                    if (!isNoSleep && wakeTime && !hasTodayWake) {
+                      const wakeIso = buildPointIso(dateStr, wakeTime, undefined, dayStartHr);
+                      // Close any open sleep entry from last night or insert sleep block if sleepTime provided
+                      const openSleepIdx = nextLedger.findIndex(
+                        (e) => e.categoryId === LEDGER_CAT_IDS.sleep && !e.endedAt
+                      );
+                      if (openSleepIdx >= 0) {
+                        nextLedger = nextLedger.map((e, idx) =>
+                          idx === openSleepIdx ? { ...e, endedAt: wakeIso } : e
+                        );
+                      } else if (sleepTime && sleepDurationMin > 0) {
+                        const wakeMs = new Date(wakeIso).getTime();
+                        const sleepStartIso = new Date(wakeMs - sleepDurationMin * 60_000).toISOString();
+                        nextLedger = sortLedgerEntries([
+                          ...nextLedger,
+                          {
+                            id: generateLedgerId('slp'),
+                            settlementDate: dateStr,
+                            startedAt: sleepStartIso,
+                            endedAt: wakeIso,
+                            event: 'Sleep',
+                            categoryId: LEDGER_CAT_IDS.sleep,
+                            source: 'point',
+                          },
+                        ]);
                       }
+                      // Drop today's first wake anchor so the day's chain begins cleanly
+                      nextLedger = insertPointEntry(nextLedger, {
+                        settlementDate: dateStr,
+                        startedAt: wakeIso,
+                        event: 'Wake up',
+                        categoryId: LEDGER_CAT_IDS.life,
+                        source: 'point',
+                      }).entries;
                     }
-                  }));
+                    return {
+                      ...s,
+                      lastStartOfDayPrompt: dateStr,
+                      ledgerEntries: nextLedger,
+                      dailyLogs: {
+                        ...logs,
+                        [dateStr]: {
+                          ...current,
+                          sleepTime: isNoSleep ? undefined : sleepTime,
+                          wakeTime: isNoSleep ? undefined : wakeTime,
+                          sleepDurationMin: isNoSleep ? 0 : sleepDurationMin,
+                          sleepStatus: sleepStatus || 'slept',
+                          reflection,
+                          mood: mood || current.mood,
+                          ...(title !== undefined ? { title: title.trim() || undefined } : {})
+                        }
+                      }
+                    };
+                  });
                 }}
               />
             )}
@@ -2395,11 +3145,14 @@ function App() {
               />
             )}
           </AnimatePresence>
+          </Suspense>
           </ErrorBoundary>
         </div>
       </main>
 
-      {/* Profile Modal */}
+      {/* Lazy Modals — only downloaded and mounted when actually opened */}
+      <Suspense fallback={null}>
+      {showProfile && (
       <ProfileModal 
         isOpen={showProfile}
         onClose={() => setShowProfile(false)}
@@ -2431,6 +3184,7 @@ function App() {
         }}
         onLogout={logout}
       />
+      )}
 
       <AnimatePresence>
         {showTopStreakModal && (
@@ -2448,6 +3202,7 @@ function App() {
       </AnimatePresence>
 
       {/* Reward Completion Popup */}
+      {state.lastCompletionRewards && (
       <RewardCompletionModal 
         rewardData={state.lastCompletionRewards}
         onClose={() => setState(s => ({ ...s, lastCompletionRewards: null }))}
@@ -2460,20 +3215,22 @@ function App() {
           setState(s => ({ ...s, lastCompletionRewards: null }));
         }}
       />
+      )}
+      </Suspense>
 
-      {/* Modern Floating Bottom Navigation for Mobile */}
+      {/* Modern Floating Bottom Navigation for Mobile (6 tabs) */}
       {!isFullscreenExplore && !isFullPageTab && (
-        <div className="md:hidden fixed bottom-6 left-4 right-4 z-[90] pb-[env(safe-area-inset-bottom)]">
-          <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-[2rem] p-2 flex justify-between items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] shadow-indigo-500/10 mx-auto max-w-sm">
+        <div className="md:hidden fixed bottom-6 left-2.5 right-2.5 z-[90] pb-[env(safe-area-inset-bottom)]">
+          <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-[2rem] px-1.5 py-2 flex justify-between items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] shadow-indigo-500/10 mx-auto max-w-md">
             {navItems.filter(i => i.id !== 'settings').map(item => (
               <MobileNavItem 
                 key={item.id}
                 active={activeTab === item.id} 
                 onClick={() => setActiveTab(item.id as any)} 
-                icon={<item.icon size={22} />} 
+                icon={<item.icon size={20} />} 
                 label={item.label}
                 showDot={
-                  (item.id === 'explore' && isTimerActive) ||
+                  (item.id === 'explore' && (isTimerActive || isStopwatchRunning)) ||
                   (item.id === 'dashboard' && hasUnreadFellowship)
                 }
               />
@@ -2483,6 +3240,7 @@ function App() {
       )}
       <CoinRain active={showCoinRain} onComplete={() => setShowCoinRain(false)} />
 
+      <Suspense fallback={null}>
       {/* Scholar Passport Modal (Primary Unified Account & Cloud Sync UI) */}
       <AnimatePresence>
         {(showCloudSync || (!!syncCheckResult && !showLegacyCloudModal && state.syncProvider !== 'Google Drive' && state.syncProvider !== 'WebDAV')) && (
@@ -2519,47 +3277,46 @@ function App() {
       </AnimatePresence>
 
       {/* Legacy Cloud Sync Modal (Google Drive, WebDAV, or raw legacy Secret Code fallback) */}
-      {createPortal(
+      {(showLegacyCloudModal || ((!!syncCheckResult || !!syncError) && (state.syncProvider === 'Google Drive' || state.syncProvider === 'WebDAV'))) && createPortal(
         <AnimatePresence>
-          {(showLegacyCloudModal || ((!!syncCheckResult || !!syncError) && (state.syncProvider === 'Google Drive' || state.syncProvider === 'WebDAV'))) && (
-            <CloudSyncModal
-              isOpen={true}
-              onClose={() => {
-                setShowLegacyCloudModal(false);
-                if (syncCheckResult) setSyncCheckResult(null);
-                if (syncError) setSyncError(null);
-              }}
-              secretCode={state.secretCode}
-              isSyncing={isSyncing}
-              isVerifying={isVerifying}
-              syncError={syncError}
-              syncCheckResult={syncCheckResult}
-              syncProvider={state.syncProvider}
-              onConnect={fetchFromCloud}
-              onResolveConflict={resolveConflict}
-              onCancelConnect={(code) => {
-                setSyncCheckResult(null);
-                logSyncEvent('cancel_login', code);
-              }}
-              onManualSync={() => checkCloudSync(true)}
-              onUnbind={unbindFromCloud}
-              onDeleteCloudData={deleteCloudData}
-              onVerify={() => checkCloudSync(true)}
-              onCancelSync={() => {
-                setIsSyncing(false);
-                setIsVerifying(false);
-                setSyncError(null);
-                setSyncCheckResult(null);
-              }}
-              syncHistory={state.syncHistory}
-              localState={state}
-            />
-          )}
+          <CloudSyncModal
+            isOpen={true}
+            onClose={() => {
+              setShowLegacyCloudModal(false);
+              if (syncCheckResult) setSyncCheckResult(null);
+              if (syncError) setSyncError(null);
+            }}
+            secretCode={state.secretCode}
+            isSyncing={isSyncing}
+            isVerifying={isVerifying}
+            syncError={syncError}
+            syncCheckResult={syncCheckResult}
+            syncProvider={state.syncProvider}
+            onConnect={fetchFromCloud}
+            onResolveConflict={resolveConflict}
+            onCancelConnect={(code) => {
+              setSyncCheckResult(null);
+              logSyncEvent('cancel_login', code);
+            }}
+            onManualSync={() => checkCloudSync(true)}
+            onUnbind={unbindFromCloud}
+            onDeleteCloudData={deleteCloudData}
+            onVerify={() => checkCloudSync(true)}
+            onCancelSync={() => {
+              setIsSyncing(false);
+              setIsVerifying(false);
+              setSyncError(null);
+              setSyncCheckResult(null);
+            }}
+            syncHistory={state.syncHistory}
+            localState={state}
+          />
         </AnimatePresence>,
         document.body
       )}
 
       {/* Book Guide Modal */}
+      {showGuideBook && (
       <GuideBookModal 
         isOpen={showGuideBook}
         initialPage={guideInitialPage}
@@ -2586,8 +3343,10 @@ function App() {
           setShowGuideBook(false);
         }}
       />
+      )}
 
       {/* Level Up Modal */}
+      {showLevelUp && showLevelUp.length > 0 && (
       <LevelUpModal 
         levels={showLevelUp}
         onClose={() => {
@@ -2604,8 +3363,10 @@ function App() {
         isTalentLevel={isTalentLevel}
         getNextTalentLevel={getNextTalentLevel}
       />
+      )}
 
       {/* Workstation Auto-Cutoff Timeout Prompt Modal */}
+      {!!workstationTimeoutInfo && (
       <WorkstationTimeoutModal 
         isOpen={!!workstationTimeoutInfo}
         info={workstationTimeoutInfo}
@@ -2626,24 +3387,23 @@ function App() {
         }}
         theme={state.theme}
       />
+      )}
 
-      {createPortal(
+      {drawResult && createPortal(
         <AnimatePresence>
-          {drawResult && (
-            <GachaResultModal 
-              results={drawResult as any} 
-              allowOverlap={state.gachaAllowOverlap}
-              gachaAnimation={state.gachaAnimation}
-              ichibanAnimation={state.ichibanAnimation}
-              soundEnabled={state.soundEnabled}
-              soundVolume={state.soundVolume}
-              onClose={() => setDrawResult(null)} 
-            />
-          )}
-
+          <GachaResultModal 
+            results={drawResult as any} 
+            allowOverlap={state.gachaAllowOverlap}
+            gachaAnimation={state.gachaAnimation}
+            ichibanAnimation={state.ichibanAnimation}
+            soundEnabled={state.soundEnabled}
+            soundVolume={state.soundVolume}
+            onClose={() => setDrawResult(null)} 
+          />
         </AnimatePresence>,
         document.body
       )}
+      </Suspense>
     </div>
     </>
   );

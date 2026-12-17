@@ -30,6 +30,71 @@ export interface Tag {
   name: string;
   color: TagColor;
   archived?: boolean;
+  /** Optional parent LedgerCategory ID for two-way Category <-> Tag linkage. */
+  categoryId?: string;
+  /** Optional keywords for shorthand paste & Excel import auto-tagging. */
+  keywords?: string[];
+}
+
+export interface LedgerCategory {
+  id: string;
+  name: string;
+  color: TagColor;
+  /** When true, excluded from the Awake Time denominator (e.g. Sleep). */
+  isSleep?: boolean;
+  /** When true, counted in productive share KPIs (e.g. Work, Study). */
+  countsAsProductive?: boolean;
+  order: number;
+  archived?: boolean;
+}
+
+export type LedgerEntrySource =
+  | 'stopwatch'
+  | 'countdown'
+  | 'point'
+  | 'paste'
+  | 'excel_import'
+  | 'legacy_session'
+  | 'pause';
+
+export interface LedgerEntry {
+  id: string;
+  /** Settlement date YYYY-MM-DD. */
+  settlementDate: string;
+  /** Exact ISO 8601 start timestamp (the time point recorded). */
+  startedAt: string;
+  /** Auto-closed by the next time point or timer stop; undefined when actively running. */
+  endedAt?: string;
+  /** Short activity label. */
+  event: string;
+  /** Linked LedgerCategory ID; null allowed during fast logging and filled at End of the Day. */
+  categoryId: string | null;
+  /** Optional single primary Tag ID (two-way linked with categoryId). */
+  tagId?: string;
+  /** Optional Expedition (Dungeon) ID — coins only accrue when an Expedition focus is active. */
+  dungeonId?: string;
+  /** Intended goal for this session. */
+  goal?: string;
+  /** Tangible deliverable / output. */
+  output?: string;
+  /** Personal thoughts / context (Think). */
+  note?: string;
+  /** Optional workstation location. */
+  location?: string;
+  /** True when split from a mixed interval. */
+  estimated?: boolean;
+  /** True when auto-recorded from a timer pause interruption (>= 1 min). */
+  isPause?: boolean;
+  source?: LedgerEntrySource;
+  linkedSessionId?: string;
+}
+
+export interface LedgerFavorite {
+  id: string;
+  event: string;
+  categoryId: string | null;
+  tagId?: string;
+  dungeonId?: string;
 }
 
 export interface Dungeon {
@@ -414,6 +479,12 @@ export interface AppState {
   // Task Tags Registry
   tags?: Tag[];
 
+  // Lyubishev Time Ledger (3.0)
+  ledgerCategories?: LedgerCategory[];
+  ledgerEntries?: LedgerEntry[];
+  ledgerFavorites?: LedgerFavorite[];
+  ledgerDefaultsSeeded?: boolean;
+
   // Record View Options
   statsViewOpts?: {
     showDailyBar?: boolean;
@@ -479,6 +550,10 @@ export interface StudySession {
   tags?: string[];
   /** Desk / study location where this session took place (e.g. "Home", "Lab", "Library"). */
   location?: string;
+  /** Timer source that created this session ('countdown' default, or 'stopwatch'). */
+  source?: 'countdown' | 'stopwatch';
+  /** Optional custom activity label entered in Stopwatch mode. */
+  activityName?: string;
 }
 
 export interface TeamMember {
