@@ -41,7 +41,6 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
 import { playSound } from '../../lib/sound';
-import { getSageAdvice } from '../../services/sageService';
 import { cn, getSessionEffectiveMinutes, getSettlementDay, isSettlementToday, getSessionSettlementDate, getDayStartHour, getSessionUnitMinutes, getDungeonTargetMinutes, getDungeonCompletedMinutes, getSessionEndTime, isDungeonRoutinePaused } from '../../lib/utils';
 import { DurationText } from '../common/DurationText';
 import { ExpeditionPlanPreview } from '../expedition/ExpeditionPlanPreview';
@@ -819,6 +818,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
     abortControllerRef.current = abortController;
 
     try {
+      const { getSageAdvice } = await import('../../services/sageService');
       const getAdvicePromise = getSageAdvice({ 
         state, 
         prompt, 

@@ -62,16 +62,34 @@ import type { WorkstationTimeoutInfo } from './components/modals/WorkstationTime
 
 // Lazy-loaded route views & heavy modals to prevent Vite dev-mode burst HTTP
 // requests from triggering preview rate limits and to speed up initial boot.
-const DashboardView = lazy(() => import('./components/dashboard/DashboardView').then(m => ({ default: m.DashboardView })));
-const ExploreView = lazy(() => import('./components/expedition/ExploreView').then(m => ({ default: m.ExploreView })));
-const LedgerView = lazy(() => import('./components/ledger/LedgerView').then(m => ({ default: m.LedgerView })));
-const DungeonsView = lazy(() => import('./components/dungeons/DungeonsView').then(m => ({ default: m.DungeonsView })));
-const ShopView = lazy(() => import('./components/shop/ShopView').then(m => ({ default: m.ShopView })));
-const JournalView = lazy(() => import('./components/journal/JournalView').then(m => ({ default: m.JournalView })));
-const StatsView = lazy(() => import('./components/record/StatsView').then(m => ({ default: m.StatsView })));
-const SettingsView = lazy(() => import('./components/settings/SettingsView').then(m => ({ default: m.SettingsView })));
-const StartOfDayView = lazy(() => import('./components/dashboard/StartOfDayView').then(m => ({ default: m.StartOfDayView })));
-const DailySummaryView = lazy(() => import('./components/record/DailySummaryView').then(m => ({ default: m.DailySummaryView })));
+const viewLoaders = {
+  dashboard: () => import('./components/dashboard/DashboardView').then(m => ({ default: m.DashboardView })),
+  explore: () => import('./components/expedition/ExploreView').then(m => ({ default: m.ExploreView })),
+  ledger: () => import('./components/ledger/LedgerView').then(m => ({ default: m.LedgerView })),
+  dungeons: () => import('./components/dungeons/DungeonsView').then(m => ({ default: m.DungeonsView })),
+  shop: () => import('./components/shop/ShopView').then(m => ({ default: m.ShopView })),
+  journal: () => import('./components/journal/JournalView').then(m => ({ default: m.JournalView })),
+  stats: () => import('./components/record/StatsView').then(m => ({ default: m.StatsView })),
+  settings: () => import('./components/settings/SettingsView').then(m => ({ default: m.SettingsView })),
+  'start-of-day': () => import('./components/dashboard/StartOfDayView').then(m => ({ default: m.StartOfDayView })),
+  'end-of-day': () => import('./components/record/DailySummaryView').then(m => ({ default: m.DailySummaryView })),
+};
+
+const prefetchView = (id: string) => {
+  const loader = (viewLoaders as Record<string, (() => Promise<unknown>) | undefined>)[id];
+  if (loader) loader().catch(() => {});
+};
+
+const DashboardView = lazy(viewLoaders.dashboard);
+const ExploreView = lazy(viewLoaders.explore);
+const LedgerView = lazy(viewLoaders.ledger);
+const DungeonsView = lazy(viewLoaders.dungeons);
+const ShopView = lazy(viewLoaders.shop);
+const JournalView = lazy(viewLoaders.journal);
+const StatsView = lazy(viewLoaders.stats);
+const SettingsView = lazy(viewLoaders.settings);
+const StartOfDayView = lazy(viewLoaders['start-of-day']);
+const DailySummaryView = lazy(viewLoaders['end-of-day']);
 const ProfileModal = lazy(() => import('./components/settings/ProfileModal').then(m => ({ default: m.ProfileModal })));
 const StreakRecordModal = lazy(() => import('./components/record/StreakRecordModal').then(m => ({ default: m.StreakRecordModal })));
 const GuideBookModal = lazy(() => import('./components/modals/GuideModals').then(m => ({ default: m.GuideBookModal })));
@@ -140,6 +158,35 @@ const START_OF_DAY_SYNC_WAIT_MS = 5000;
 
 function App() {
   const [appReady, setAppReady] = useState(false);
+
+  useEffect(() => {
+    if (!appReady) return;
+    const order = ['explore', 'ledger', 'stats', 'dungeons', 'shop', 'journal', 'settings', 'start-of-day', 'end-of-day'];
+    let cancelled = false;
+    let index = 0;
+    let timerId: number | undefined;
+    const run = () => {
+      if (cancelled || index >= order.length) return;
+      prefetchView(order[index++]);
+      schedule();
+    };
+    const requestIdle = (window as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    const schedule = () => {
+      if (typeof requestIdle === 'function') {
+        requestIdle(run, { timeout: 2000 });
+      } else {
+        timerId = window.setTimeout(run, 300);
+      }
+    };
+    const initialTimer = window.setTimeout(schedule, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [appReady]);
   // Flips once the start-of-day gate has waited long enough for the silent
   // startup check. A refused or hanging request must not hold the page back.
   const [startOfDaySyncWaitElapsed, setStartOfDaySyncWaitElapsed] = useState(false);
@@ -2468,6 +2515,7 @@ function App() {
               key={item.id}
               active={activeTab === item.id} 
               onClick={() => setActiveTab(item.id as any)} 
+              onPrefetch={() => prefetchView(item.id)}
               icon={<item.icon size={22} />} 
               label={item.label} 
               collapsed={isSidebarCollapsed}
@@ -3227,6 +3275,7 @@ function App() {
                 key={item.id}
                 active={activeTab === item.id} 
                 onClick={() => setActiveTab(item.id as any)} 
+                onPrefetch={() => prefetchView(item.id)}
                 icon={<item.icon size={20} />} 
                 label={item.label}
                 showDot={
@@ -3409,10 +3458,12 @@ function App() {
   );
 }
 
-function NavItem({ active, onClick, icon, label, collapsed, showDot }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; collapsed?: boolean; showDot?: boolean; key?: string }) {
+function NavItem({ active, onClick, onPrefetch, icon, label, collapsed, showDot }: { active: boolean; onClick: () => void; onPrefetch?: () => void; icon: React.ReactNode; label: string; collapsed?: boolean; showDot?: boolean; key?: string }) {
   return (
     <button
       onClick={onClick}
+      onMouseEnter={onPrefetch}
+      onTouchStart={onPrefetch}
       title={collapsed ? label : undefined}
       className={cn(
         "flex items-center transition-all group relative rounded-xl",
@@ -3443,10 +3494,12 @@ function NavItem({ active, onClick, icon, label, collapsed, showDot }: { active:
   );
 }
 
-function MobileNavItem({ active, onClick, icon, label, showDot }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; showDot?: boolean; key?: string }) {
+function MobileNavItem({ active, onClick, onPrefetch, icon, label, showDot }: { active: boolean; onClick: () => void; onPrefetch?: () => void; icon: React.ReactNode; label: string; showDot?: boolean; key?: string }) {
   return (
     <button
       onClick={onClick}
+      onMouseEnter={onPrefetch}
+      onTouchStart={onPrefetch}
       className={cn(
         "flex flex-col items-center justify-center flex-1 max-w-[56px] min-w-0 sm:min-w-[40px] px-0.5 sm:px-1 h-12 rounded-2xl transition-all relative group",
         active ? "text-indigo-400 bg-indigo-500/10" : "text-slate-500 hover:text-slate-300"

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { format, addDays, subDays, parseISO } from 'date-fns';
 import {
@@ -75,15 +75,16 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
   });
 }
 
-const CategoryTagManagerModal = lazyWithRetry(() =>
-  import('./CategoryTagManagerModal').then((m) => ({ default: m.CategoryTagManagerModal }))
-);
-const LedgerImportModal = lazyWithRetry(() =>
-  import('./LedgerImportModal').then((m) => ({ default: m.LedgerImportModal }))
-);
-const LedgerAnalyticsPanel = lazyWithRetry(() =>
-  import('./LedgerAnalyticsPanel').then((m) => ({ default: m.LedgerAnalyticsPanel }))
-);
+const loadCategoryTagManagerModal = () =>
+  import('./CategoryTagManagerModal').then((m) => ({ default: m.CategoryTagManagerModal }));
+const loadLedgerImportModal = () =>
+  import('./LedgerImportModal').then((m) => ({ default: m.LedgerImportModal }));
+const loadLedgerAnalyticsPanel = () =>
+  import('./LedgerAnalyticsPanel').then((m) => ({ default: m.LedgerAnalyticsPanel }));
+
+const CategoryTagManagerModal = lazyWithRetry(loadCategoryTagManagerModal);
+const LedgerImportModal = lazyWithRetry(loadLedgerImportModal);
+const LedgerAnalyticsPanel = lazyWithRetry(loadLedgerAnalyticsPanel);
 
 const ANALYTICS_RANGE_OPTIONS: [AnalyticsRangeKey, string][] = [
   ['day', 'Selected Day'],
@@ -115,6 +116,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   majorDungeons,
   onResumeEntry,
 }) => {
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadLedgerAnalyticsPanel().catch(() => {});
+      void loadLedgerImportModal().catch(() => {});
+      void loadCategoryTagManagerModal().catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, []);
   const todayStr = useMemo(
     () => getSettlementDay(new Date(), state.timeSettings),
     [state.timeSettings]
@@ -1484,7 +1494,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 Linked Tags (Auto-selects Category)
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto custom-scrollbar">
                 {tags
                   .filter(
                     (t) =>
@@ -1578,7 +1588,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 );
               })}
             </div>
-            <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+            <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-1.5 max-h-32 overflow-y-auto custom-scrollbar">
               {tags
                 .filter((t) => !newCatId || !t.categoryId || t.categoryId === newCatId)
                 .map((t) => {
@@ -1691,7 +1701,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Second Part Tag
                   </div>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto custom-scrollbar">
                     {tags.map((t) => {
                       const st = TAG_COLOR_STYLES[t.color];
                       const isSel = splitSecondTagId === t.id;

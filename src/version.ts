@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.1.42';
-export const LAST_UPDATE_DATE = '2026-12-17';
-export const LAST_UPDATE_TIME = '23:59:59';
+export const APP_VERSION = 'v1.1.43';
+export const LAST_UPDATE_DATE = '2026-12-18';
+export const LAST_UPDATE_TIME = '00:58:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,16 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.1.43',
+    date: '2026-12-18',
+    time: '00:58:00',
+    title: 'Version 1.1.43 - Theme Scrollbars, 3-Column Fit & Instant Launch/Page Switching',
+    items: [
+      { category: 'Ledger Calendar', description: 'Replaced native white scrollbars with slim theme-colored custom scrollbars across the 24h grid, popovers and Ledger modals, and made Day / 3 Days / Week columns share the available width so the 3-day view no longer needs nested horizontal scrolling.' },
+      { category: 'Performance', description: 'Cut the splash screen from 2.5s to 0.28s, removed wildcard lucide-react imports (vendor-icons 854KB -> 105KB), lazy-loaded the Sage AI SDK only when used, broke the accidental recharts dependency from the entry bundle, and added idle + hover prefetching for every route and Ledger sub-panel so pages open instantly.' }
+    ]
+  },
   {
     version: 'v1.1.42',
     date: '2026-12-17',
