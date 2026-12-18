@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { format, addDays, subDays, parseISO } from 'date-fns';
 import {
@@ -61,30 +61,17 @@ import {
 } from '../../lib/ledgerCalendar';
 import { LedgerCalendarView } from './LedgerCalendarView';
 import type { AnalyticsRangeKey } from './LedgerAnalyticsPanel';
+import { createPreloadedComponent } from '../../lib/preloaded';
 
-function lazyWithRetry<T extends React.ComponentType<any>>(
-  loader: () => Promise<{ default: T }>
-) {
-  return lazy(async () => {
-    try {
-      return await loader();
-    } catch {
-      await new Promise((r) => setTimeout(r, 350));
-      return await loader();
-    }
-  });
-}
-
-const loadCategoryTagManagerModal = () =>
-  import('./CategoryTagManagerModal').then((m) => ({ default: m.CategoryTagManagerModal }));
-const loadLedgerImportModal = () =>
-  import('./LedgerImportModal').then((m) => ({ default: m.LedgerImportModal }));
-const loadLedgerAnalyticsPanel = () =>
-  import('./LedgerAnalyticsPanel').then((m) => ({ default: m.LedgerAnalyticsPanel }));
-
-const CategoryTagManagerModal = lazyWithRetry(loadCategoryTagManagerModal);
-const LedgerImportModal = lazyWithRetry(loadLedgerImportModal);
-const LedgerAnalyticsPanel = lazyWithRetry(loadLedgerAnalyticsPanel);
+const CategoryTagManagerModal = createPreloadedComponent<any>(() =>
+  import('./CategoryTagManagerModal').then((m) => ({ default: m.CategoryTagManagerModal }))
+);
+const LedgerImportModal = createPreloadedComponent<any>(() =>
+  import('./LedgerImportModal').then((m) => ({ default: m.LedgerImportModal }))
+);
+const LedgerAnalyticsPanel = createPreloadedComponent<any>(() =>
+  import('./LedgerAnalyticsPanel').then((m) => ({ default: m.LedgerAnalyticsPanel }))
+);
 
 const ANALYTICS_RANGE_OPTIONS: [AnalyticsRangeKey, string][] = [
   ['day', 'Selected Day'],
@@ -118,12 +105,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 }) => {
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadLedgerAnalyticsPanel().catch(() => {});
-      void loadLedgerImportModal().catch(() => {});
-      void loadCategoryTagManagerModal().catch(() => {});
-    }, 250);
-    return () => window.clearTimeout(timer);
+    LedgerAnalyticsPanel.preload();
+    LedgerImportModal.preload();
+    CategoryTagManagerModal.preload();
   }, []);
   const todayStr = useMemo(
     () => getSettlementDay(new Date(), state.timeSettings),
@@ -758,13 +742,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           onJumpToday={() => setSelectedDate(todayStr)}
         />
       ) : subView === 'analytics' ? (
-        <Suspense
-          fallback={
-            <div className="rounded-xl bg-slate-900 border border-slate-800 p-10 flex items-center justify-center">
-              <div className="w-6 h-6 rounded-full border-2 border-indigo-500/30 border-t-indigo-500 animate-spin" />
-            </div>
-          }
-        >
+        <Suspense fallback={<div className="rounded-xl bg-slate-900 border border-slate-800 min-h-[260px]" aria-hidden="true" />}>
           <LedgerAnalyticsPanel
             entries={resolvedAnalyticsEntries}
             categories={categories}

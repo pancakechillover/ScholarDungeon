@@ -1,21 +1,33 @@
 {
-  "version": "v1.1.43",
+  "version": "v1.2.0",
   "date": "2026-12-18",
   "latestRelease": {
-    "version": "v1.1.43",
+    "version": "v1.2.0",
     "date": "2026-12-18",
-    "time": "00:58:00",
-    "title": "Version 1.1.43 - Theme Scrollbars, 3-Column Fit & Instant Launch/Page Switching",
+    "time": "13:26:38",
+    "title": "Version 1.2.0 - Stopwatch, Flexible Rest & Speed Release",
     "items": [
       {
-        "category": "Ledger Calendar",
-        "description": "Replaced native white scrollbars with slim theme-colored custom scrollbars across the 24h grid, popovers and Ledger modals, and made Day / 3 Days / Week columns share the available width so the 3-day view no longer needs nested horizontal scrolling."
+        "category": "Stopwatch",
+        "description": "Stopwatch PiP now shares the Pomodoro layout with Start / Pause / Resume and Finish in place of Skip, Timer Settings keeps only the Rest toggle, and Rest runs as an open-ended count-up until the next task starts."
+      },
+      {
+        "category": "Pomodoro",
+        "description": "Flexible Rest lets the Pomodoro rest countdown keep counting up as overtime after 00:00 until you start the next Focus."
+      },
+      {
+        "category": "Fullscreen & PiP",
+        "description": "Stopwatch and flexible rest work across fullscreen, Picture-in-Picture and the header timer bar with clear Resting / Overtime states and Start Task / Start Focus actions."
       },
       {
         "category": "Performance",
-        "description": "Cut the splash screen from 2.5s to 0.28s, removed wildcard lucide-react imports (vendor-icons 854KB -> 105KB), lazy-loaded the Sage AI SDK only when used, broke the accidental recharts dependency from the entry bundle, and added idle + hover prefetching for every route and Ledger sub-panel so pages open instantly."
+        "description": "Every route and panel is preloaded in parallel without spinner flashes, scrollbars auto-hide while idle, and Ctrl+S / Cmd+S saves from anywhere."
+      },
+      {
+        "category": "Fix",
+        "description": "Restored Vercel rewrite routing for push notification and sync API subpaths."
       }
     ]
   },
-  "timestamp": 1797526637378
+  "timestamp": 1797571623526
 }

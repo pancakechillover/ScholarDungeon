@@ -48,7 +48,7 @@ export function SplashScreen({ onComplete, variant = 'default' }: SplashScreenPr
   useEffect(() => {
     const timer = setTimeout(() => {
       onComplete();
-    }, 280);
+    }, 120);
     return () => clearTimeout(timer);
   }, [onComplete]);
 
@@ -58,7 +58,7 @@ export function SplashScreen({ onComplete, variant = 'default' }: SplashScreenPr
     <motion.div 
       className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950 overflow-hidden"
       initial={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }}
+      exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeOut" } }}
     >
       {/* Background mystical effects */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
