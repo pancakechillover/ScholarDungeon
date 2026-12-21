@@ -55,7 +55,8 @@ export type LedgerEntrySource =
   | 'paste'
   | 'excel_import'
   | 'legacy_session'
-  | 'pause';
+  | 'pause'
+  | 'rest';
 
 export interface LedgerEntry {
   id: string;

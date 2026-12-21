@@ -186,15 +186,27 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
 
   const ledgerCategories = useMemo(() => getActiveLedgerCategories(state).filter((c) => !c.archived), [state.ledgerCategories]);
   const todayLedgerEntries = useMemo(
-    () => sortLedgerEntries((state.ledgerEntries || []).filter((e) => e.settlementDate === today.dateString)),
+    () =>
+      sortLedgerEntries(
+        (state.ledgerEntries || []).filter(
+          (e) => e.settlementDate === today.dateString && !e.isPause
+        )
+      ),
     [state.ledgerEntries, today.dateString]
   );
   const todayLedgerStats = useMemo(
-    () => computeDayLedgerStats(state.ledgerEntries || [], ledgerCategories, today.dateString),
-    [state.ledgerEntries, ledgerCategories, today.dateString]
+    () =>
+      computeDayLedgerStats(
+        state.ledgerEntries || [],
+        ledgerCategories,
+        today.dateString,
+        Date.now(),
+        state.timeSettings
+      ),
+    [state.ledgerEntries, ledgerCategories, state.timeSettings, today.dateString]
   );
   const unclassifiedToday = useMemo(
-    () => todayLedgerEntries.filter((e) => !e.categoryId),
+    () => todayLedgerEntries.filter((e) => !e.categoryId && !e.isPause),
     [todayLedgerEntries]
   );
 
@@ -209,13 +221,17 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     onSave(today.dateString, rating, reflection, mood, title);
     const sleepCat =
       ledgerCategories.find((c) => c.isSleep)?.id || LEDGER_CAT_IDS.sleep;
-    const { entries: nextEntries } = insertPointEntry(state.ledgerEntries || [], {
-      settlementDate: today.dateString,
-      startedAt: new Date().toISOString(),
-      event: 'Sleep',
-      categoryId: sleepCat,
-      source: 'point',
-    });
+    const { entries: nextEntries } = insertPointEntry(
+      state.ledgerEntries || [],
+      {
+        settlementDate: today.dateString,
+        startedAt: new Date().toISOString(),
+        event: 'Sleep',
+        categoryId: sleepCat,
+        source: 'point',
+      },
+      state.timeSettings
+    );
     onUpdateState?.({ ledgerEntries: nextEntries, lastUpdated: new Date().toISOString() });
     onNavigateToStats();
   };

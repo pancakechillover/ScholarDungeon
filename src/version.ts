@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.3.3';
-export const LAST_UPDATE_DATE = '2026-12-18';
-export const LAST_UPDATE_TIME = '18:44:46';
+export const APP_VERSION = 'v1.3.9';
+export const LAST_UPDATE_DATE = '2026-12-21';
+export const LAST_UPDATE_TIME = '20:33:40';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,65 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.3.9',
+    date: '2026-12-21',
+    time: '20:33:40',
+    title: 'Version 1.3.9 - Remove Agenda Glow Effects',
+    items: [
+      { category: 'Agenda', description: 'Removed the soft indigo glow shadows from the active focus task row, task hover state, active focus indicator dot and Focus button while keeping the crisp borders and ring highlights.' }
+    ]
+  },
+  {
+    version: 'v1.3.8',
+    date: '2026-12-21',
+    time: '20:30:04',
+    title: 'Version 1.3.8 - Merge Locations by Drag in Time Breakdown',
+    items: [
+      { category: 'Time Breakdown', description: 'In the By Location list, dragging one location row onto another now merges the two locations after a confirmation dialog showing how many focus sessions, check-in intervals, interval edits and live references will be rewritten. The target keeps its name, icon and order, while the source is removed from configured locations.' }
+    ]
+  },
+  {
+    version: 'v1.3.7',
+    date: '2026-12-18',
+    time: '20:16:42',
+    title: 'Version 1.3.7 - Recording Audit Fixes',
+    items: [
+      { category: 'Timer', description: 'A countdown that expired while the app was closed now ends at its scheduled end time instead of counting the whole offline gap. Open-ended Stopwatch Rest and Flexible Rest overtime auto-end at a 2-hour cap and reset to idle so an abandoned rest can never become an overnight block.' },
+      { category: 'Timer', description: 'Free countdown sessions (no Expedition bound) now match free Stopwatch: no coins, XP, daily focus credit or reward chests are granted.' },
+      { category: 'Ledger', description: 'Unfinished open entries from a past settlement day are capped at that day\'s end in stats, analytics and the calendar, no longer show as live, and are auto-closed at Start of Day or when a new point is inserted on a later day.' },
+      { category: 'Ledger', description: 'Pause entries are excluded from unclassified prompts and from category/awake/productivity stats. Rest entries now resolve the active Leisure category and fall back to another active category if Leisure is unavailable.' },
+      { category: 'Ledger', description: 'Quick add now rejects invalid time/range text with a toast, resets the manual Category & Tag preset after each add so keyword inference works again, and blocks manual intervals that overlap existing ledger entries.' }
+    ]
+  },
+  {
+    version: 'v1.3.6',
+    date: '2026-12-18',
+    time: '19:45:21',
+    title: 'Version 1.3.6 - Category & Tag Cascader in Expedition Modal',
+    items: [
+      { category: 'Expedition', description: 'The CREATE / EDIT goal and tier modal now picks tags through the same dual-column Category / Tag cascader as Tag Registry and Timer Settings, instead of mixing level-1 categories and level-2 tags in one flat chip row. Single-tag rules, parent inheritance, clearing to inherited, and creating a new tag inside the active category are preserved.' }
+    ]
+  },
+  {
+    version: 'v1.3.5',
+    date: '2026-12-18',
+    time: '19:20:15',
+    title: 'Version 1.3.5 - Explore Status Wave and Header Cleanup',
+    items: [
+      { category: 'Explore', description: 'Restored the sequential hopping animation for the EXPLORING / RESTING status text and icon with a standalone CSS keyframe animation that runs reliably in Explore, Timer and PiP.' },
+      { category: 'Header', description: 'When the Explore page is open, the top-bar timer module and its divider are no longer rendered at all; timer controls remain unchanged on every other page.' }
+    ]
+  },
+  {
+    version: 'v1.3.4',
+    date: '2026-12-18',
+    time: '19:13:53',
+    title: 'Version 1.3.4 - Record Rest Intervals in Ledger Timeline',
+    items: [
+      { category: 'Ledger', description: 'Countdown Rest, Flexible Rest overtime and the open-ended Stopwatch Rest are now recorded as Rest entries under the Leisure category in the Ledger, so they appear in the 24h Calendar and List timelines. Rest shorter than 30 seconds is ignored, and the rest start timestamp persists across reloads.' }
+    ]
+  },
   {
     version: 'v1.3.3',
     date: '2026-12-18',

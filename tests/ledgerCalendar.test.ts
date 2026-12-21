@@ -179,3 +179,54 @@ test('computeHourlyProductivityProfile splits cross-hour productive and drift en
   // Sleep is excluded from awake rhythm profile
   assert.equal(profile[3].totalMinutes, 0);
 });
+
+test('past-day open entries stop at their settlement day boundary in calendar columns', () => {
+  const open = makeEntry({
+    id: 'open_past',
+    settlementDate: '2026-12-09',
+    startedAt: new Date(2026, 11, 9, 22, 0, 0, 0).toISOString(),
+    endedAt: undefined,
+  });
+  const nowMs = new Date(2026, 11, 11, 12, 0, 0, 0).getTime();
+  const view = buildCalendarColumnsAndSummary(
+    [open],
+    DEFAULT_LEDGER_CATEGORIES,
+    ['2026-12-09', '2026-12-10', '2026-12-11'],
+    '2026-12-11',
+    60,
+    nowMs,
+    4
+  );
+  // 22:00 -> 04:00 next calendar morning is the end of settlement day 2026-12-09
+  assert.equal(view.columns[0].totalMinutes, 360);
+  assert.equal(view.columns[1].totalMinutes, 0);
+  assert.equal(view.columns[2].totalMinutes, 0);
+  assert.equal(view.columns[0].blocks[0].isLive, false);
+});
+
+test('computeHourlyProductivityProfile clamps past open entries and skips pause rows', () => {
+  const open = makeEntry({
+    id: 'open_past',
+    settlementDate: '2026-12-09',
+    startedAt: new Date(2026, 11, 9, 22, 0, 0, 0).toISOString(),
+    endedAt: undefined,
+  });
+  const pause = makeEntry({
+    id: 'pause_1',
+    settlementDate: '2026-12-09',
+    startedAt: new Date(2026, 11, 9, 12, 0, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 9, 13, 0, 0, 0).toISOString(),
+    event: 'Paused',
+    categoryId: null,
+    isPause: true,
+    source: 'pause',
+  });
+  const nowMs = new Date(2026, 11, 11, 12, 0, 0, 0).getTime();
+  const profile = computeHourlyProductivityProfile(
+    [open, pause],
+    DEFAULT_LEDGER_CATEGORIES,
+    nowMs
+  );
+  const total = profile.reduce((sum, b) => sum + b.totalMinutes, 0);
+  assert.equal(total, 600);
+});

@@ -501,6 +501,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               endTimeMs,
               isLiveSession: true,
               extraTagIds: manualTagId ? [manualTagId] : undefined,
+              skipRewards: !state.currentDungeonId,
             }
           );
           if (result) {

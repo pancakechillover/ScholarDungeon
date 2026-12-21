@@ -43,9 +43,11 @@ import {
   formatMinutesCompact,
   getActiveLedgerCategories,
   getEntryDurationMinutes,
+  getOpenLedgerEntryCutoffMs,
   getSettlementDayStartHour,
   inferCategoryAndTagFromEvent,
   insertPointEntry,
+  isOpenLedgerEntryLive,
   parseClockInput,
   resolveCategoryFromTag,
   sortLedgerEntries,
@@ -214,7 +216,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const filteredDayEntries = useMemo(() => {
     if (listFilterCat === 'all') return dayEntries;
-    if (listFilterCat === 'untagged') return dayEntries.filter((e) => !e.categoryId);
+    if (listFilterCat === 'untagged') return dayEntries.filter((e) => !e.categoryId && !e.isPause);
     return dayEntries.filter((e) => e.categoryId === listFilterCat);
   }, [dayEntries, listFilterCat]);
 
@@ -222,6 +224,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     const counts = new Map<string, number>();
     let untagged = 0;
     for (const e of dayEntries) {
+      if (e.isPause) continue;
       if (!e.categoryId) {
         untagged += 1;
       } else {
@@ -232,8 +235,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   }, [dayEntries]);
 
   const dayStats = useMemo(
-    () => computeDayLedgerStats(entries, categories, selectedDate),
-    [entries, categories, selectedDate]
+    () =>
+      computeDayLedgerStats(
+        entries,
+        categories,
+        selectedDate,
+        Date.now(),
+        state.timeSettings
+      ),
+    [entries, categories, selectedDate, state.timeSettings]
   );
 
   const dateIndicators = useMemo(() => {
@@ -257,7 +267,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     return dayEntries
       .map((e) => {
         const sMs = new Date(e.startedAt).getTime();
-        const mins = getEntryDurationMinutes(e);
+        const mins = getEntryDurationMinutes(e, Date.now(), state.timeSettings);
         if (mins <= 0) return null;
         let offsetMin = (sMs - midnightMs) / 60_000;
         while (offsetMin < 0) offsetMin += 1440;
@@ -282,7 +292,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         };
       })
       .filter((s): s is NonNullable<typeof s> => Boolean(s));
-  }, [dayEntries, selectedDate, catMap, dungeonNameMap, listFilterCat]);
+  }, [dayEntries, selectedDate, catMap, dungeonNameMap, listFilterCat, state.timeSettings]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -411,11 +421,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     const eventText = newEventInput.trim();
     if (!eventText) return;
 
-    const parsedInput = parseTimeOrRangeInput(newTimeInput) || {
-      kind: 'point' as const,
-      start: format(new Date(), 'HH:mm'),
-    };
-    const lastOnDay = dayEntries[dayEntries.length - 1];
+    const rawTime = newTimeInput.trim();
+    const parsedInput = rawTime
+      ? parseTimeOrRangeInput(rawTime)
+      : { kind: 'point' as const, start: format(new Date(), 'HH:mm') };
+    if (!parsedInput) {
+      showToast('Invalid time format. Use HH:mm or HH:mm–HH:mm.');
+      return;
+    }
+    const lastOnDay = [...dayEntries].reverse().find((e) => !e.isPause);
 
     let resolvedCatId: string | null = newCatId;
     let resolvedTagId: string | undefined = newTagId;
@@ -435,6 +449,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       let endMs = new Date(endIso).getTime();
       if (endMs <= startMs) endMs += 24 * 60 * 60_000;
 
+      const nowCheck = Date.now();
+      const conflict = entries.find((e) => {
+        const s = new Date(e.startedAt).getTime();
+        if (!Number.isFinite(s)) return false;
+        const eEnd = e.endedAt
+          ? new Date(e.endedAt).getTime()
+          : getOpenLedgerEntryCutoffMs(e, nowCheck, state.timeSettings);
+        if (!Number.isFinite(eEnd) || eEnd <= s) return false;
+        return s < endMs && eEnd > startMs;
+      });
+      if (conflict) {
+        const conflictEndMs = conflict.endedAt
+          ? new Date(conflict.endedAt).getTime()
+          : getOpenLedgerEntryCutoffMs(conflict, nowCheck, state.timeSettings);
+        showToast(
+          `Time range overlaps "${conflict.event}" (${formatIsoToHHMM(conflict.startedAt)}–${formatIsoToHHMM(new Date(conflictEndMs).toISOString())}).`
+        );
+        return;
+      }
+
       updateEntries(
         (prev) =>
           createCalendarIntervalEntry(prev, {
@@ -451,21 +485,28 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     } else {
       const startedAt = buildPointIso(selectedDate, parsedInput.start, lastOnDay?.startedAt, dayStartHour);
       updateEntries((prev) =>
-        insertPointEntry(prev, {
-          settlementDate: selectedDate,
-          startedAt,
-          event: eventText,
-          categoryId: resolvedCatId,
-          tagId: resolvedTagId,
-          output: newOutputInput.trim() || undefined,
-          source: 'point',
-        }).entries
+        insertPointEntry(
+          prev,
+          {
+            settlementDate: selectedDate,
+            startedAt,
+            event: eventText,
+            categoryId: resolvedCatId,
+            tagId: resolvedTagId,
+            output: newOutputInput.trim() || undefined,
+            source: 'point',
+          },
+          state.timeSettings
+        ).entries
       );
     }
 
     setNewEventInput('');
     setNewOutputInput('');
     setShowNewOutputInput(false);
+    setNewCatId(null);
+    setNewTagId(undefined);
+    setShowNewCatPicker(false);
     setNewTimeInput(format(new Date(), 'HH:mm'));
   };
 
@@ -488,7 +529,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   const openSplitModal = (entry: LedgerEntry) => {
-    const mins = getEntryDurationMinutes(entry);
+    const mins = getEntryDurationMinutes(entry, Date.now(), state.timeSettings);
     if (mins < 2) {
       showToast('Entry must be at least 2 minutes long to split.');
       return;
@@ -811,6 +852,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             tags={tags}
             selectedDate={selectedDate}
             range={analyticsRange}
+            timeSettings={state.timeSettings}
             onSelectDate={(d) => {
               setSelectedDate(d);
               setSubView('calendar');
@@ -1023,7 +1065,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   {filteredDayEntries.map((entry, idx) => {
                     const isFirst = idx === 0;
                     const isLast = idx === filteredDayEntries.length - 1;
-                    const mins = getEntryDurationMinutes(entry);
+                    const mins = getEntryDurationMinutes(entry, Date.now(), state.timeSettings);
                     const cat = entry.categoryId ? catMap.get(entry.categoryId) : undefined;
                     const tag = entry.tagId ? tagMap.get(entry.tagId) : undefined;
                     const catTone = getCalendarTone(cat?.color);
@@ -1031,7 +1073,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     const isEditingEvent = editingEventRowId === entry.id;
                     const isEditingNote = editingNoteRowId === entry.id;
                     const isEditingOutput = editingOutputRowId === entry.id;
-                    const isLive = !entry.endedAt;
+                    const isLive = isOpenLedgerEntryLive(entry, Date.now(), state.timeSettings);
                     const dungeonName = entry.dungeonId
                       ? dungeonNameMap.get(entry.dungeonId)
                       : undefined;
@@ -1679,7 +1721,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <div className="text-xs text-slate-300">
                 Original: <strong className="text-slate-100">{splitTarget.event}</strong> (
                 {formatIsoToHHMM(splitTarget.startedAt)}–{formatIsoToHHMM(splitTarget.endedAt)} ·{' '}
-                {formatMinutesCompact(getEntryDurationMinutes(splitTarget))})
+                {formatMinutesCompact(getEntryDurationMinutes(splitTarget, Date.now(), state.timeSettings))})
               </div>
               <div className="space-y-2">
                 <div className="flex justify-between text-xs font-bold tabular-nums">
@@ -1689,14 +1731,21 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   <span className="ld-amber">
                     Part 2:{' '}
                     {formatMinutesCompact(
-                      Math.max(1, getEntryDurationMinutes(splitTarget) - splitMinutesOffset)
+                      Math.max(
+                        1,
+                        getEntryDurationMinutes(splitTarget, Date.now(), state.timeSettings) -
+                          splitMinutesOffset
+                      )
                     )}
                   </span>
                 </div>
                 <input
                   type="range"
                   min={1}
-                  max={Math.max(1, getEntryDurationMinutes(splitTarget) - 1)}
+                  max={Math.max(
+                    1,
+                    getEntryDurationMinutes(splitTarget, Date.now(), state.timeSettings) - 1
+                  )}
                   value={splitMinutesOffset}
                   onChange={(e) => setSplitMinutesOffset(Number(e.target.value))}
                   className="w-full accent-indigo-500"

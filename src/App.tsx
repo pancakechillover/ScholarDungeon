@@ -19,8 +19,10 @@ import { TimelineIcon } from './components/icons/TimelineIcon';
 import { HeaderTimerBar } from './components/ledger/HeaderTimerBar';
 import {
   applyStartOfDaySleepEntry,
+  closeOpenEntriesBeforeWake,
   generateLedgerId,
   getActiveLedgerCategories,
+  getLeisureCategoryId,
   getSettlementDayStartHour,
   getSleepCategoryId,
   resolveTagAndCategoryFromDungeon,
@@ -153,6 +155,21 @@ const readSettingsSectionFromUrl = (): SettingsSection => {
 /** Settlement day on which the archive comparison was last offered. */
 const ARCHIVE_PROMPT_DAY_KEY = 'scholars_dungeon_archive_prompt_day';
 
+/** Start timestamp of the active Rest interval, persisted so reloads keep the original start. */
+const REST_STARTED_AT_KEY = 'timer_restStartedAt';
+
+/** Open-ended Rest is capped so an abandoned timer can never log an overnight block. */
+const MAX_REST_LOG_MS = 2 * 60 * 60_000;
+
+const readStoredRestStartedAt = (): number | null => {
+  try {
+    const parsed = Number(localStorage.getItem(REST_STARTED_AT_KEY));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
 /** How long the start-of-day gate waits for the silent startup sync check. */
 const START_OF_DAY_SYNC_WAIT_MS = 5000;
 
@@ -264,6 +281,8 @@ function App() {
   // Guards the Flexible Rest overtime -> next Focus transition against double-firing.
   const flexibleRestActionLockRef = useRef(false);
   const prevRestOvertimeRef = useRef(isRestOvertime);
+  const restStartedAtRef = useRef<number | null>(readStoredRestStartedAt());
+  const prevIsRestingRef = useRef(isResting);
 
   const [pipVictorySummary, setPipVictorySummary] = useState<{ xp: number, coins: number, ts: number } | null>(null);
 
@@ -1840,7 +1859,7 @@ function App() {
       output?: string;
       location?: string;
       isPause?: boolean;
-      source: 'stopwatch' | 'countdown' | 'pause';
+      source: 'stopwatch' | 'countdown' | 'pause' | 'rest';
       linkedSessionId?: string;
     }) => {
       if (entry.endMs <= entry.startMs) return;
@@ -1856,7 +1875,9 @@ function App() {
         ledgerEntries: sortLedgerEntries([
           ...(prev.ledgerEntries || []),
           {
-            id: generateLedgerId(entry.isPause ? 'pau' : 'tim'),
+            id: generateLedgerId(
+              entry.source === 'rest' ? 'rst' : entry.isPause ? 'pau' : 'tim'
+            ),
             settlementDate,
             startedAt,
             endedAt,
@@ -1895,6 +1916,140 @@ function App() {
     },
     [appendLedgerSegment]
   );
+
+  const logRestSegment = useCallback(
+    (restStartMs: number, restEndMs: number) => {
+      if (!Number.isFinite(restStartMs) || !Number.isFinite(restEndMs)) return;
+      const cappedEndMs = Math.min(restEndMs, restStartMs + MAX_REST_LOG_MS);
+      // Ignore skipped/aborted rests under the same threshold as short focus spans
+      if (cappedEndMs - restStartMs < 30_000) return;
+      appendLedgerSegment({
+        startMs: restStartMs,
+        endMs: cappedEndMs,
+        event: 'Rest',
+        categoryId: getLeisureCategoryId(ledgerCategories),
+        source: 'rest',
+      });
+    },
+    [appendLedgerSegment, ledgerCategories]
+  );
+
+  // Rest intervals live in component state (Countdown fixed/flexible rest and
+  // the open-ended Stopwatch rest), so record them centrally when Rest ends:
+  // this covers natural completion, skip/reset, mode switches and PiP.
+  useEffect(() => {
+    const persistStart = (ms: number) => {
+      restStartedAtRef.current = ms;
+      try {
+        localStorage.setItem(REST_STARTED_AT_KEY, String(ms));
+      } catch {}
+    };
+    const clearStart = () => {
+      restStartedAtRef.current = null;
+      try {
+        localStorage.removeItem(REST_STARTED_AT_KEY);
+      } catch {}
+    };
+
+    if (isResting) {
+      if (restStartedAtRef.current === null) {
+        const store = useTimerStore.getState();
+        let startMs = Date.now();
+        if (isRestOvertime && restOvertimeStartMs !== null) {
+          startMs =
+            store.timerMode === 'stopwatch'
+              ? restOvertimeStartMs
+              : restOvertimeStartMs - restDuration * 60_000;
+        } else if (timerEndTime !== null) {
+          startMs = timerEndTime - restDuration * 60_000;
+        }
+        if (!Number.isFinite(startMs) || startMs <= 0 || startMs > Date.now()) {
+          startMs = Date.now();
+        }
+        persistStart(startMs);
+      }
+    } else if (restStartedAtRef.current !== null) {
+      const startMs = restStartedAtRef.current;
+      const wasResting = prevIsRestingRef.current;
+      clearStart();
+      if (wasResting) {
+        logRestSegment(startMs, Date.now());
+      }
+    }
+    prevIsRestingRef.current = isResting;
+  }, [
+    isResting,
+    isRestOvertime,
+    restOvertimeStartMs,
+    restDuration,
+    timerEndTime,
+    logRestSegment,
+  ]);
+
+  // Open-ended Rest (Stopwatch Rest and Flexible Rest overtime) auto-ends at
+  // the 2h cap and resets to idle so an abandoned session cannot linger overnight.
+  useEffect(() => {
+    if (!isResting || !isRestOvertime) return;
+    const startMs = restStartedAtRef.current;
+    if (startMs === null) return;
+
+    const fire = () => {
+      if (restStartedAtRef.current === null) return;
+      restStartedAtRef.current = null;
+      try {
+        localStorage.removeItem(REST_STARTED_AT_KEY);
+      } catch {}
+      prevIsRestingRef.current = false;
+      stopwatchRestTransitionLockRef.current = false;
+      flexibleRestActionLockRef.current = false;
+      countdownActiveRef.current = false;
+      countdownEndTimeRef.current = null;
+      logRestSegment(startMs, startMs + MAX_REST_LOG_MS);
+      const store = useTimerStore.getState();
+      const wasStopwatch = store.timerMode === 'stopwatch';
+      setIsTimerActive(false);
+      setTimerEndTime(null);
+      setIsResting(false);
+      setIsRestOvertime(false);
+      setRestOvertimeStartMs(null);
+      setDuration(focusDuration);
+      store.setTimeLeft(focusDuration * 60);
+      store.setRemainingMs(null);
+      store.setRunStartTime(null);
+      store.setPausedAt(null);
+      store.setPauseReason('');
+      if (wasStopwatch) {
+        store.patchStopwatch({
+          isRunning: false,
+          isPaused: false,
+          segmentStartMs: null,
+          pauseStartMs: null,
+          pauseEvent: '',
+          accumulatedSec: 0,
+          accumulatedMs: 0,
+          uncommittedMs: 0,
+        });
+      } else {
+        store.setTimerMode('countdown');
+      }
+    };
+
+    const remainingMs = startMs + MAX_REST_LOG_MS - Date.now();
+    if (remainingMs <= 0) {
+      fire();
+      return;
+    }
+    const timeout = window.setTimeout(fire, remainingMs);
+    return () => window.clearTimeout(timeout);
+  }, [
+    isResting,
+    isRestOvertime,
+    restOvertimeStartMs,
+    timerEndTime,
+    restDuration,
+    logRestSegment,
+    focusDuration,
+  ]);
 
   const commitStopwatchSpan = useCallback(
     (startMs: number, endMs: number) => {
@@ -2278,6 +2433,7 @@ function App() {
         {
           source: 'countdown',
           extraTagIds: manualTagId ? [manualTagId] : undefined,
+          skipRewards: !dungeonId,
         }
       );
       if (sess) {
@@ -2930,34 +3086,38 @@ function App() {
               />
             </div>
 
-            <div className="hidden sm:block h-3.5 w-px bg-slate-800/80 shrink-0" aria-hidden="true" />
+            {activeTab !== 'explore' && (
+              <>
+                <div className="hidden sm:block h-3.5 w-px bg-slate-800/80 shrink-0" aria-hidden="true" />
 
-            <HeaderTimerBar
-              categories={ledgerCategories}
-              tags={state.tags || []}
-              dungeons={dungeons}
-              majorDungeons={majorDungeons}
-              isCountdownActive={isTimerActive}
-              isCountdownResting={isResting}
-              isCountdownOvertime={isRestOvertime && pipTimerMode === 'countdown'}
-              focusDuration={focusDuration}
-              timePerRoom={getSessionUnitMinutes()}
-              currentDungeon={currentDungeon || null}
-              onStartStopwatch={handleStartStopwatch}
-              onPauseStopwatch={handlePauseStopwatch}
-              onResumeStopwatch={handleResumeStopwatch}
-              onStopStopwatch={handleStopStopwatch}
-              onStopwatchRestEnd={handleStopwatchRestEnd}
-              onToggleCountdown={toggleTimerPip}
-              onResetCountdown={resetTimerPip}
-              onSwitchTimerMode={handleSwitchTimerMode}
-              onSelectExpedition={(dungeonId) =>
-                setState((prev) => ({ ...prev, currentDungeonId: dungeonId }))
-              }
-              onBindTagToExpedition={handleBindTagToExpedition}
-              onCreateTag={handleCreateTag}
-              onOpenExplore={() => setActiveTab('explore')}
-            />
+                <HeaderTimerBar
+                  categories={ledgerCategories}
+                  tags={state.tags || []}
+                  dungeons={dungeons}
+                  majorDungeons={majorDungeons}
+                  isCountdownActive={isTimerActive}
+                  isCountdownResting={isResting}
+                  isCountdownOvertime={isRestOvertime && pipTimerMode === 'countdown'}
+                  focusDuration={focusDuration}
+                  timePerRoom={getSessionUnitMinutes()}
+                  currentDungeon={currentDungeon || null}
+                  onStartStopwatch={handleStartStopwatch}
+                  onPauseStopwatch={handlePauseStopwatch}
+                  onResumeStopwatch={handleResumeStopwatch}
+                  onStopStopwatch={handleStopStopwatch}
+                  onStopwatchRestEnd={handleStopwatchRestEnd}
+                  onToggleCountdown={toggleTimerPip}
+                  onResetCountdown={resetTimerPip}
+                  onSwitchTimerMode={handleSwitchTimerMode}
+                  onSelectExpedition={(dungeonId) =>
+                    setState((prev) => ({ ...prev, currentDungeonId: dungeonId }))
+                  }
+                  onBindTagToExpedition={handleBindTagToExpedition}
+                  onCreateTag={handleCreateTag}
+                  onOpenExplore={() => setActiveTab('explore')}
+                />
+              </>
+            )}
           </div>
 
           <div className="shrink-0 flex items-center justify-end gap-2 sm:gap-2.5 xl:gap-3.5">
@@ -3398,12 +3558,21 @@ function App() {
                     let nextLedger = s.ledgerEntries || [];
                     const dayStartHr = getSettlementDayStartHour(s.timeSettings);
                     const sleepCategoryId = getSleepCategoryId(getActiveLedgerCategories(s));
-                    if (!isNoSleep && wakeTime) {
+                    if (wakeTime) {
+                      const effectiveSleepMin = isNoSleep ? 0 : sleepDurationMin;
+                      nextLedger = closeOpenEntriesBeforeWake(nextLedger, {
+                        dateStr,
+                        wakeTime,
+                        sleepTime: isNoSleep ? undefined : sleepTime,
+                        sleepDurationMin: effectiveSleepMin,
+                        dayStartHour: dayStartHr,
+                        sleepCategoryId,
+                      });
                       nextLedger = applyStartOfDaySleepEntry(nextLedger, {
                         dateStr,
                         wakeTime,
-                        sleepTime,
-                        sleepDurationMin,
+                        sleepTime: isNoSleep ? undefined : sleepTime,
+                        sleepDurationMin: effectiveSleepMin,
                         dayStartHour: dayStartHr,
                         sleepCategoryId,
                       });
