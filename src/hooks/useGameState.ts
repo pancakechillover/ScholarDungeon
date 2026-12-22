@@ -22,7 +22,12 @@ import {
   sanitizeInventory,
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
-import { buildInitialLedgerDefaults } from '../lib/ledgerUtils';
+import { buildInitialLedgerDefaults, getActiveLedgerCategories } from '../lib/ledgerUtils';
+import {
+  removeLinkedLedgerEntries,
+  syncLedgerEntryFromSessionChange,
+  type SessionLedgerSyncContext,
+} from '../lib/sessionLedgerSync';
 import { getEffectiveDungeonLocation } from '../lib/workstationUtils';
 import { getEffectiveTimerLocation } from '../lib/timeBreakdownUtils';
 import {
@@ -1891,6 +1896,16 @@ export function useGameState() {
     }
 
     const updatedSession: StudySession = { ...session, ...normalizedUpdates };
+    if (
+      normalizedUpdates.dungeonId !== undefined &&
+      normalizedUpdates.dungeonId !== session.dungeonId
+    ) {
+      updatedSession.tags = getEffectiveDungeonTagIds(
+        updatedSession.dungeonId || 'free_study',
+        dungeons,
+        majorDungeons
+      );
+    }
 
     /**
      * Every day-based view — the routine tracker, the heatmap, the journal —
@@ -1989,7 +2004,28 @@ export function useGameState() {
 
     setState(prev => {
       const newHistory = prev.history.map(s => s.id === sessionId ? updatedSession : s);
-      let newState = { ...prev, history: newHistory };
+      let nextLedgerEntries = prev.ledgerEntries;
+      if (
+        Array.isArray(prev.ledgerEntries) &&
+        prev.ledgerEntries.some((entry) => entry.linkedSessionId === sessionId)
+      ) {
+        const syncCtx: SessionLedgerSyncContext = {
+          dungeons,
+          majorDungeons,
+          categories: getActiveLedgerCategories(prev),
+          tags: prev.tags || [],
+          timeSettings: prev.timeSettings,
+        };
+        let ledgerTouched = false;
+        const syncedEntries = prev.ledgerEntries.map((entry) => {
+          if (entry.linkedSessionId !== sessionId) return entry;
+          const synced = syncLedgerEntryFromSessionChange(entry, session, updatedSession, syncCtx);
+          if (synced !== entry) ledgerTouched = true;
+          return synced;
+        });
+        if (ledgerTouched) nextLedgerEntries = syncedEntries;
+      }
+      let newState: AppState = { ...prev, history: newHistory, ledgerEntries: nextLedgerEntries };
 
       // We explicitly DO NOT recalculate or reimburse coins/XP automatically here 
       // if it was manually driven by the duration edit, to prevent exploit loops.
@@ -2139,8 +2175,12 @@ export function useGameState() {
       if (!prev.history.some(s => s.id === sessionId)) return prev;
 
       const newHistory = prev.history.filter(s => s.id !== sessionId);
+      const nextLedgerEntries = removeLinkedLedgerEntries(
+        prev.ledgerEntries,
+        new Set([sessionId])
+      );
 
-      let newState = { ...prev, history: newHistory };
+      let newState: AppState = { ...prev, history: newHistory, ledgerEntries: nextLedgerEntries };
 
       if (coinsToReverse > 0) {
         newState = processTransaction(newState, 'coins', -coinsToReverse, `Deleted Session: ${session.dungeonId}`);
@@ -2248,27 +2288,52 @@ export function useGameState() {
       (dungeonId) => resolveDungeonName(dungeonId, dungeons, majorDungeons)
     );
     const noteById = new Map(reconciled?.map(s => [s.id, s.note]) || []);
+    const reconciledById = new Map(reconciled?.map(s => [s.id, s]) || []);
+    const daySessionsById = new Map(daySessions.map(s => [s.id, s]));
     if (reconciled) reconciled.forEach(s => mirrorNoteToTimerBox(s.id, s.note));
 
     setState(prev => {
       const existing = prev.dailyLogs?.[date] || {};
+      let nextState = { ...prev };
 
-      return {
-        ...prev,
-        ...(noteById.size > 0
-          ? { history: prev.history.map(s => (noteById.has(s.id) ? { ...s, note: noteById.get(s.id) } : s)) }
-          : {}),
-        dailyLogs: {
-          ...(prev.dailyLogs || {}),
-          [date]: { 
-            ...existing, // Preserve existing fields like sleep data
-            rating, 
-            reflection,
-            ...(mood !== undefined ? { mood } : {}),
-            ...(title !== undefined ? { title } : {})
-          }
+      if (noteById.size > 0) {
+        nextState.history = prev.history.map(s =>
+          noteById.has(s.id) ? { ...s, note: noteById.get(s.id) } : s
+        );
+        if (Array.isArray(prev.ledgerEntries) && prev.ledgerEntries.length > 0) {
+          const syncCtx: SessionLedgerSyncContext = {
+            dungeons,
+            majorDungeons,
+            categories: getActiveLedgerCategories(prev),
+            tags: prev.tags || [],
+            timeSettings: prev.timeSettings,
+          };
+          let ledgerTouched = false;
+          const syncedEntries = prev.ledgerEntries.map(entry => {
+            const linkedId = entry.linkedSessionId;
+            if (!linkedId || !noteById.has(linkedId)) return entry;
+            const before = daySessionsById.get(linkedId);
+            const after = reconciledById.get(linkedId);
+            if (!before || !after) return entry;
+            const synced = syncLedgerEntryFromSessionChange(entry, before, after, syncCtx);
+            if (synced !== entry) ledgerTouched = true;
+            return synced;
+          });
+          if (ledgerTouched) nextState.ledgerEntries = syncedEntries;
+        }
+      }
+
+      nextState.dailyLogs = {
+        ...(prev.dailyLogs || {}),
+        [date]: {
+          ...existing, // Preserve existing fields like sleep data
+          rating,
+          reflection,
+          ...(mood !== undefined ? { mood } : {}),
+          ...(title !== undefined ? { title } : {})
         }
       };
+      return nextState;
     });
   }, [state.history, state.timeSettings, dungeons, majorDungeons]);
 
@@ -2820,8 +2885,9 @@ export function useGameState() {
 
       if (!prev.history.some(s => sessionIdsToDelete.has(s.id))) return prev;
 
-      // Filter out history
+      // Filter out history and its linked Ledger entries
       newState.history = prev.history.filter(s => !sessionIdsToDelete.has(s.id));
+      newState.ledgerEntries = removeLinkedLedgerEntries(prev.ledgerEntries, sessionIdsToDelete);
 
       if (totalCoinsToReverse > 0) {
         newState = processTransaction(newState, 'coins', -totalCoinsToReverse, `Bulk Deleted Sessions`);
@@ -2929,6 +2995,7 @@ export function useGameState() {
 
     // Pre-compute updated sessions and all derived deltas outside setState (StrictMode-safe)
     const updatedById = new Map<string, StudySession>();
+    const affectedBeforeById = new Map(affectedBefore.map((session) => [session.id, session]));
     const dungeonDeltaMinutes: Record<string, number> = {};
     let dailyFocusMinutesDiff = 0;
 
@@ -3044,6 +3111,28 @@ export function useGameState() {
     setState((prev) => {
       const newHistory = prev.history.map((s) => updatedById.get(s.id) || s);
       let newState: AppState = { ...prev, history: newHistory };
+
+      if (Array.isArray(prev.ledgerEntries) && prev.ledgerEntries.length > 0) {
+        const syncCtx: SessionLedgerSyncContext = {
+          dungeons,
+          majorDungeons,
+          categories: getActiveLedgerCategories(prev),
+          tags: prev.tags || [],
+          timeSettings: prev.timeSettings,
+        };
+        let ledgerTouched = false;
+        const syncedEntries = prev.ledgerEntries.map((entry) => {
+          const linkedId = entry.linkedSessionId;
+          if (!linkedId) return entry;
+          const before = affectedBeforeById.get(linkedId);
+          const after = updatedById.get(linkedId);
+          if (!before || !after) return entry;
+          const synced = syncLedgerEntryFromSessionChange(entry, before, after, syncCtx);
+          if (synced !== entry) ledgerTouched = true;
+          return synced;
+        });
+        if (ledgerTouched) newState.ledgerEntries = syncedEntries;
+      }
 
       if (dailyFocusMinutesDiff !== 0) {
         newState.dailyFocusMinutes = Math.max(0, (prev.dailyFocusMinutes || 0) + dailyFocusMinutesDiff);

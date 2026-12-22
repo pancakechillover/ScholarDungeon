@@ -305,19 +305,42 @@ export function inferCategoryAndTagFromEvent(
   categories: LedgerCategory[],
   tags: Tag[]
 ): { categoryId: string | null; tagId?: string } {
+  // 1. Check user tags (name + keywords). Exact hits beat partial hits, and
+  // longer matches win so short keywords like "sd" do not shadow specific ones.
   const text = (eventText || '').trim().toLowerCase();
   if (!text) return { categoryId: null };
 
-  // 1. Check user tags (name + keywords)
+  let bestTag: Tag | null = null;
+  let bestScore = 0;
   for (const tag of tags) {
     if (tag.archived) continue;
-    const needles = [tag.name.toLowerCase(), ...(tag.keywords || []).map((k) => k.toLowerCase())];
-    if (needles.some((k) => k && text.includes(k))) {
-      const catId = tag.categoryId && categories.some((c) => c.id === tag.categoryId && !c.archived)
-        ? tag.categoryId
-        : null;
-      return { categoryId: catId, tagId: tag.id };
+    const needles: Array<{ value: string; isName: boolean }> = [];
+    const nameKey = (tag.name || '').trim().toLowerCase();
+    if (nameKey) needles.push({ value: nameKey, isName: true });
+    for (const rawKeyword of tag.keywords || []) {
+      const keyword = (rawKeyword || '').trim().toLowerCase();
+      if (keyword) needles.push({ value: keyword, isName: false });
     }
+    for (const { value, isName } of needles) {
+      let score = 0;
+      if (text === value) {
+        score = 4000 + value.length * 10 + (isName ? 5 : 0);
+      } else if (text.includes(value)) {
+        score = value.length * 10;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestTag = tag;
+      }
+    }
+  }
+
+  if (bestTag) {
+    const matchedTag = bestTag;
+    const catId = matchedTag.categoryId && categories.some((c) => c.id === matchedTag.categoryId && !c.archived)
+      ? matchedTag.categoryId
+      : null;
+    return { categoryId: catId, tagId: matchedTag.id };
   }
 
   // 2. Fallback heuristics for un-tagged common phrases
@@ -336,6 +359,41 @@ export function inferCategoryAndTagFromEvent(
   }
 
   return { categoryId: null };
+}
+
+export interface FreeActivityAutoTagPatch {
+  categoryId: string | null;
+  tagId?: string;
+  tagAutoAssigned: boolean;
+}
+
+/**
+ * Computes the Category & Tag patch for a free-task name change. Empty or
+ * auto-assigned selections follow keyword inference, while a non-empty manual
+ * pick is locked and yields null so it is never overwritten.
+ */
+export function getFreeActivityAutoTagPatch(
+  eventText: string,
+  categories: LedgerCategory[],
+  tags: Tag[],
+  current: { categoryId: string | null; tagId?: string; tagAutoAssigned?: boolean }
+): FreeActivityAutoTagPatch | null {
+  const currentCategoryId = current.categoryId ?? null;
+  const hasSelection = Boolean(currentCategoryId || current.tagId);
+  if (!current.tagAutoAssigned && hasSelection) return null;
+
+  const inferred = inferCategoryAndTagFromEvent(eventText, categories, tags);
+  const categoryId = inferred.categoryId ?? null;
+  const tagId = inferred.tagId;
+  const tagAutoAssigned = Boolean(categoryId || tagId);
+  if (
+    categoryId === currentCategoryId &&
+    tagId === current.tagId &&
+    tagAutoAssigned === Boolean(current.tagAutoAssigned)
+  ) {
+    return null;
+  }
+  return { categoryId, tagId, tagAutoAssigned };
 }
 
 /**
@@ -724,6 +782,7 @@ export function splitLedgerEntry(
     ...target,
     endedAt: splitAtIso,
     estimated: true,
+    linkedSessionId: undefined,
   };
   const second: LedgerEntry = {
     id: generateLedgerId(),
@@ -742,6 +801,89 @@ export function splitLedgerEntry(
 
   return sortLedgerEntries(
     entries.flatMap((e) => (e.id === entryId ? [first, second] : [e]))
+  );
+}
+
+export interface LedgerSplitPart {
+  durationMin: number;
+  event: string;
+  categoryId: string | null;
+  tagId?: string;
+  output?: string;
+  note?: string;
+}
+
+/**
+ * Splits a mixed interval into two or more contiguous estimated segments.
+ * The first segment keeps the original id and ledger-only fields (goal, note,
+ * output, location, dungeon) while later segments start clean; all segments
+ * detach from any linked session.
+ */
+export function splitLedgerEntryIntoParts(
+  entries: LedgerEntry[],
+  entryId: string,
+  parts: LedgerSplitPart[],
+  timeSettings?: TimeSettings
+): LedgerEntry[] {
+  const target = entries.find((e) => e.id === entryId);
+  if (!target || parts.length < 2) return entries;
+  const startMs = new Date(target.startedAt).getTime();
+  const endMs = target.endedAt
+    ? new Date(target.endedAt).getTime()
+    : getOpenLedgerEntryCutoffMs(target, Date.now(), timeSettings);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return entries;
+
+  const durations = parts.map((part) => Math.round(part.durationMin));
+  if (durations.some((d) => !Number.isFinite(d) || d < 1)) return entries;
+  const totalMinutes = Math.round((endMs - startMs) / 60_000);
+  if (durations.reduce((sum, d) => sum + d, 0) !== totalMinutes) return entries;
+
+  const cuts: number[] = [];
+  let accumulatedMin = 0;
+  for (let i = 0; i < parts.length - 1; i++) {
+    accumulatedMin += durations[i];
+    const cutMs = startMs + accumulatedMin * 60_000;
+    if (!Number.isFinite(cutMs) || cutMs <= startMs || cutMs >= endMs) return entries;
+    cuts.push(cutMs);
+  }
+
+  const segments: LedgerEntry[] = parts.map((part, index) => {
+    const isFirst = index === 0;
+    const isLast = index === parts.length - 1;
+    const startedAt = isFirst ? target.startedAt : new Date(cuts[index - 1]).toISOString();
+    const endedAt = isLast ? target.endedAt : new Date(cuts[index]).toISOString();
+    const event = part.event.trim() || target.event;
+    if (isFirst) {
+      return {
+        ...target,
+        event,
+        categoryId: part.categoryId,
+        tagId: part.tagId,
+        endedAt,
+        estimated: true,
+        linkedSessionId: undefined,
+        ...(part.output !== undefined ? { output: part.output } : {}),
+        ...(part.note !== undefined ? { note: part.note } : {}),
+      };
+    }
+    return {
+      id: generateLedgerId(),
+      settlementDate: target.settlementDate,
+      startedAt,
+      endedAt,
+      event,
+      categoryId: part.categoryId,
+      tagId: part.tagId,
+      output: part.output,
+      note: part.note,
+      location: target.location,
+      estimated: true,
+      source: target.source || 'point',
+    };
+  });
+
+  return sortLedgerEntries(
+    entries.flatMap((e) => (e.id === entryId ? segments : [e]))
   );
 }
 

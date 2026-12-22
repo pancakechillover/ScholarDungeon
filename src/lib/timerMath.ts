@@ -2,6 +2,7 @@ import type { StopwatchDraft } from '../hooks/useTimerStore';
 
 export const PAUSE_LOG_THRESHOLD_MS = 60_000;
 export const MIN_COMMIT_DURATION_MS = 30_000;
+export const LONG_TIMER_AUTO_PAUSE_MS = 4 * 60 * 60_000;
 
 export interface TimeSpan {
   startMs: number;

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.3.9';
-export const LAST_UPDATE_DATE = '2026-12-21';
-export const LAST_UPDATE_TIME = '20:33:40';
+export const APP_VERSION = 'v1.8.3';
+export const LAST_UPDATE_DATE = '2026-12-22';
+export const LAST_UPDATE_TIME = '17:58:23';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,92 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.8.3',
+    date: '2026-12-22',
+    time: '17:58:23',
+    title: 'Version 1.8.3 - 4-Hour Auto-Pause Prompt',
+    items: [
+      { category: 'Timer', description: 'Focus timers now pause automatically after 4 hours of elapsed timing and ask whether to continue. Choose Continue to keep timing from the 4-hour mark without immediately re-prompting, or Keep Paused to leave the timer paused.' },
+      { category: 'Timer', description: 'Removed the Stopwatch away/idle detection banner and its Keep All, Split Idle, and Discard actions.' }
+    ]
+  },
+  {
+    version: 'v1.8.2',
+    date: '2026-12-22',
+    time: '17:21:37',
+    title: 'Version 1.8.2 - Stopwatch Location Check-In Prompt',
+    items: [
+      { category: 'Timer', description: 'Starting a Stopwatch focus session now shows the same Check-in Location prompt as Pomodoro when no workstation check-in is active. Selecting a location aligns the check-in start to the Stopwatch start time, bound task locations still auto check-in, and an existing active check-in skips the prompt.' }
+    ]
+  },
+  {
+    version: 'v1.8.1',
+    date: '2026-12-22',
+    time: '16:55:29',
+    title: 'Version 1.8.1 - Routine Backfill Syncs to Ledger',
+    items: [
+      { category: 'Routine Tracker', description: 'Backfilling a routine cell now creates both the focus session and a linked Ledger entry on the selected date, inheriting the chosen goal or sub-task name, category and tag, location, note, and start–end times. Editing the session keeps the Ledger entry in sync, and deleting the session removes its linked Ledger entry too.' }
+    ]
+  },
+  {
+    version: 'v1.8.0',
+    date: '2026-12-22',
+    time: '16:40:48',
+    title: 'Version 1.8.0 - Faster Routine Tracker Backfill',
+    items: [
+      { category: 'Routine Tracker', description: 'Backfilling a routine cell now pre-fills focus, rest, location, and past-day end time from the most recent matching routine session, with quick duration presets, custom goal chips instead of a native dropdown, a live date and start–end time preview, and a guarded submit to prevent accidental duplicate logs.' },
+      { category: 'Routine Tracker', description: 'Weekly cells show seven quick day chips, monthly cells include a Today shortcut, and the tracker header gains a Today jump whenever you browse another month. Routine cells now describe whether they backfill or view an existing log, and editing or deleting existing logs stays in the same popover.' }
+    ]
+  },
+  {
+    version: 'v1.7.0',
+    date: '2026-12-22',
+    time: '16:30:07',
+    title: 'Version 1.7.0 - Calendar Ctrl+Wheel Zoom and Precision',
+    items: [
+      { category: 'Ledger', description: 'The calendar timeline now supports Ctrl/Cmd + mouse wheel zoom anchored at the pointer while preventing browser page zoom. The zoom range expands from 24 to 360 px/hr, day columns widen with zoom, and zoom buttons step smoothly with their percentage shown on hover.' },
+      { category: 'Ledger', description: 'Time axis precision now adapts to zoom: 30-minute and 15-minute labels, 15-minute and 5-minute minor gridlines, and drag/resize snapping down to 1 minute at high zoom. Dense tiny and simultaneous blocks stay lane-packed without visual overlap inside a day column at every zoom level.' }
+    ]
+  },
+  {
+    version: 'v1.6.0',
+    date: '2026-12-22',
+    time: '16:20:00',
+    title: 'Version 1.6.0 - Multi-Part Split Mixed Interval',
+    items: [
+      { category: 'Ledger', description: 'The Split Mixed Interval modal now shows a proportional color timeline and editable part cards instead of a single slider. Every part has its own activity name and Category & Tag picker, and any part can be split again to create as many estimated segments as needed.' },
+      { category: 'Ledger', description: 'Cut times are edited directly in HH:mm and only redistribute time between the two adjacent parts. Added parts can be removed with one click (time merges back into a neighbor), and the first part keeps the original id and ledger-only fields while all parts stay detached from any linked session.' }
+    ]
+  },
+  {
+    version: 'v1.5.0',
+    date: '2026-12-22',
+    time: '16:13:20',
+    title: 'Version 1.5.0 - Session & Ledger Edit/Delete Sync',
+    items: [
+      { category: 'Ledger', description: 'Editing a focus session (time, Location, note / Goal / Output, Activity or tag) now mirrors the changes to its linked Ledger entry, and deleting sessions removes their linked Ledger entries while leaving manual entries untouched.' },
+      { category: 'Ledger', description: 'Editing a linked Ledger entry (task name, note, Goal / Output, time, Location, Category & Tag or dungeon) now updates the matched session, and deleting a linked Ledger entry removes the session and rolls back its coins, XP and dungeon focus progress. Splitting an entry detaches the link so the original session is unchanged.' }
+    ]
+  },
+  {
+    version: 'v1.4.1',
+    date: '2026-12-22',
+    time: '15:58:21',
+    title: 'Version 1.4.1 - Remove Auto Badge',
+    items: [
+      { category: 'Timer', description: 'Removed the visible Auto badge and Auto-matched tooltip hint from free-task auto-tagging in Timer Settings and the header timer. Keyword matching, manual Category or Tag locking and clear-to-reapply behavior are unchanged.' }
+    ]
+  },
+  {
+    version: 'v1.4.0',
+    date: '2026-12-21',
+    time: '20:54:30',
+    title: 'Version 1.4.0 - Auto-Tag Free Tasks by Activity Name',
+    items: [
+      { category: 'Timer', description: 'Typing a free-task Activity name in Timer Settings or the header timer now auto-assigns Category & Tag from active tag names and keywords, preferring exact matches and longer keywords, and shows a small Auto badge while the selection is auto-managed. Manual Category or Tag picks stay locked and are never overwritten, while clearing to None allows auto-matching again for both free countdown and free stopwatch.' }
+    ]
+  },
   {
     version: 'v1.3.9',
     date: '2026-12-21',

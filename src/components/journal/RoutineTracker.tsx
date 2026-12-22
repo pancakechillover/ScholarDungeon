@@ -139,6 +139,15 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
     setCurrentDate(newDate);
   };
 
+  const handleJumpToToday = () => {
+    setSelectedCell(null);
+    setCurrentDate(new Date());
+  };
+
+  const isViewingCurrentPeriod =
+    format(currentDate, activeTab === 'monthly' ? 'yyyy' : 'yyyy-MM') ===
+    (activeTab === 'monthly' ? todaySettlementStr.slice(0, 4) : todaySettlementStr.slice(0, 7));
+
   const columns = useMemo(() => {
     if (activeTab === 'monthly') {
       return eachMonthOfInterval({ start: startOfYear(currentDate), end: endOfYear(currentDate) });
@@ -248,6 +257,16 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
             >
               <ChevronRight size={16} />
             </button>
+            {!isViewingCurrentPeriod && (
+              <button
+                type="button"
+                onClick={handleJumpToToday}
+                className="px-2 py-1.5 sm:py-1 rounded-md text-[11px] font-bold ld-indigo hover:bg-slate-700/80 transition-colors cursor-pointer"
+                title="Jump to current period"
+              >
+                Today
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -331,11 +350,20 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
                     const colKey = activeTab === 'monthly' ? format(col, 'yyyy-MM') : format(col, 'yyyy-MM-dd');
                     const isChecked = checkIns[routine.id]?.has(colKey);
                     const isSelected = selectedCell?.date === col.getTime() && selectedCell?.routineId === routine.id;
+                    const cellPeriodLabel =
+                      activeTab === 'monthly'
+                        ? format(col, 'MMMM yyyy')
+                        : activeTab === 'weekly'
+                        ? `${format(col, 'MMM d')} – ${format(endOfWeek(col, { weekStartsOn: 1 }), 'MMM d')}`
+                        : format(col, 'EEE, MMM d');
+                    const cellActionLabel = `${isChecked ? 'View logged' : 'Backfill'} ${routine.name} · ${cellPeriodLabel}`;
                     
                     return (
                       <td key={col.toISOString()} className="p-1 text-center relative routine-cell-container">
                         <button
                           type="button"
+                          title={renderPopover ? cellActionLabel : routine.name}
+                          aria-label={cellActionLabel}
                           onClick={(e) => {
                             if (!renderPopover) return;
                             setSelectedCell(
@@ -345,7 +373,8 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
                             );
                           }}
                           className={cn(
-                            "mx-auto rounded-md flex items-center justify-center transition-all cursor-pointer",
+                            "mx-auto rounded-md flex items-center justify-center transition-all",
+                            renderPopover ? "cursor-pointer" : "cursor-default",
                             activeTab === 'weekly' ? "w-7 h-5" : "w-5 h-5",
                             isChecked ? "bg-indigo-500/20 text-indigo-400" : "bg-slate-800/30 text-transparent hover:bg-slate-800/60",
                             isSelected && "ring-1 ring-indigo-400/80"

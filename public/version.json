@@ -1,17 +1,21 @@
 {
-  "version": "v1.3.9",
-  "date": "2026-12-21",
+  "version": "v1.8.3",
+  "date": "2026-12-22",
   "latestRelease": {
-    "version": "v1.3.9",
-    "date": "2026-12-21",
-    "time": "20:33:40",
-    "title": "Version 1.3.9 - Remove Agenda Glow Effects",
+    "version": "v1.8.3",
+    "date": "2026-12-22",
+    "time": "17:58:23",
+    "title": "Version 1.8.3 - 4-Hour Auto-Pause Prompt",
     "items": [
       {
-        "category": "Agenda",
-        "description": "Removed the soft indigo glow shadows from the active focus task row, task hover state, active focus indicator dot and Focus button while keeping the crisp borders and ring highlights."
+        "category": "Timer",
+        "description": "Focus timers now pause automatically after 4 hours of elapsed timing and ask whether to continue. Choose Continue to keep timing from the 4-hour mark without immediately re-prompting, or Keep Paused to leave the timer paused."
+      },
+      {
+        "category": "Timer",
+        "description": "Removed the Stopwatch away/idle detection banner and its Keep All, Split Idle, and Discard actions."
       }
     ]
   },
-  "timestamp": 1797856509237
+  "timestamp": 1797933828356
 }

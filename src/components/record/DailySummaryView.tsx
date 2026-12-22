@@ -38,7 +38,7 @@ import { TAG_COLOR_STYLES } from '../../lib/tags';
 import { cn, getSessionEffectiveMinutes, formatDuration, getDayStartHour, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { getEffectiveTargetFocusMinutes } from '../../lib/workstationUtils';
 import { playSound } from '../../lib/sound';
-import { AppState, Dungeon, MajorDungeon } from '../../types';
+import { AppState, Dungeon, MajorDungeon, StudySession } from '../../types';
 import { useAutosave } from '../../hooks/useAutosave';
 
 import { EfficiencyDetailsModal } from './EfficiencyDetailsModal';
@@ -57,9 +57,10 @@ interface DailySummaryViewProps {
   onOpenJournal?: (dateStr: string) => void;
   onSave: (date: string, rating: number, reflection: string, mood?: string, title?: string) => void;
   onUpdateState?: (update: Partial<AppState>) => void;
+  onUpdateSession?: (sessionId: string, updates: Partial<StudySession>) => void;
 }
 
-export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dungeons, majorDungeons, onClose, onNavigateToStats, onOpenJournal, onSave, onUpdateState }) => {
+export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dungeons, majorDungeons, onClose, onNavigateToStats, onOpenJournal, onSave, onUpdateState, onUpdateSession }) => {
   const [rating, setRating] = useState(0);
   const [reflection, setReflection] = useState('');
   const [mood, setMood] = useState('');
@@ -211,6 +212,15 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
   );
 
   const handleQuickClassify = (entryId: string, categoryId: string) => {
+    const target = (state.ledgerEntries || []).find((e) => e.id === entryId);
+    if (
+      target?.linkedSessionId &&
+      onUpdateSession &&
+      state.history.some((session) => session.id === target.linkedSessionId)
+    ) {
+      onUpdateSession(target.linkedSessionId, { tags: [categoryId] });
+      return;
+    }
     const next = (state.ledgerEntries || []).map((e) =>
       e.id === entryId ? { ...e, categoryId } : e
     );

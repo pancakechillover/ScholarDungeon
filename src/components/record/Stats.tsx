@@ -48,7 +48,8 @@ interface StatsProps {
   onUpdateState?: (updates: Partial<AppState>) => void;
   updateSession?: (id: string, updates: Partial<StudySession>) => void;
   deleteSession?: (id: string) => void;
-  completeSession?: (dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: any, assignedDateStr?: string, startTimeMs?: number, location?: string, note?: string) => void;
+  completeSession?: (dungeonId: string | null, duration: number, focusDuration?: number, restDuration?: number, customTimestamp?: number, distractions?: any, assignedDateStr?: string, startTimeMs?: number, location?: string, note?: string) => StudySession | null | void;
+  onLogBackfilledSessionToLedger?: (session: StudySession | null | undefined) => void;
   dungeons?: Dungeon[];
   majorDungeons?: MajorDungeon[];
   _setShowStartOfDayModal?: (val: string | boolean) => void;
@@ -123,7 +124,7 @@ const computeTimeYAxis = (maxMinutes: number, isFixed: boolean, defaultFixedMax:
 };
 
 
-export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, saveDailyLog, onUpdateState, updateSession, deleteSession, completeSession, dungeons = [], majorDungeons = [], _setShowStartOfDayModal: __setShowStartOfDayModal, onOpenJournal }) => {
+export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, saveDailyLog, onUpdateState, updateSession, deleteSession, completeSession, onLogBackfilledSessionToLedger, dungeons = [], majorDungeons = [], _setShowStartOfDayModal: __setShowStartOfDayModal, onOpenJournal }) => {
   const history = state.history;
   const dailyLogs = state.dailyLogs || {};
   const [showDailySessionsDate, setShowDailySessionsDate] = useState<Date | null>(null);
@@ -1173,6 +1174,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
                 deleteSession={deleteSession} 
                 onEditSession={updateSession ? (session) => setEditingRoutineSession(session) : undefined}
                 completeSession={completeSession}
+                onLogBackfilledSessionToLedger={onLogBackfilledSessionToLedger}
                 timezone={state.timezone}
                 timeSettings={state.timeSettings}
                 locations={getWorkstationLocations(state)}

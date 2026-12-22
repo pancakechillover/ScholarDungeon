@@ -80,6 +80,59 @@ test('layoutOverlapBlocks packs visually colliding short consecutive blocks side
   assert.equal(c.widthPct, 100);
 });
 
+test('layoutOverlapBlocks keeps dense tiny and overlapping blocks non-overlapping at every zoom level', () => {
+  const mkSlice = (id: string, startMin: number, endMin: number): CalendarBlockSlice => ({
+    sliceId: id,
+    entry: makeEntry({
+      id,
+      startedAt: new Date(2026, 11, 10, Math.floor(startMin / 60), startMin % 60).toISOString(),
+      endedAt: new Date(2026, 11, 10, Math.floor(endMin / 60), endMin % 60).toISOString(),
+    }),
+    dayStr: '2026-12-10',
+    startMin,
+    endMin,
+    durationMin: endMin - startMin,
+    totalEntryMin: endMin - startMin,
+    isLive: false,
+    continuesBefore: false,
+    continuesAfter: false,
+  });
+
+  const slices: CalendarBlockSlice[] = [];
+  // Back-to-back 1-minute blocks: their minimum visual height collides heavily.
+  for (let i = 0; i < 16; i++) {
+    slices.push(mkSlice(`tiny_${i}`, 16 * 60 + i, 16 * 60 + i + 1));
+  }
+  // Several very short blocks sharing the exact same start.
+  for (let i = 0; i < 5; i++) {
+    slices.push(mkSlice(`same_${i}`, 18 * 60, 18 * 60 + 1));
+  }
+  // A long block layered behind tiny ones.
+  slices.push(mkSlice('long', 17 * 60, 19 * 60));
+
+  for (const pxPerHour of [24, 60, 180, 360]) {
+    const placed = layoutOverlapBlocks(slices, pxPerHour);
+    assert.equal(placed.length, slices.length);
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i];
+        const b = placed[j];
+        const xOverlap =
+          a.leftPct < b.leftPct + b.widthPct - 1e-6 &&
+          b.leftPct < a.leftPct + a.widthPct - 1e-6;
+        const yOverlap =
+          a.topPx < b.topPx + b.visualHeightPx - 0.01 &&
+          b.topPx < a.topPx + a.visualHeightPx - 0.01;
+        assert.equal(
+          xOverlap && yOverlap,
+          false,
+          `${a.entry.id} overlaps ${b.entry.id} at ${pxPerHour}px/hr`
+        );
+      }
+    }
+  }
+});
+
 test('buildCalendarColumnsAndSummary slices midnight-crossing entries and supports settlement axisStartHour', () => {
   const overnight = makeEntry({
     id: 'night_1',

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronRight,
@@ -43,7 +43,10 @@ import {
 import { PopoverPortal } from '../common/PopoverPortal';
 import { cn } from '../../lib/utils';
 
-const ZOOM_LEVELS = [36, 48, 60, 80, 104] as const;
+const BASE_PX_PER_HOUR = 60;
+const MIN_PX_PER_HOUR = 24;
+const MAX_PX_PER_HOUR = 360;
+const ZOOM_STEP_FACTOR = 1.2;
 const HOUR_OFFSETS = Array.from({ length: 24 }, (_, i) => i);
 
 interface LedgerCalendarViewProps {
@@ -133,6 +136,16 @@ function snapMinutes(rawMin: number, step = 5): number {
   return Math.round(clamped / step) * step;
 }
 
+function formatAxisTimeLabel(totalMinutes: number): string {
+  const mod = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const hour = Math.floor(mod / 60);
+  const minute = mod % 60;
+  if (minute === 0) return formatHourLabel(hour);
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const hour12 = hour % 12 || 12;
+  return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
 export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   entries,
   categories,
@@ -155,9 +168,23 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   onSplitEntry,
   onResumeEntry,
 }) => {
-  const [zoomIdx, setZoomIdx] = useState<number>(2); // 60 px/hr default
-  const pxPerHour = ZOOM_LEVELS[zoomIdx];
+  const [pxPerHour, setPxPerHour] = useState<number>(BASE_PX_PER_HOUR);
+  const pxPerHourRef = useRef<number>(pxPerHour);
+  pxPerHourRef.current = pxPerHour;
+  const pendingZoomAnchorRef = useRef<{
+    timeHours: number;
+    pointerOffsetY: number;
+    contentRatioX: number;
+    pointerOffsetX: number;
+  } | null>(null);
   const gridHeight = pxPerHour * 24;
+  const horizontalScale = Math.max(
+    1,
+    Math.min(2.5, pxPerHour / BASE_PX_PER_HOUR)
+  );
+  const snapStepMin = pxPerHour >= 180 ? 1 : 5;
+  const axisTickStepMin = pxPerHour >= 240 ? 15 : pxPerHour >= 96 ? 30 : 60;
+  const minorGridStepMin = pxPerHour >= 300 ? 5 : pxPerHour >= 150 ? 15 : null;
 
   const configuredSettlementHour = getSettlementDayStartHour(timeSettings);
   const nightOwlHour = configuredSettlementHour > 0 ? configuredSettlementHour : 4;
@@ -197,9 +224,99 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const [createOutput, setCreateOutput] = useState('');
   const ghostSlotRef = useRef<HTMLDivElement | null>(null);
   const columnsContainerRef = useRef<HTMLDivElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const horizontalScrollRef = useRef<HTMLDivElement | null>(null);
+  const gridContentRef = useRef<HTMLDivElement | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
+
+  const requestTimelineZoom = useCallback(
+    (nextPxPerHour: number, anchorClientX?: number, anchorClientY?: number) => {
+      const currentPxPerHour = pxPerHourRef.current;
+      const clamped = Math.max(
+        MIN_PX_PER_HOUR,
+        Math.min(MAX_PX_PER_HOUR, Math.round(nextPxPerHour * 10) / 10)
+      );
+      if (Math.abs(clamped - currentPxPerHour) < 0.05) return;
+
+      const vEl = scrollContainerRef.current;
+      let timeHours = 12;
+      let pointerOffsetY = 0;
+      if (vEl) {
+        const rect = vEl.getBoundingClientRect();
+        const overBody =
+          anchorClientY !== undefined &&
+          anchorClientY >= rect.top &&
+          anchorClientY <= rect.bottom;
+        const rawOffsetY = overBody ? (anchorClientY as number) - rect.top : rect.height / 2;
+        pointerOffsetY = Math.max(0, Math.min(rect.height, rawOffsetY));
+        timeHours = (vEl.scrollTop + pointerOffsetY) / currentPxPerHour;
+      }
+
+      const hEl = horizontalScrollRef.current;
+      const gridEl = gridContentRef.current;
+      let contentRatioX = 0.5;
+      let pointerOffsetX = 0;
+      if (hEl && gridEl) {
+        const hRect = hEl.getBoundingClientRect();
+        const overBody =
+          anchorClientX !== undefined &&
+          anchorClientX >= hRect.left &&
+          anchorClientX <= hRect.right;
+        const rawOffsetX = overBody ? (anchorClientX as number) - hRect.left : hRect.width / 2;
+        pointerOffsetX = Math.max(0, Math.min(hRect.width, rawOffsetX));
+        const contentWidth = Math.max(1, gridEl.offsetWidth);
+        contentRatioX = Math.max(
+          0,
+          Math.min(1, (hEl.scrollLeft + pointerOffsetX) / contentWidth)
+        );
+      }
+
+      pxPerHourRef.current = clamped;
+      pendingZoomAnchorRef.current = {
+        timeHours,
+        pointerOffsetY,
+        contentRatioX,
+        pointerOffsetX,
+      };
+      setPxPerHour(clamped);
+    },
+    []
+  );
+
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const vEl = scrollContainerRef.current;
+    if (vEl) {
+      vEl.scrollTop = Math.max(0, anchor.timeHours * pxPerHour - anchor.pointerOffsetY);
+    }
+    const hEl = horizontalScrollRef.current;
+    const gridEl = gridContentRef.current;
+    if (hEl && gridEl) {
+      const nextWidth = Math.max(1, gridEl.offsetWidth);
+      hEl.scrollLeft = Math.max(0, anchor.contentRatioX * nextWidth - anchor.pointerOffsetX);
+    }
+  }, [pxPerHour]);
+
+  // Ctrl/Cmd + wheel zooms the timeline around the pointer instead of browser zoom.
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const onWheel = (ev: WheelEvent) => {
+      if (!ev.ctrlKey && !ev.metaKey) return;
+      ev.preventDefault();
+      if (!ev.deltaY) return;
+      const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
+      const normalized = Math.max(-240, Math.min(240, ev.deltaY * unit));
+      const factor = Math.exp(-normalized * 0.0018);
+      requestTimelineZoom(pxPerHourRef.current * factor, ev.clientX, ev.clientY);
+    };
+    section.addEventListener('wheel', onWheel, { passive: false });
+    return () => section.removeEventListener('wheel', onWheel);
+  }, [requestTimelineZoom]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -369,12 +486,13 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     const handleMove = (ev: PointerEvent) => {
       const deltaY = ev.clientY - resizeDraft.startClientY;
       if (Math.abs(deltaY) < 4 && !resizeDraft.moved) return;
-      const deltaMin = Math.round(((deltaY / pxPerHour) * 60) / 5) * 5;
+      const deltaMin =
+        Math.round((deltaY / pxPerHour) * 60 / snapStepMin) * snapStepMin;
       const deltaMs = deltaMin * 60_000;
 
       if (resizeDraft.edge === 'top') {
         const nextStart = Math.min(
-          resizeDraft.origEndMs - 5 * 60_000,
+          resizeDraft.origEndMs - snapStepMin * 60_000,
           resizeDraft.origStartMs + deltaMs
         );
         setResizeDraft((prev) =>
@@ -382,7 +500,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         );
       } else {
         const nextEnd = Math.max(
-          resizeDraft.origStartMs + 5 * 60_000,
+          resizeDraft.origStartMs + snapStepMin * 60_000,
           resizeDraft.origEndMs + deltaMs
         );
         setResizeDraft((prev) =>
@@ -414,7 +532,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [entries, onResizeEntry, pxPerHour, resizeDraft]);
+  }, [entries, onResizeEntry, pxPerHour, resizeDraft, snapStepMin]);
 
   // Global pointer listeners for drag-to-move entire block (vertical + cross-day)
   useEffect(() => {
@@ -425,7 +543,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       const dy = ev.clientY - moveDraft.startClientY;
       if (!moveDraft.moved && Math.hypot(dx, dy) < 6) return;
 
-      const deltaMin = Math.round(((dy / pxPerHour) * 60) / 5) * 5;
+      const deltaMin =
+        Math.round((dy / pxPerHour) * 60 / snapStepMin) * snapStepMin;
       let deltaDays = 0;
 
       const containerEl = columnsContainerRef.current;
@@ -472,7 +591,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [columns.length, moveDraft, onMoveEntry, pxPerHour]);
+  }, [columns.length, moveDraft, onMoveEntry, pxPerHour, snapStepMin]);
 
   // Global pointer listeners for drag-create on empty column
   useEffect(() => {
@@ -481,7 +600,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     const handleMove = (ev: PointerEvent) => {
       const rect = slotDrag.columnEl.getBoundingClientRect();
       const relY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
-      const snapped = snapMinutes((relY / pxPerHour) * 60, 5);
+      const snapped = snapMinutes((relY / pxPerHour) * 60, snapStepMin);
       setSlotDrag((prev) => (prev ? { ...prev, currentMin: snapped } : null));
     };
 
@@ -519,7 +638,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [axisStartHour, pxPerHour, slotDrag]);
+  }, [axisStartHour, pxPerHour, slotDrag, snapStepMin]);
 
   const handleNudgeEditEnd = (deltaMinutes: number) => {
     const baseEndStr = editEndHHMM || editStartHHMM;
@@ -658,12 +777,30 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     return null;
   }, [createDraft, slotDrag]);
 
-  const calendarMinWidthClass =
-    rangeMode === '7d'
-      ? 'min-w-[860px]'
-      : rangeMode === '3d'
-      ? 'min-w-[540px]'
-      : 'min-w-[260px]';
+  const axisTicks = useMemo(() => {
+    const ticks: Array<{
+      offsetMin: number;
+      isHour: boolean;
+      isMidnightSeam: boolean;
+      label: string;
+    }> = [];
+    for (let offsetMin = axisTickStepMin; offsetMin < 1440; offsetMin += axisTickStepMin) {
+      const clockMin = (axisStartHour * 60 + offsetMin) % 1440;
+      const isHour = clockMin % 60 === 0;
+      const isMidnightSeam = axisStartHour > 0 && clockMin === 0;
+      ticks.push({
+        offsetMin,
+        isHour,
+        isMidnightSeam,
+        label: isMidnightSeam ? '00:00 +1' : formatAxisTimeLabel(clockMin),
+      });
+    }
+    return ticks;
+  }, [axisStartHour, axisTickStepMin]);
+
+  const calendarBaseMinWidth =
+    rangeMode === '7d' ? 860 : rangeMode === '3d' ? 540 : 260;
+  const minorGridPeriodPx = minorGridStepMin ? (minorGridStepMin / 60) * pxPerHour : 0;
 
   const isDraggingAny = Boolean(resizeDraft?.moved || moveDraft?.moved || slotDrag);
 
@@ -786,29 +923,41 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       </div>
 
       {/* Main Toggl-style Calendar Grid Card */}
-      <section className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden select-none shadow-sm">
-        <div className="overflow-x-auto overflow-y-hidden custom-scrollbar">
-          <div className={cn('w-full', calendarMinWidthClass)}>
+      <section
+        ref={sectionRef}
+        className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden select-none shadow-sm"
+      >
+        <div
+          ref={horizontalScrollRef}
+          className="overflow-x-auto overflow-y-hidden custom-scrollbar"
+        >
+          <div
+            ref={gridContentRef}
+            style={{
+              width: `${horizontalScale * 100}%`,
+              minWidth: `${calendarBaseMinWidth * horizontalScale}px`,
+            }}
+          >
             {/* Sticky Day Columns Header + Zoom & Night-Owl Controls */}
             <div className="flex border-b border-slate-800 bg-slate-950/50">
               {/* Left Control Gutter: Zoom + Night-Owl Toggle */}
               <div className="w-[74px] sm:w-[82px] shrink-0 flex items-center justify-center gap-0.5 px-1 py-2.5 border-r border-slate-800/80">
                 <button
                   type="button"
-                  onClick={() => setZoomIdx((z) => Math.max(0, z - 1))}
-                  disabled={zoomIdx === 0}
+                  onClick={() => requestTimelineZoom(pxPerHourRef.current / ZOOM_STEP_FACTOR)}
+                  disabled={pxPerHour <= MIN_PX_PER_HOUR + 0.05}
                   className="w-5 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 disabled:opacity-30 transition-colors cursor-pointer"
-                  title="Zoom out"
+                  title={`Zoom out timeline (${Math.round((pxPerHour / BASE_PX_PER_HOUR) * 100)}%) · Ctrl + Wheel`}
                   aria-label="Zoom out timeline"
                 >
                   <Minus size={12} />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setZoomIdx((z) => Math.min(ZOOM_LEVELS.length - 1, z + 1))}
-                  disabled={zoomIdx === ZOOM_LEVELS.length - 1}
+                  onClick={() => requestTimelineZoom(pxPerHourRef.current * ZOOM_STEP_FACTOR)}
+                  disabled={pxPerHour >= MAX_PX_PER_HOUR - 0.05}
                   className="w-5 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 disabled:opacity-30 transition-colors cursor-pointer"
-                  title="Zoom in"
+                  title={`Zoom in timeline (${Math.round((pxPerHour / BASE_PX_PER_HOUR) * 100)}%) · Ctrl + Wheel`}
                   aria-label="Zoom in timeline"
                 >
                   <Plus size={12} />
@@ -884,30 +1033,26 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
               <div className="flex relative" style={{ height: `${gridHeight}px` }}>
                 {/* Left Hour Labels Gutter */}
                 <div className="w-[74px] sm:w-[82px] shrink-0 relative border-r border-slate-800/80 bg-slate-950/25">
-                  {HOUR_OFFSETS.map((offset) => {
-                    const clockHour = (axisStartHour + offset) % 24;
-                    const isMidnightSeam = axisStartHour > 0 && offset > 0 && clockHour === 0;
-                    return (
-                      <div
-                        key={offset}
-                        style={{ top: `${offset * pxPerHour}px`, height: `${pxPerHour}px` }}
-                        className="absolute inset-x-0 pr-2 flex items-start justify-end pointer-events-none"
-                      >
-                        {offset > 0 && (
-                          <span
-                            className={cn(
-                              '-translate-y-1/2 text-[10px] font-mono tabular-nums whitespace-nowrap',
-                              isMidnightSeam
-                                ? 'font-extrabold ld-indigo'
-                                : 'font-semibold text-slate-500'
-                            )}
-                          >
-                            {isMidnightSeam ? '00:00 +1' : formatHourLabel(clockHour)}
-                          </span>
+                  {axisTicks.map((tick) => (
+                    <div
+                      key={tick.offsetMin}
+                      style={{ top: `${(tick.offsetMin / 60) * pxPerHour}px` }}
+                      className="absolute inset-x-0 pr-2 flex items-start justify-end pointer-events-none"
+                    >
+                      <span
+                        className={cn(
+                          '-translate-y-1/2 font-mono tabular-nums whitespace-nowrap',
+                          tick.isMidnightSeam
+                            ? 'text-[10px] font-extrabold ld-indigo'
+                            : tick.isHour
+                            ? 'text-[10px] font-semibold text-slate-500'
+                            : 'text-[9px] font-medium text-slate-600'
                         )}
-                      </div>
-                    );
-                  })}
+                      >
+                        {tick.label}
+                      </span>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Day Columns */}
@@ -929,7 +1074,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           const colEl = ev.currentTarget;
                           const rect = colEl.getBoundingClientRect();
                           const relY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
-                          const snapped = snapMinutes((relY / pxPerHour) * 60, 5);
+                          const snapped = snapMinutes((relY / pxPerHour) * 60, snapStepMin);
                           setSelectedBlock(null);
                           setCreateDraft(null);
                           setHoverCard(null);
@@ -947,6 +1092,15 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           col.isToday && 'bg-indigo-500/[0.028]'
                         )}
                       >
+                        {minorGridStepMin && minorGridPeriodPx > 1 && (
+                          <div
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent ${minorGridPeriodPx - 1}px, rgba(148,163,184,0.12) ${minorGridPeriodPx - 1}px, rgba(148,163,184,0.12) ${minorGridPeriodPx}px)`,
+                            }}
+                          />
+                        )}
+
                         {/* Hour & half-hour horizontal gridlines */}
                         {HOUR_OFFSETS.map((offset) => {
                           const clockHour = (axisStartHour + offset) % 24;
