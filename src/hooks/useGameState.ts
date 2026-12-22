@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { AppState, Dungeon, StudySession, RewardCard, MajorDungeon, RewardHistoryItem, DungeonReward, DailyLog } from '../types';
+import { AppState, Dungeon, StudySession, RewardCard, MajorDungeon, RewardHistoryItem, DungeonReward, DailyLog, LedgerEntry } from '../types';
 import { INITIAL_REWARD_POOL, DEFAULT_SAGE_PROMPTS } from '../constants';
 import { format, parseISO, differenceInDays, subDays } from 'date-fns';
 import { computeGachaPull } from '../lib/gacha';
@@ -23,6 +23,7 @@ import {
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
 import { buildInitialLedgerDefaults, getActiveLedgerCategories } from '../lib/ledgerUtils';
+import { migrateLedgerSettlement, reconcileLedgerSettlement } from '../lib/ledgerRewards';
 import {
   removeLinkedLedgerEntries,
   syncLedgerEntryFromSessionChange,
@@ -615,6 +616,7 @@ export function useGameState() {
       },
       requireFocusConfirmation: false,
       timerBannerCompactMode: false,
+      exploreHeaderTimerEnabled: true,
       timerSkipVictoryMode: 'none',
       timerBannerShortcuts: ['pomodoro', 'short_break', 'long_break'],
       dailyLogs: {},
@@ -737,14 +739,21 @@ export function useGameState() {
             : defaultState.ledgerFavorites,
           ledgerDefaultsSeeded: true,
         };
+    const migratedHistory = Array.isArray(migrated.history) ? migrated.history : defaultState.history;
+    const migratedLedgerEntries = Array.isArray(migrated.ledgerEntries) ? migrated.ledgerEntries : [];
     return {
       ...defaultState,
       ...migrated,
-      history: Array.isArray(migrated.history) ? migrated.history : defaultState.history,
+      history: migratedHistory,
       inventory: Array.isArray(migrated.inventory) ? migrated.inventory : defaultState.inventory,
       tags: ledgerInit.tags,
       ledgerCategories: ledgerInit.ledgerCategories,
-      ledgerEntries: Array.isArray(migrated.ledgerEntries) ? migrated.ledgerEntries : [],
+      ledgerEntries:
+        migrateLedgerSettlement(
+          migratedLedgerEntries,
+          migratedHistory,
+          ledgerInit.ledgerCategories
+        ) || [],
       ledgerFavorites: ledgerInit.ledgerFavorites,
       ledgerDefaultsSeeded: ledgerInit.ledgerDefaultsSeeded,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1062,6 +1071,97 @@ export function useGameState() {
       return { ...newState, coins: newState.coins + amount };
     });
   }, []);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const prevLedgerEntriesForSettlementRef = useRef<LedgerEntry[] | null>(null);
+
+  // Keep Expedition-bound Ledger rewards in sync whenever an entry is bound,
+  // unbound, resized, split or deleted. Unrelated edits keep the settled
+  // signature unchanged, so historical payouts are never re-priced.
+  useEffect(() => {
+    const entries = state.ledgerEntries || [];
+    const prevEntries = prevLedgerEntriesForSettlementRef.current;
+    if (prevEntries === null) {
+      prevLedgerEntriesForSettlementRef.current = entries;
+      return;
+    }
+    if (prevEntries === entries) return;
+    prevLedgerEntriesForSettlementRef.current = entries;
+
+    const current = stateRef.current;
+    const categories = getActiveLedgerCategories(current);
+    const result = reconcileLedgerSettlement(prevEntries, entries, categories, {
+      coinRate: {
+        mode: current.coinPerMinuteMode,
+        value: current.coinsPerFocusMinute,
+        min: current.coinPerMinuteMin,
+        max: current.coinPerMinuteMax,
+      },
+      xpRate: {
+        mode: current.xpPerMinuteMode,
+        value: current.xpPerMinute,
+        min: current.xpPerMinuteMin,
+        max: current.xpPerMinuteMax,
+      },
+    });
+
+    if (
+      !result.entriesChanged &&
+      result.coinsDelta === 0 &&
+      result.xpDelta === 0 &&
+      result.linkedSessionRewards.size === 0
+    ) {
+      return;
+    }
+
+    setState((prev) => {
+      let newState: AppState = { ...prev };
+      if (result.entriesChanged) {
+        newState.ledgerEntries = result.entries;
+      }
+      if (result.linkedSessionRewards.size > 0) {
+        let historyChanged = false;
+        const nextHistory = prev.history.map((session) => {
+          const reward = result.linkedSessionRewards.get(session.id);
+          if (!reward) return session;
+          if (session.coinsEarned === reward.coins && session.xpEarned === reward.xp) {
+            return session;
+          }
+          historyChanged = true;
+          return { ...session, coinsEarned: reward.coins, xpEarned: reward.xp };
+        });
+        if (historyChanged) newState.history = nextHistory;
+      }
+      if (result.coinsDelta !== 0) {
+        newState = processTransaction(
+          newState,
+          'coins',
+          result.coinsDelta,
+          'Ledger Expedition Settlement'
+        );
+        newState = {
+          ...newState,
+          coins: Math.max(0, (newState.coins || 0) + result.coinsDelta),
+        };
+      }
+      if (result.xpDelta > 0) {
+        newState = processXP(newState, result.xpDelta, 'Ledger Expedition Settlement');
+      } else if (result.xpDelta < 0) {
+        newState = processTransaction(
+          newState,
+          'xp',
+          result.xpDelta,
+          'Ledger Expedition Settlement'
+        );
+        newState = {
+          ...newState,
+          xp: Math.max(0, (newState.xp || 0) + result.xpDelta),
+        };
+      }
+      return newState;
+    });
+  }, [state.ledgerEntries]);
 
   const setActivePool = useCallback((type: 'gacha' | 'ichiban', poolId: string) => {
     setState(prev => {

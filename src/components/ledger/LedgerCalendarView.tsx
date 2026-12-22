@@ -41,6 +41,8 @@ import {
   type PositionedCalendarBlock,
 } from '../../lib/ledgerCalendar';
 import { PopoverPortal } from '../common/PopoverPortal';
+import { ExpeditionSelect } from '../common/ExpeditionSelect';
+import { isLedgerEntryBindingAllowed } from '../../lib/ledgerRewards';
 import { cn } from '../../lib/utils';
 
 const BASE_PX_PER_HOUR = 60;
@@ -59,6 +61,7 @@ interface LedgerCalendarViewProps {
   rangeMode: CalendarRangeMode;
   todayStr: string;
   timeSettings?: TimeSettings;
+  timePerRoom?: number;
   onSelectDayForList: (dayStr: string) => void;
   onViewReport: () => void;
   onNavigateDate?: (direction: -1 | 1) => void;
@@ -156,6 +159,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   rangeMode,
   todayStr,
   timeSettings,
+  timePerRoom,
   onSelectDayForList,
   onViewReport,
   onNavigateDate,
@@ -206,7 +210,6 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const [editEndHHMM, setEditEndHHMM] = useState('');
   const [editOutput, setEditOutput] = useState('');
   const [editNote, setEditNote] = useState('');
-  const [showExpPicker, setShowExpPicker] = useState(false);
 
   // Drag states
   const [resizeDraft, setResizeDraft] = useState<ResizeDraft | null>(null);
@@ -365,17 +368,6 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
-  const activeExpeditions = useMemo(() => {
-    const items: Array<{ id: string; name: string; isMajor?: boolean }> = [];
-    for (const m of majorDungeons) {
-      if (m.status === 'active') items.push({ id: m.id, name: m.name, isMajor: true });
-    }
-    for (const d of dungeons) {
-      if (d.status === 'active') items.push({ id: d.id, name: d.name });
-    }
-    return items;
-  }, [dungeons, majorDungeons]);
-
   const dungeonNameMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const d of dungeons) map.set(d.id, d.name);
@@ -467,7 +459,6 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     }
     setHoverCard(null);
     setCreateDraft(null);
-    setShowExpPicker(false);
     const boundName = block.entry.dungeonId
       ? dungeonNameMap.get(block.entry.dungeonId)
       : undefined;
@@ -1711,67 +1702,50 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
             </div>
 
             {/* Expedition Binding */}
-            {activeExpeditions.length > 0 && (
+            {isLedgerEntryBindingAllowed(activeEditEntry, categories) && (
               <div className="space-y-1.5 pt-1 border-t border-slate-800">
-                <div className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setShowExpPicker((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 cursor-pointer"
-                  >
-                    <Sword size={10} className="text-indigo-500" />
-                    <span>
-                      Expedition:{' '}
-                      <strong className="text-slate-200 normal-case">
-                        {activeEditEntry.dungeonId
-                          ? dungeonNameMap.get(activeEditEntry.dungeonId) || 'Bound'
-                          : 'None'}
-                      </strong>
-                    </span>
-                  </button>
-                  {activeEditEntry.dungeonId && (
+                <ExpeditionSelect
+                  dungeons={dungeons}
+                  majorDungeons={majorDungeons}
+                  includeCompleted
+                  selectedId={activeEditEntry.dungeonId}
+                  clearOptionLabel="Misc / No Expedition"
+                  timePerRoom={timePerRoom}
+                  panelWidth={320}
+                  zIndexClassName="z-[10030]"
+                  onSelect={(selection) => {
+                    if (!selection.id) {
+                      onPatchEntry(activeEditEntry.id, { dungeonId: undefined });
+                      return;
+                    }
+                    onPatchEntry(activeEditEntry.id, {
+                      dungeonId: selection.id,
+                      event: selection.name,
+                    });
+                    setEditEvent(selection.name);
+                  }}
+                  renderTrigger={({ open, toggle, triggerRef }) => (
                     <button
+                      ref={triggerRef}
                       type="button"
-                      onClick={() => onPatchEntry(activeEditEntry.id, { dungeonId: undefined })}
-                      className="text-[10px] font-semibold text-slate-400 hover:text-slate-100 cursor-pointer"
+                      onClick={toggle}
+                      className={cn(
+                        'inline-flex items-center gap-1 px-1 py-0.5 -mx-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer',
+                        open ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+                      )}
                     >
-                      Unlink
+                      <Sword size={10} className="text-indigo-500" />
+                      <span>
+                        Expedition:{' '}
+                        <strong className="text-slate-200 normal-case">
+                          {activeEditEntry.dungeonId
+                            ? dungeonNameMap.get(activeEditEntry.dungeonId) || 'Bound'
+                            : 'None'}
+                        </strong>
+                      </span>
                     </button>
                   )}
-                </div>
-                {showExpPicker && (
-                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pt-0.5 custom-scrollbar">
-                    {activeExpeditions.map((exp) => {
-                      const isSel = activeEditEntry.dungeonId === exp.id;
-                      return (
-                        <button
-                          key={exp.id}
-                          type="button"
-                          onClick={() => {
-                            if (isSel) {
-                              onPatchEntry(activeEditEntry.id, { dungeonId: undefined });
-                            } else {
-                              onPatchEntry(activeEditEntry.id, {
-                                dungeonId: exp.id,
-                                event: exp.name,
-                              });
-                              setEditEvent(exp.name);
-                            }
-                            setShowExpPicker(false);
-                          }}
-                          className={cn(
-                            'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition-colors cursor-pointer max-w-[150px] truncate',
-                            isSel
-                              ? 'bg-indigo-600 border-indigo-500 text-white'
-                              : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700'
-                          )}
-                        >
-                          <span className="truncate">{exp.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                />
               </div>
             )}
 

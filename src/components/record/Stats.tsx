@@ -29,6 +29,7 @@ import { DEFAULT_CHART_LAYERS } from './stats/ChartLayerFilterDropdown';
 import { buildTagNodes, getSessionEffectiveTagIds } from '../../lib/tags';
 import { getWorkstationLocations } from '../../lib/workstationUtils';
 import { getEffectiveTimerLocation } from '../../lib/timeBreakdownUtils';
+import { buildRecordFocusHistory } from '../../lib/recordFocus';
 
 export interface ShareConfig {
   showDaily: boolean;
@@ -125,7 +126,19 @@ const computeTimeYAxis = (maxMinutes: number, isFixed: boolean, defaultFixedMax:
 
 
 export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, saveDailyLog, onUpdateState, updateSession, deleteSession, completeSession, onLogBackfilledSessionToLedger, dungeons = [], majorDungeons = [], _setShowStartOfDayModal: __setShowStartOfDayModal, onOpenJournal }) => {
-  const history = state.history;
+  const focusHistory = useMemo(
+    () =>
+      buildRecordFocusHistory({
+        history: state.history,
+        ledgerEntries: state.ledgerEntries,
+        ledgerCategories: state.ledgerCategories,
+        timeSettings: state.timeSettings,
+        tags: state.tags,
+      }),
+    [state.history, state.ledgerEntries, state.ledgerCategories, state.timeSettings, state.tags]
+  );
+  const history = focusHistory;
+  const recordState = useMemo(() => ({ ...state, history: focusHistory }), [state, focusHistory]);
   const dailyLogs = state.dailyLogs || {};
   const [showDailySessionsDate, setShowDailySessionsDate] = useState<Date | null>(null);
   const [showDailySessionsPeriod, setShowDailySessionsPeriod] = useState<string | undefined>();
@@ -317,8 +330,8 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
   const dateIndicators = React.useMemo(() => {
     const res: Record<string, { highlight?: boolean; star?: boolean }> = {};
-    if (state.history) {
-      for (const session of state.history) {
+    if (history) {
+      for (const session of history) {
         const endIso = getSessionEndTime(session);
         if (!endIso) continue;
         const when = new Date(endIso);
@@ -349,7 +362,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
       }
     }
     return res;
-  }, [state.history, state.dailyLogs, state.timeSettings]);
+  }, [history, state.dailyLogs, state.timeSettings]);
 
   const handleChartClick = (chartState: any, chart: 'daily' | 'weeklyBar' | 'weeklyLine' | 'sleepTimes' | 'sleepDuration') => {
     const hasTarget = chartState && (
@@ -1067,7 +1080,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
             dailySessions={filterSessionsByTags(getSessionsForDate(dailyDate), dailySelectedTagIds)}
             dungeons={dungeons}
             majorDungeons={majorDungeons}
-            state={state}
+            state={recordState}
             currentLog={currentLog}
             showReflection={shareConfig.showReflection}
             saveDailyLog={saveDailyLog}
@@ -1101,7 +1114,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
               weeklyTimeAxis={weeklyTimeAxis}
             formatTimeTick={formatTimeTick}
             formatDuration={formatDuration}
-            state={state}
+            state={recordState}
             _dungeons={dungeons}
             _majorDungeons={majorDungeons}
             onUpdateState={onUpdateState}
@@ -1120,7 +1133,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
       {showTimeBreakdown && (
         <StatsTimeBreakdownSection
-          state={state}
+          state={recordState}
           setState={
             setState ||
             ((updater) => {
@@ -1155,7 +1168,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
       {(shareConfig.showRoutine && (viewOpts.showRoutineTracker ?? true)) && (
         <div id="routine-tracker-section" className="w-full">
           <RoutineTracker 
-            history={state.history} 
+            history={history} 
             dungeons={dungeons} 
             majorDungeons={majorDungeons} 
             timeSettings={state.timeSettings}
@@ -1167,7 +1180,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
                 date={date} 
                 routineId={routineId} 
                 mode={mode}
-                history={state.history} 
+                history={history} 
                 dungeons={dungeons} 
                 majorDungeons={majorDungeons} 
                 onUpdateState={onUpdateState} 

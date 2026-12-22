@@ -37,6 +37,7 @@ import {
 import { TAG_COLOR_STYLES } from '../../lib/tags';
 import { cn, getSessionEffectiveMinutes, formatDuration, getDayStartHour, getSettlementDay, getSessionEndTime } from '../../lib/utils';
 import { getEffectiveTargetFocusMinutes } from '../../lib/workstationUtils';
+import { buildRecordFocusHistory } from '../../lib/recordFocus';
 import { playSound } from '../../lib/sound';
 import { AppState, Dungeon, MajorDungeon, StudySession } from '../../types';
 import { useAutosave } from '../../hooks/useAutosave';
@@ -255,7 +256,14 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
 
     const getAssignedDate = (date: Date) => getSettlementDay(date, ts);
 
-    const sessionsToday = state.history.filter(s => {
+    const focusHistory = buildRecordFocusHistory({
+      history: state.history,
+      ledgerEntries: state.ledgerEntries,
+      ledgerCategories: state.ledgerCategories,
+      timeSettings: state.timeSettings,
+      tags: state.tags,
+    });
+    const sessionsToday = focusHistory.filter(s => {
       const endIso = getSessionEndTime(s);
       return endIso && getAssignedDate(new Date(endIso)) === today.dateString;
     });

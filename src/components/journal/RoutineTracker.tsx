@@ -14,7 +14,8 @@ import {
   endOfYear,
   parseISO,
 } from 'date-fns';
-import { cn, getSessionSettlementDate, getSettlementDay, getDescendantDungeonIds, isDungeonRoutinePaused } from '../../lib/utils';
+import { cn, getSettlementDay, getDescendantDungeonIds, isDungeonRoutinePaused } from '../../lib/utils';
+import { computeRoutineCheckIns } from '../../lib/routineCheckIns';
 import { CalendarCheck2, ChevronLeft, ChevronRight, Check, Settings, X } from 'lucide-react';
 import { AppState } from '../../types';
 import { PopoverPortal } from '../common/PopoverPortal';
@@ -162,50 +163,23 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
   }, [currentDate, activeTab]);
 
   const checkIns = useMemo(() => {
-    const records: Record<string, Set<string>> = {};
-    const routineDescendantsMap: Record<string, Set<string>> = {};
-
-    visibleRoutines.forEach(r => {
-      records[r.id] = new Set();
-      routineDescendantsMap[r.id] = getDescendantDungeonIds(r.id, dungeons);
+    const scopes = visibleRoutines.map((r) => ({
+      id: r.id,
+      dungeonIds: getDescendantDungeonIds(r.id, dungeons),
+    }));
+    return computeRoutineCheckIns({
+      history,
+      routines: scopes,
+      mode: activeTab,
+      year: currentDate.getFullYear(),
+      month: currentDate.getMonth(),
+      validWeekKeys:
+        activeTab === 'weekly'
+          ? new Set(columns.map((col) => format(col, 'yyyy-MM-dd')))
+          : null,
+      timeSettings,
+      timezone,
     });
-
-    const currentYear = currentDate.getFullYear();
-    const currentMonth = currentDate.getMonth();
-    const validWeekKeys =
-      activeTab === 'weekly'
-        ? new Set(columns.map(col => format(col, 'yyyy-MM-dd')))
-        : null;
-
-    history.forEach(session => {
-      const dayStr = getSessionSettlementDate(session, timeSettings, timezone); // 'yyyy-MM-dd'
-      let key: string;
-
-      if (activeTab === 'monthly') {
-        const sessionYear = parseInt(dayStr.substring(0, 4), 10);
-        if (sessionYear !== currentYear) return;
-        key = dayStr.substring(0, 7);
-      } else if (activeTab === 'weekly') {
-        const parsed = parseISO(dayStr);
-        if (isNaN(parsed.getTime())) return;
-        const weekKey = format(startOfWeek(parsed, { weekStartsOn: 1 }), 'yyyy-MM-dd');
-        if (!validWeekKeys?.has(weekKey)) return;
-        key = weekKey;
-      } else {
-        const sessionYear = parseInt(dayStr.substring(0, 4), 10);
-        const sessionMonth = parseInt(dayStr.substring(5, 7), 10) - 1;
-        if (sessionYear !== currentYear || sessionMonth !== currentMonth) return;
-        key = dayStr;
-      }
-
-      visibleRoutines.forEach(r => {
-        if (routineDescendantsMap[r.id]?.has(session.dungeonId)) {
-          records[r.id].add(key);
-        }
-      });
-    });
-
-    return records;
   }, [history, visibleRoutines, currentDate, activeTab, columns, dungeons, timeSettings, timezone]);
 
   const dateLabel = activeTab === 'monthly' ? format(currentDate, 'yyyy') : format(currentDate, 'MMM yyyy');

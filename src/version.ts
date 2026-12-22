@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.3';
+export const APP_VERSION = 'v1.8.5';
 export const LAST_UPDATE_DATE = '2026-12-22';
-export const LAST_UPDATE_TIME = '17:58:23';
+export const LAST_UPDATE_TIME = '23:54:25';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,27 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.8.5',
+    date: '2026-12-22',
+    time: '23:54:25',
+    title: 'Version 1.8.5 - Explore Header Timer Toggle and Ledger Routine Check-Ins',
+    items: [
+      { category: 'Settings', description: 'Added an Explore Header Timer toggle under Timer settings (default on). When enabled, the global timer bar stays visible on the left side of the top header on the Explore page; when turned off, Explore hides it again.' },
+      { category: 'Routine Tracker', description: 'Ledger entries bound to a routine Expedition now count as Routine Tracker check-ins on their settlement date across daily, weekly and monthly views, including sub-dungeons rolling up to their parent routine. Ledger-only rows appear read-only in the cell popover, while Record totals and the routine detail modal use the same unified focus history.' }
+    ]
+  },
+  {
+    version: 'v1.8.4',
+    date: '2026-12-22',
+    time: '23:42:01',
+    title: 'Version 1.8.4 - Ledger Expedition Binding and Focus Settlement',
+    items: [
+      { category: 'Ledger', description: 'Ledger editing now uses the same Expedition selector as Agenda in both list and calendar views, including completed expeditions and a Misc / No Expedition clear option. Quick-add also accepts an Expedition binding.' },
+      { category: 'Ledger', description: 'Only closed non-pause, non-rest, non-sleep time bound to an Expedition earns coins and XP. Binding an existing entry pays immediately; unbinding, rebinding, resizing, splitting or deleting reconciles the difference without double rewards.' },
+      { category: 'Record', description: 'Record focus time, charts, heatmap, gold and XP now count only Expedition-bound Ledger time, including manual, imported and split entries, while excluding unbound, pause, rest and sleep time.' }
+    ]
+  },
   {
     version: 'v1.8.3',
     date: '2026-12-22',

@@ -449,6 +449,11 @@ export const RoutineCellEditor = ({
                       {span}
                     </span>
                   )}
+                  {s.ledgerEntryId && (
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-300/80 shrink-0">
+                      Ledger
+                    </span>
+                  )}
                 </div>
                 {(subName || s.location) && (
                   <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate mt-0.5 pl-4">
@@ -458,7 +463,7 @@ export const RoutineCellEditor = ({
                 )}
               </div>
               <div className="flex items-center gap-0.5 shrink-0">
-                {onEditSession && (
+                {!s.ledgerEntryId && onEditSession && (
                   <button
                     type="button"
                     onClick={() => {
@@ -471,7 +476,7 @@ export const RoutineCellEditor = ({
                     <Edit2 size={12} />
                   </button>
                 )}
-                {deleteSession && (
+                {!s.ledgerEntryId && deleteSession && (
                   <button
                     type="button"
                     onClick={() => deleteSession(s.id)}

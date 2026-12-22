@@ -34,6 +34,7 @@ import { PageHeader } from '../common/PageHeader';
 import { DatePicker } from '../common/DatePicker';
 import { PopoverPortal } from '../common/PopoverPortal';
 import { CategoryTagCascaderPopover } from '../common/CategoryTagCascaderPopover';
+import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { DurationText } from '../common/DurationText';
 import { TAG_COLOR_STYLES } from '../../lib/tags';
 import { computeTagUsage, createTagRegistryMigrator } from '../../lib/tagRegistry';
@@ -57,8 +58,9 @@ import {
   splitLedgerEntryIntoParts,
   updatePointStartTime,
 } from '../../lib/ledgerUtils';
-import { cn, getSettlementDay } from '../../lib/utils';
+import { cn, getSettlementDay, getSessionUnitMinutes } from '../../lib/utils';
 import { getSessionUpdatesFromLedgerChange } from '../../lib/sessionLedgerSync';
+import { isLedgerEntryBindingAllowed } from '../../lib/ledgerRewards';
 import {
   createCalendarIntervalEntry,
   formatCalendarRangeTitle,
@@ -164,6 +166,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [newCatId, setNewCatId] = useState<string | null>(null);
   const [newTagId, setNewTagId] = useState<string | undefined>(undefined);
   const [newOutputInput, setNewOutputInput] = useState<string>('');
+  const [newExpeditionId, setNewExpeditionId] = useState<string>('');
   const [showNewOutputInput, setShowNewOutputInput] = useState(false);
   const [showNewCatPicker, setShowNewCatPicker] = useState(false);
   const newCatBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -505,7 +508,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   const handleAddPoint = () => {
-    const eventText = newEventInput.trim();
+    const selectedExpeditionName = newExpeditionId ? dungeonNameMap.get(newExpeditionId) || '' : '';
+    const eventText = newEventInput.trim() || selectedExpeditionName;
     if (!eventText) return;
 
     const rawTime = newTimeInput.trim();
@@ -564,6 +568,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             event: eventText,
             categoryId: resolvedCatId,
             tagId: resolvedTagId,
+            dungeonId: newExpeditionId || undefined,
             output: newOutputInput.trim() || undefined,
             timeSettings: state.timeSettings,
           }).entries
@@ -580,6 +585,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             event: eventText,
             categoryId: resolvedCatId,
             tagId: resolvedTagId,
+            dungeonId: newExpeditionId || undefined,
             output: newOutputInput.trim() || undefined,
             source: 'point',
           },
@@ -590,6 +596,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
     setNewEventInput('');
     setNewOutputInput('');
+    setNewExpeditionId('');
     setShowNewOutputInput(false);
     setNewCatId(null);
     setNewTagId(undefined);
@@ -609,6 +616,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const handlePatchEntry = (entryId: string, patch: Partial<LedgerEntry>) => {
     updateEntries((prev) => prev.map((e) => (e.id === entryId ? { ...e, ...patch } : e)));
+  };
+
+  const handleBindEntryExpedition = (
+    entry: LedgerEntry,
+    selection: { id: string; name: string }
+  ) => {
+    if (!selection.id) {
+      handlePatchEntry(entry.id, { dungeonId: undefined });
+      return;
+    }
+    handlePatchEntry(entry.id, { dungeonId: selection.id, event: selection.name });
   };
 
   const handleDeleteEntry = (entryId: string) => {
@@ -778,6 +796,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const activeRowEntry = rowPicker ? entries.find((e) => e.id === rowPicker.entryId) || null : null;
   const newSelectedCat = newCatId ? catMap.get(newCatId) : undefined;
   const newSelectedTag = newTagId ? tagMap.get(newTagId) : undefined;
+  const newSelectedExpedition = newExpeditionId
+    ? dungeonNameMap.get(newExpeditionId)
+    : undefined;
   const newCatStyle = newSelectedCat ? TAG_COLOR_STYLES[newSelectedCat.color] : null;
 
   const splitStartMs = splitTarget ? new Date(splitTarget.startedAt).getTime() : 0;
@@ -1046,6 +1067,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
       {subView === 'calendar' ? (
         <LedgerCalendarView
+          timePerRoom={getSessionUnitMinutes(state)}
           entries={entries}
           categories={categories}
           tags={tags}
@@ -1304,6 +1326,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       ? dungeonNameMap.get(entry.dungeonId)
                       : undefined;
                     const displayEvent = dungeonName || entry.event;
+                    const canBindExpedition = isLedgerEntryBindingAllowed(entry, categories);
 
                     return (
                       <div
@@ -1379,11 +1402,53 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                   aria-label="Paused interval"
                                 />
                               )}
-                              {dungeonName && !entry.isPause && (
-                                <Sword
-                                  size={11}
-                                  className="text-indigo-500/85 shrink-0"
-                                  aria-label="Linked Expedition"
+                              {!entry.isPause && canBindExpedition && (
+                                <ExpeditionSelect
+                                  dungeons={dungeons}
+                                  majorDungeons={majorDungeons}
+                                  includeCompleted
+                                  selectedId={entry.dungeonId}
+                                  clearOptionLabel="Misc / No Expedition"
+                                  timePerRoom={getSessionUnitMinutes(state)}
+                                  panelWidth={360}
+                                  onSelect={(selection) => handleBindEntryExpedition(entry, selection)}
+                                  renderTrigger={({ open, toggle, triggerRef }) => (
+                                    <button
+                                      ref={triggerRef}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggle();
+                                      }}
+                                      className={cn(
+                                        'inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md shrink-0 transition-colors cursor-pointer',
+                                        dungeonName
+                                          ? open
+                                            ? 'bg-indigo-500/15 text-indigo-300'
+                                            : 'text-indigo-500/85 hover:bg-indigo-500/10 hover:text-indigo-300'
+                                          : open
+                                            ? 'bg-slate-800 text-slate-200'
+                                            : 'text-slate-500 hover:bg-slate-800/70 hover:text-slate-200'
+                                      )}
+                                      title={
+                                        dungeonName
+                                          ? `Expedition: ${dungeonName}`
+                                          : 'Bind Expedition'
+                                      }
+                                      aria-label={
+                                        dungeonName
+                                          ? `Expedition ${dungeonName}`
+                                          : 'Bind Expedition'
+                                      }
+                                    >
+                                      <Sword size={11} className="shrink-0" />
+                                      {!dungeonName && (
+                                        <span className="hidden xl:inline text-[10px] font-semibold">
+                                          Bind
+                                        </span>
+                                      )}
+                                    </button>
+                                  )}
                                 />
                               )}
                               {isEditingEvent && !dungeonName ? (
@@ -1706,6 +1771,47 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   </span>
                 </button>
 
+                <ExpeditionSelect
+                  dungeons={dungeons}
+                  majorDungeons={majorDungeons}
+                  includeCompleted
+                  selectedId={newExpeditionId || undefined}
+                  clearOptionLabel="Misc / No Expedition"
+                  timePerRoom={getSessionUnitMinutes(state)}
+                  panelWidth={360}
+                  onSelect={(selection) => {
+                    setNewExpeditionId(selection.id);
+                    if (selection.id && !newEventInput.trim()) {
+                      setNewEventInput(selection.name);
+                    }
+                  }}
+                  renderTrigger={({ open, toggle, triggerRef }) => (
+                    <button
+                      ref={triggerRef}
+                      type="button"
+                      onClick={toggle}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer max-w-[180px]',
+                        newSelectedExpedition
+                          ? 'bg-indigo-500/15 border-indigo-500/40 ld-indigo'
+                          : open
+                            ? 'bg-slate-800 border-slate-600 text-slate-100'
+                            : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+                      )}
+                      title={
+                        newSelectedExpedition
+                          ? `Expedition: ${newSelectedExpedition}`
+                          : 'Bind Expedition'
+                      }
+                    >
+                      <Sword size={12} className="shrink-0" />
+                      <span className="truncate">
+                        {newSelectedExpedition || 'Expedition'}
+                      </span>
+                    </button>
+                  )}
+                />
+
                 <button
                   type="button"
                   onClick={() => setShowNewOutputInput(!showNewOutputInput)}
@@ -1724,7 +1830,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 <button
                   type="button"
                   onClick={handleAddPoint}
-                  disabled={!newEventInput.trim()}
+                  disabled={!newEventInput.trim() && !newExpeditionId}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
                 >
                   <Plus size={14} />

@@ -35,7 +35,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds } from './lib/utils';
+import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds, getSessionEffectiveMinutes } from './lib/utils';
 import { playSound } from './lib/sound';
 import { getSessionRateAmount } from './lib/rewardLogic';
 import { getTierTargetMinutes } from './lib/expeditionPlan';
@@ -1879,6 +1879,10 @@ function App() {
       isPause?: boolean;
       source: 'stopwatch' | 'countdown' | 'pause' | 'rest' | 'legacy_session';
       linkedSessionId?: string;
+      settledDungeonId?: string;
+      settledMinutes?: number;
+      settledCoins?: number;
+      settledXp?: number;
     }) => {
       if (entry.endMs <= entry.startMs) return;
       const settlementDate =
@@ -1911,6 +1915,10 @@ function App() {
             isPause: entry.isPause || undefined,
             source: entry.source,
             linkedSessionId: entry.linkedSessionId,
+            settledDungeonId: entry.settledDungeonId,
+            settledMinutes: entry.settledMinutes,
+            settledCoins: entry.settledCoins,
+            settledXp: entry.settledXp,
           },
         ]),
         lastUpdated: new Date().toISOString(),
@@ -2159,6 +2167,10 @@ function App() {
           location: resolvedLocation,
           source: 'stopwatch',
           linkedSessionId,
+          settledDungeonId: expId || undefined,
+          settledMinutes: expId ? effectiveMins : 0,
+          settledCoins: sess?.coinsEarned || 0,
+          settledXp: sess?.xpEarned || 0,
         });
       }
     },
@@ -2376,6 +2388,10 @@ function App() {
         location: session.location,
         source: 'countdown',
         linkedSessionId: session.id,
+        settledDungeonId: dungeonId,
+        settledMinutes: dungeonId ? getSessionEffectiveMinutes(session) : 0,
+        settledCoins: session.coinsEarned || 0,
+        settledXp: session.xpEarned || 0,
       });
       if (!options?.keepNotes) {
         store.clearSessionNotes();
@@ -2423,6 +2439,10 @@ function App() {
         settlementDate: session.assignedDateStr,
         source: 'legacy_session',
         linkedSessionId: session.id,
+        settledDungeonId: dungeonId,
+        settledMinutes: dungeonId ? getSessionEffectiveMinutes(session) : 0,
+        settledCoins: session.coinsEarned || 0,
+        settledXp: session.xpEarned || 0,
       });
     },
     [dungeons, majorDungeons, state.tags, ledgerCategories, appendLedgerSegment]
@@ -3263,7 +3283,7 @@ function App() {
               />
             </div>
 
-            {activeTab !== 'explore' && (
+            {(activeTab !== 'explore' || state.exploreHeaderTimerEnabled !== false) && (
               <>
                 <div className="hidden sm:block h-3.5 w-px bg-slate-800/80 shrink-0" aria-hidden="true" />
 
