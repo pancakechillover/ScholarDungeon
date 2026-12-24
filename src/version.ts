@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.5';
-export const LAST_UPDATE_DATE = '2026-12-22';
-export const LAST_UPDATE_TIME = '23:54:25';
+export const APP_VERSION = 'v1.8.7';
+export const LAST_UPDATE_DATE = '2026-12-24';
+export const LAST_UPDATE_TIME = '20:14:53';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,26 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.8.7',
+    date: '2026-12-24',
+    time: '20:14:53',
+    title: 'Version 1.8.7 - Ledger View State Memory',
+    items: [
+      { category: 'Ledger', description: 'The Ledger page now remembers its last view (Calendar, List or Analytics), selected date, calendar range, analytics range and list category filter, restoring them when you return, reload or reopen the app.' },
+      { category: 'Ledger', description: 'If the remembered date was Today when you left, it keeps following Today on later days; a specific past date you were reviewing is restored as that date. Removed category filters fall back to All automatically.' }
+    ]
+  },
+  {
+    version: 'v1.8.6',
+    date: '2026-12-24',
+    time: '19:49:05',
+    title: 'Version 1.8.6 - Unified Edit and New Time Block Popovers',
+    items: [
+      { category: 'Ledger', description: 'Edit Time Block and New Time Block now share one form: the wheel time pickers replace plain HH:mm text fields, the header previews the block duration or Live status, and the footer keeps the icon actions visible on touch screens.' },
+      { category: 'Ledger', description: 'New Time Block now supports Expedition binding and a Note field just like Edit, and the ghost preview follows the chosen start and end times. Edit stages Category, Tag and Expedition changes and commits them together with Save, so closing without saving discards everything.' }
+    ]
+  },
   {
     version: 'v1.8.5',
     date: '2026-12-22',

@@ -95,6 +95,69 @@ const ANALYTICS_RANGE_OPTIONS: [AnalyticsRangeKey, string][] = [
   ['all', 'All Time'],
 ];
 
+const LEDGER_PAGE_STATE_KEY = 'scholars_ledger_page_state_v1';
+type LedgerSubView = 'calendar' | 'entries' | 'analytics';
+
+interface LedgerPageState {
+  selectedDate: string;
+  subView: LedgerSubView;
+  calendarRange: CalendarRangeMode;
+  analyticsRange: AnalyticsRangeKey;
+  listFilterCat: string;
+}
+
+const isValidDateStr = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return !Number.isNaN(parseISO(value).getTime());
+};
+
+const getDefaultCalendarRange = (): CalendarRangeMode =>
+  typeof window !== 'undefined' && window.innerWidth < 1024 ? '3d' : '7d';
+
+function readLedgerPageState(todayStr: string): LedgerPageState {
+  const fallback: LedgerPageState = {
+    selectedDate: todayStr,
+    subView: 'calendar',
+    calendarRange: getDefaultCalendarRange(),
+    analyticsRange: 'this_week',
+    listFilterCat: 'all',
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(LEDGER_PAGE_STATE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<LedgerPageState> & { todayAnchor?: unknown };
+    const subView: LedgerSubView =
+      parsed.subView === 'calendar' || parsed.subView === 'entries' || parsed.subView === 'analytics'
+        ? parsed.subView
+        : fallback.subView;
+    const calendarRange: CalendarRangeMode =
+      parsed.calendarRange === '1d' || parsed.calendarRange === '3d' || parsed.calendarRange === '7d'
+        ? parsed.calendarRange
+        : fallback.calendarRange;
+    const analyticsRange: AnalyticsRangeKey = ANALYTICS_RANGE_OPTIONS.some(
+      ([key]) => key === parsed.analyticsRange
+    )
+      ? (parsed.analyticsRange as AnalyticsRangeKey)
+      : fallback.analyticsRange;
+    const listFilterCat =
+      typeof parsed.listFilterCat === 'string' && parsed.listFilterCat
+        ? parsed.listFilterCat
+        : fallback.listFilterCat;
+    let selectedDate = fallback.selectedDate;
+    if (isValidDateStr(parsed.selectedDate)) {
+      // If the saved date was "today" when saved, keep following today across day changes.
+      selectedDate =
+        isValidDateStr(parsed.todayAnchor) && parsed.selectedDate === parsed.todayAnchor
+          ? todayStr
+          : parsed.selectedDate;
+    }
+    return { selectedDate, subView, calendarRange, analyticsRange, listFilterCat };
+  } catch {
+    return fallback;
+  }
+}
+
 interface LedgerViewProps {
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
@@ -146,16 +209,40 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   );
   const dayStartHour = getSettlementDayStartHour(state.timeSettings);
 
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [subView, setSubView] = useState<'calendar' | 'entries' | 'analytics'>('calendar');
-  const [calendarRange, setCalendarRange] = useState<CalendarRangeMode>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 1024 ? '3d' : '7d'
+  const [initialPageState] = useState<LedgerPageState>(() => readLedgerPageState(todayStr));
+  const [selectedDate, setSelectedDate] = useState<string>(initialPageState.selectedDate);
+  const [subView, setSubView] = useState<LedgerSubView>(initialPageState.subView);
+  const [calendarRange, setCalendarRange] = useState<CalendarRangeMode>(
+    initialPageState.calendarRange
   );
   const [calendarRangeMenuOpen, setCalendarRangeMenuOpen] = useState(false);
   const calendarRangeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRangeKey>('this_week');
+  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRangeKey>(
+    initialPageState.analyticsRange
+  );
   const [analyticsRangeMenuOpen, setAnalyticsRangeMenuOpen] = useState(false);
   const analyticsRangeBtnRef = useRef<HTMLButtonElement | null>(null);
+  // List view category filter
+  const [listFilterCat, setListFilterCat] = useState<'all' | 'untagged' | string>(
+    initialPageState.listFilterCat
+  );
+
+  // Remember the Ledger view state across tab switches, reloads and sessions.
+  useEffect(() => {
+    try {
+      const payload: LedgerPageState & { todayAnchor: string } = {
+        selectedDate,
+        todayAnchor: todayStr,
+        subView,
+        calendarRange,
+        analyticsRange,
+        listFilterCat,
+      };
+      localStorage.setItem(LEDGER_PAGE_STATE_KEY, JSON.stringify(payload));
+    } catch {
+      // Storage unavailable / quota exceeded: restoring defaults still works.
+    }
+  }, [selectedDate, todayStr, subView, calendarRange, analyticsRange, listFilterCat]);
   const [showCatManager, setShowCatManager] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -191,9 +278,6 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   );
   useScrollLock(!!splitTarget);
 
-  // List view category filter
-  const [listFilterCat, setListFilterCat] = useState<'all' | 'untagged' | string>('all');
-
   // Day ribbon hover label
   const [hoveredRibbonSeg, setHoveredRibbonSeg] = useState<{
     span: string;
@@ -204,6 +288,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const categories = useMemo(() => getActiveLedgerCategories(state), [state.ledgerCategories]);
   const activeCategories = useMemo(() => categories.filter((c) => !c.archived), [categories]);
+
+  // Drop a restored category filter that no longer exists in Ledger categories.
+  useEffect(() => {
+    if (listFilterCat === 'all' || listFilterCat === 'untagged') return;
+    if (!categories.some((c) => c.id === listFilterCat)) setListFilterCat('all');
+  }, [categories, listFilterCat]);
   const tags = useMemo(() => (state.tags || []).filter((t) => !t.archived), [state.tags]);
   const entries = useMemo(() => state.ledgerEntries || [], [state.ledgerEntries]);
   const prevEntriesRef = useRef<LedgerEntry[]>(entries);
@@ -480,6 +570,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     event: string;
     categoryId: string | null;
     tagId?: string;
+    dungeonId?: string;
     output?: string;
     note?: string;
   }) => {

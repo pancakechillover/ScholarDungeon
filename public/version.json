@@ -1,21 +1,21 @@
 {
-  "version": "v1.8.5",
-  "date": "2026-12-22",
+  "version": "v1.8.7",
+  "date": "2026-12-24",
   "latestRelease": {
-    "version": "v1.8.5",
-    "date": "2026-12-22",
-    "time": "23:54:25",
-    "title": "Version 1.8.5 - Explore Header Timer Toggle and Ledger Routine Check-Ins",
+    "version": "v1.8.7",
+    "date": "2026-12-24",
+    "time": "20:14:53",
+    "title": "Version 1.8.7 - Ledger View State Memory",
     "items": [
       {
-        "category": "Settings",
-        "description": "Added an Explore Header Timer toggle under Timer settings (default on). When enabled, the global timer bar stays visible on the left side of the top header on the Explore page; when turned off, Explore hides it again."
+        "category": "Ledger",
+        "description": "The Ledger page now remembers its last view (Calendar, List or Analytics), selected date, calendar range, analytics range and list category filter, restoring them when you return, reload or reopen the app."
       },
       {
-        "category": "Routine Tracker",
-        "description": "Ledger entries bound to a routine Expedition now count as Routine Tracker check-ins on their settlement date across daily, weekly and monthly views, including sub-dungeons rolling up to their parent routine. Ledger-only rows appear read-only in the cell popover, while Record totals and the routine detail modal use the same unified focus history."
+        "category": "Ledger",
+        "description": "If the remembered date was Today when you left, it keeps following Today on later days; a specific past date you were reviewing is restored as that date. Removed category filters fall back to All automatically."
       }
     ]
   },
-  "timestamp": 1797955064236
+  "timestamp": 1798114571791
 }
