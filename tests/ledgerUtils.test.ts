@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyStartOfDaySleepEntry,
   buildInitialLedgerDefaults,
+  buildLiveTimerLedgerEntries,
   buildPointIso,
   closeOpenEntriesBeforeWake,
   computeCategoryTagBreakdown,
@@ -10,7 +11,9 @@ import {
   getEntryDurationMinutes,
   getLeisureCategoryId,
   insertPointEntry,
+  isLiveTimerLedgerEntry,
   LEDGER_CAT_IDS,
+  matchTagByLabel,
   mergeImportedLedgerEntries,
   parseClockInput,
   parseShorthandLedgerText,
@@ -19,6 +22,7 @@ import {
   splitLedgerEntryIntoParts,
   updatePointStartTime,
 } from '../src/lib/ledgerUtils';
+import JSZip from 'jszip';
 import {
   excelFractionToHHMM,
   excelSerialToDateString,
@@ -86,6 +90,22 @@ test('insertPointEntry auto-chains previous entry and updatePointStartTime rippl
   const rippled = updatePointStartTime(list, list[1].id, t2Updated);
   assert.equal(getEntryDurationMinutes(rippled[0]), 75);
   assert.equal(getEntryDurationMinutes(rippled[1]), 75);
+
+  // Moving start time across a settlement day boundary updates settlementDate
+  const nightOwlSettings = {
+    morning: { start: 4, end: 12 },
+    afternoon: { start: 12, end: 18 },
+    night: { start: 18, end: 4 },
+  };
+  const crossDayIso = new Date(2026, 11, 16, 5, 30, 0, 0).toISOString();
+  const shifted = updatePointStartTime(list, list[2].id, crossDayIso, nightOwlSettings);
+  const shiftedEntry = shifted.find((e) => e.id === list[2].id)!;
+  assert.equal(shiftedEntry.settlementDate, '2026-12-16');
+
+  // Moving start time to 02:30 (before 04:00 reset) stays on 2026-12-15
+  const preResetIso = new Date(2026, 11, 16, 2, 30, 0, 0).toISOString();
+  const stayed = updatePointStartTime(shifted, list[2].id, preResetIso, nightOwlSettings);
+  assert.equal(stayed.find((e) => e.id === list[2].id)?.settlementDate, '2026-12-15');
 });
 
 test('splitLedgerEntry splits a mixed block into two estimated contiguous segments', () => {
@@ -534,4 +554,262 @@ test('insertPointEntry closes an open entry from a previous settlement day at it
   const closed = out.find((e) => e.id === 'old-open')!;
   assert.equal(closed.endedAt, new Date(2026, 11, 11, 8, 0).toISOString());
   assert.equal(getEntryDurationMinutes(closed), 600);
+});
+
+test('parseLyubishevXlsxBuffer handles self-closing empty cells and explicit secondary tag column', async () => {
+  const zip = new JSZip();
+  zip.file(
+    'xl/workbook.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="明细记录" sheetId="1" r:id="rId1"/></sheets></workbook>'
+  );
+  zip.file(
+    'xl/_rels/workbook.xml.rels',
+    '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>'
+  );
+  const strings = [
+    '日期',
+    '星期',
+    '开始时间',
+    '时长',
+    '事件',
+    '分类',
+    '二级分类',
+    'note',
+    '产出',
+    '是否估算拆分',
+    '2026-12-17',
+    '09:00',
+    '扩大核心基因筛选范围',
+    '工作',
+    '论文',
+    '跑了CheckSft',
+    '是',
+    '10:00',
+    '改柳比歇夫',
+    '学习',
+    '代码',
+    '11:00',
+    '无归属测试',
+  ];
+  zip.file(
+    'xl/sharedStrings.xml',
+    `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings.map((s) => `<si><t>${s}</t></si>`).join('')}</sst>`
+  );
+  // Row 2 has self-closing empty note (H2) before paired output (I2) & est (J2)
+  // Row 3 has self-closing empty note (H3) and output (I3) and est (J3)
+  // Row 4 has self-closing empty category (F4) & tag (G4) before paired output (I4)
+  zip.file(
+    'xl/worksheets/sheet1.xml',
+    `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+      `<row r="1">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<c r="${String.fromCharCode(65 + i)}1" t="s"><v>${i}</v></c>`).join('')}</row>` +
+      `<row r="2"><c r="A2" t="s"><v>10</v></c><c r="C2" t="s"><v>11</v></c><c r="E2" t="s"><v>12</v></c><c r="F2" t="s"><v>13</v></c><c r="G2" t="s"><v>14</v></c><c r="H2" s="1"/><c r="I2" t="s"><v>15</v></c><c r="J2" t="s"><v>16</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>10</v></c><c r="C3" t="s"><v>17</v></c><c r="E3" t="s"><v>18</v></c><c r="F3" t="s"><v>19</v></c><c r="G3" t="s"><v>20</v></c><c r="H3" s="1"/><c r="I3" s="1"/><c r="J3" s="1"/></row>` +
+      `<row r="4"><c r="A4" t="s"><v>10</v></c><c r="C4" t="s"><v>21</v></c><c r="E4" t="s"><v>22</v></c><c r="F4" s="1"/><c r="G4" s="1"/><c r="H4" s="1"/><c r="I4" t="s"><v>15</v></c><c r="J4" s="1"/></row>` +
+      `</sheetData></worksheet>`
+  );
+  const buf = await zip.generateAsync({ type: 'uint8array' });
+  const init = buildInitialLedgerDefaults([]);
+  const tags = [
+    ...init.tags,
+    { id: 'tag_thesis_zh', name: '论文', color: 'indigo' as const, categoryId: LEDGER_CAT_IDS.work },
+    { id: 'tag_code_zh', name: '代码', color: 'sky' as const, categoryId: LEDGER_CAT_IDS.study },
+  ];
+
+  const preview = await parseLyubishevXlsxBuffer(buf, init.ledgerCategories, tags, undefined, 4);
+  assert.deepEqual(preview.rawTags, ['论文', '代码']);
+  assert.equal(preview.entries.length, 3);
+
+  assert.equal(preview.entries[0].categoryId, LEDGER_CAT_IDS.work);
+  assert.equal(preview.entries[0].tagId, 'tag_thesis_zh');
+  assert.equal(preview.entries[0].note, undefined);
+  assert.equal(preview.entries[0].output, '跑了CheckSft');
+  assert.equal(preview.entries[0].estimated, true);
+
+  assert.equal(preview.entries[1].categoryId, LEDGER_CAT_IDS.study);
+  assert.equal(preview.entries[1].tagId, 'tag_code_zh');
+  assert.equal(preview.entries[1].note, undefined);
+  assert.equal(preview.entries[1].output, undefined);
+  assert.equal(preview.entries[1].estimated, undefined);
+
+  assert.equal(preview.entries[2].categoryId, null);
+  assert.equal(preview.entries[2].tagId, undefined);
+  assert.equal(preview.entries[2].note, undefined);
+  assert.equal(preview.entries[2].output, '跑了CheckSft');
+
+  assert.equal(matchTagByLabel('代码', tags, LEDGER_CAT_IDS.study)?.id, 'tag_code_zh');
+  assert.equal(matchTagByLabel('论文', tags, LEDGER_CAT_IDS.work)?.id, 'tag_thesis_zh');
+});
+
+test('buildLiveTimerLedgerEntries emits live virtual entries for Stopwatch, Countdown, Pause, and Rest', () => {
+  const { ledgerCategories, tags } = buildInitialLedgerDefaults([]);
+  const nowMs = new Date(2026, 11, 25, 15, 30, 0, 0).getTime();
+  const baseStopwatch = {
+    isRunning: false,
+    isPaused: false,
+    segmentStartMs: null,
+    pauseStartMs: null,
+    pauseEvent: '',
+    event: '',
+    categoryId: null,
+    tagId: undefined,
+    expeditionId: null,
+    uncommittedMs: 0,
+  };
+  const dungeons = [
+    {
+      id: 'd1',
+      name: 'Thesis Chapter 3',
+      tagIds: [tags[0].id],
+    },
+  ] as any[];
+
+  // Idle -> empty
+  const idle = buildLiveTimerLedgerEntries({
+    timerMode: 'stopwatch',
+    isTimerActive: false,
+    isResting: false,
+    isRestOvertime: false,
+    activeRestStartMs: null,
+    stopwatch: baseStopwatch,
+    runStartTime: null,
+    pausedAt: null,
+    dungeons,
+    majorDungeons: [],
+    tags,
+    categories: ledgerCategories,
+    nowMs,
+  });
+  assert.equal(idle.length, 0);
+
+  // Stopwatch running with bound expedition + uncommitted time + notes
+  const swRunning = buildLiveTimerLedgerEntries({
+    timerMode: 'stopwatch',
+    isTimerActive: false,
+    isResting: false,
+    isRestOvertime: false,
+    activeRestStartMs: null,
+    stopwatch: {
+      ...baseStopwatch,
+      isRunning: true,
+      segmentStartMs: nowMs - 10 * 60_000,
+      uncommittedMs: 5 * 60_000,
+      expeditionId: 'd1',
+    },
+    runStartTime: null,
+    pausedAt: null,
+    sessionNotes: { goal: 'Finish intro', think: 'Keep it crisp', output: '2 pages' },
+    dungeons,
+    majorDungeons: [],
+    tags,
+    categories: ledgerCategories,
+    nowMs,
+  });
+  assert.equal(swRunning.length, 1);
+  assert.equal(isLiveTimerLedgerEntry(swRunning[0]), true);
+  assert.equal(swRunning[0].event, 'Thesis Chapter 3');
+  assert.equal(swRunning[0].dungeonId, 'd1');
+  assert.equal(swRunning[0].endedAt, undefined);
+  assert.equal(swRunning[0].startedAt, new Date(nowMs - 15 * 60_000).toISOString());
+  assert.equal(swRunning[0].output, '2 pages');
+
+  // Stopwatch paused -> uncommitted focus + live pause
+  const swPaused = buildLiveTimerLedgerEntries({
+    timerMode: 'stopwatch',
+    isTimerActive: false,
+    isResting: false,
+    isRestOvertime: false,
+    activeRestStartMs: null,
+    stopwatch: {
+      ...baseStopwatch,
+      isRunning: true,
+      isPaused: true,
+      pauseStartMs: nowMs - 3 * 60_000,
+      uncommittedMs: 20 * 60_000,
+      event: 'Reading Papers',
+      categoryId: LEDGER_CAT_IDS.study,
+    },
+    runStartTime: null,
+    pausedAt: null,
+    pauseReason: 'Coffee refill',
+    dungeons,
+    majorDungeons: [],
+    tags,
+    categories: ledgerCategories,
+    nowMs,
+  });
+  assert.equal(swPaused.length, 2);
+  assert.ok(swPaused.every((e) => isLiveTimerLedgerEntry(e)));
+  assert.equal(swPaused[0].event, 'Reading Papers');
+  assert.equal(swPaused[0].endedAt, new Date(nowMs - 3 * 60_000).toISOString());
+  assert.equal(swPaused[1].isPause, true);
+  assert.equal(swPaused[1].event, 'Coffee refill');
+  assert.equal(swPaused[1].endedAt, undefined);
+
+  // Countdown running & paused
+  const cdRunning = buildLiveTimerLedgerEntries({
+    timerMode: 'countdown',
+    isTimerActive: true,
+    isResting: false,
+    isRestOvertime: false,
+    activeRestStartMs: null,
+    stopwatch: baseStopwatch,
+    runStartTime: nowMs - 12 * 60_000,
+    pausedAt: null,
+    currentDungeonId: 'd1',
+    dungeons,
+    majorDungeons: [],
+    tags,
+    categories: ledgerCategories,
+    nowMs,
+  });
+  assert.equal(cdRunning.length, 1);
+  assert.equal(cdRunning[0].source, 'countdown');
+  assert.equal(cdRunning[0].event, 'Thesis Chapter 3');
+  assert.equal(cdRunning[0].endedAt, undefined);
+
+  const cdPaused = buildLiveTimerLedgerEntries({
+    timerMode: 'countdown',
+    isTimerActive: false,
+    isResting: false,
+    isRestOvertime: false,
+    activeRestStartMs: null,
+    stopwatch: baseStopwatch,
+    runStartTime: nowMs - 18 * 60_000,
+    pausedAt: nowMs - 2 * 60_000,
+    currentDungeonId: null,
+    studyNote: 'Drafting slides',
+    dungeons,
+    majorDungeons: [],
+    tags,
+    categories: ledgerCategories,
+    nowMs,
+  });
+  assert.equal(cdPaused.length, 2);
+  assert.equal(cdPaused[0].event, 'Drafting slides');
+  assert.equal(cdPaused[0].endedAt, new Date(nowMs - 2 * 60_000).toISOString());
+  assert.equal(cdPaused[1].isPause, true);
+  assert.equal(cdPaused[1].endedAt, undefined);
+
+  // Active Rest
+  const rest = buildLiveTimerLedgerEntries({
+    timerMode: 'countdown',
+    isTimerActive: true,
+    isResting: true,
+    isRestOvertime: false,
+    activeRestStartMs: nowMs - 4 * 60_000,
+    stopwatch: baseStopwatch,
+    runStartTime: null,
+    pausedAt: null,
+    dungeons,
+    majorDungeons: [],
+    tags,
+    categories: ledgerCategories,
+    nowMs,
+  });
+  assert.equal(rest.length, 1);
+  assert.equal(rest[0].source, 'rest');
+  assert.equal(rest[0].event, 'Rest');
+  assert.equal(rest[0].categoryId, LEDGER_CAT_IDS.leisure);
+  assert.equal(rest[0].endedAt, undefined);
+  assert.equal(isLiveTimerLedgerEntry('normal_id'), false);
 });

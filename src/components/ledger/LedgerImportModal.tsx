@@ -94,6 +94,9 @@ export const LedgerImportModal: React.FC<LedgerImportModalProps> = ({
     return {
       dateCount: importedDates.size,
       existingOverlapCount,
+      taggedCount: activeImportedEntries.filter((e) => Boolean(e.tagId)).length,
+      noteCount: activeImportedEntries.filter((e) => Boolean(e.note)).length,
+      outputCount: activeImportedEntries.filter((e) => Boolean(e.output)).length,
       legacyBridgedCount: legacyBridgePreview.bridged.length,
       legacySkippedCount: legacyBridgePreview.skippedConflictCount,
     };
@@ -170,6 +173,8 @@ export const LedgerImportModal: React.FC<LedgerImportModalProps> = ({
 
   const catObjById = (id: string | null) =>
     id ? categories.find((c) => c.id === id) || null : null;
+  const tagObjById = (id?: string) =>
+    id ? tags.find((t) => t.id === id) || null : null;
 
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-6">
@@ -334,6 +339,11 @@ export const LedgerImportModal: React.FC<LedgerImportModalProps> = ({
               <div className="font-bold ld-indigo">
                 Ready: {activeImportedEntries.length} entries across {conflictSummary.dateCount} day(s)
               </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-300 tabular-nums">
+                <span>{conflictSummary.taggedCount} with tag</span>
+                <span>{conflictSummary.noteCount} with note</span>
+                <span>{conflictSummary.outputCount} with output</span>
+              </div>
               <p className="text-slate-300 leading-relaxed">
                 Conflict rule: Imported ledger entries take precedence on all {conflictSummary.dateCount} covered day(s)
                 {conflictSummary.existingOverlapCount > 0
@@ -370,11 +380,19 @@ export const LedgerImportModal: React.FC<LedgerImportModalProps> = ({
               <div className="max-h-56 overflow-y-auto divide-y divide-slate-800/70 text-xs custom-scrollbar">
                 {activeImportedEntries.slice(0, 40).map((e) => {
                   const cObj = catObjById(e.categoryId);
+                  const tObj = tagObjById(e.tagId);
                   const st = cObj ? TAG_COLOR_STYLES[cObj.color] : null;
+                  const metaTooltip = [
+                    e.note ? `Note: ${e.note}` : '',
+                    e.output ? `Output: ${e.output}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
                   return (
                     <div
                       key={e.id}
-                      className="grid grid-cols-[84px_54px_56px_1fr_96px] gap-2 px-3.5 py-2 items-center"
+                      className="grid grid-cols-[80px_46px_52px_1fr_minmax(108px,auto)] gap-2 px-3.5 py-2 items-center"
+                      title={metaTooltip || undefined}
                     >
                       <span className="text-slate-400 tabular-nums font-mono text-[11px]">
                         {e.settlementDate}
@@ -385,9 +403,27 @@ export const LedgerImportModal: React.FC<LedgerImportModalProps> = ({
                       <span className="text-slate-400 tabular-nums text-right">
                         {e.endedAt ? formatMinutesCompact(getEntryDurationMinutes(e)) : 'open'}
                       </span>
-                      <span className="text-slate-100 font-semibold truncate">{e.event}</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-slate-100 font-semibold truncate">{e.event}</span>
+                        {e.note && (
+                          <span
+                            className="shrink-0 px-1 rounded bg-slate-800 text-[9px] font-bold text-slate-300"
+                            title={`Note: ${e.note}`}
+                          >
+                            N
+                          </span>
+                        )}
+                        {e.output && (
+                          <span
+                            className="shrink-0 px-1 rounded bg-indigo-500/20 text-[9px] font-bold ld-indigo"
+                            title={`Output: ${e.output}`}
+                          >
+                            O
+                          </span>
+                        )}
+                      </div>
                       <span className={cn('truncate text-right font-bold text-[11px]', st ? st.text : 'text-slate-400')}>
-                        {cObj ? cObj.name : 'Uncategorized'}
+                        {cObj ? (tObj ? `${cObj.name} / ${tObj.name}` : cObj.name) : 'Uncategorized'}
                       </span>
                     </div>
                   );

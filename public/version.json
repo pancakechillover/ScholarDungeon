@@ -1,21 +1,29 @@
 {
-  "version": "v1.8.7",
-  "date": "2026-12-24",
+  "version": "v1.9.7",
+  "date": "2026-12-25",
   "latestRelease": {
-    "version": "v1.8.7",
-    "date": "2026-12-24",
-    "time": "20:14:53",
-    "title": "Version 1.8.7 - Ledger View State Memory",
+    "version": "v1.9.7",
+    "date": "2026-12-25",
+    "time": "20:23:00",
+    "title": "Version 1.9.7 - Merge Rougue2 v1.9.6 with Secondary Tag Excel Import",
     "items": [
       {
-        "category": "Ledger",
-        "description": "The Ledger page now remembers its last view (Calendar, List or Analytics), selected date, calendar range, analytics range and list category filter, restoring them when you return, reload or reopen the app."
+        "category": "Sync",
+        "description": "Merged upstream Rougue2 updates (v1.8.8–v1.9.6): redesigned Tag Registry, adjustable Focus/Rest/Pause modes, Ledger Undo & shortcuts, Auto-Pause safety limit & trim recovery, live timer entries & quick-control popover, Stopwatch loop controls, and performance optimizations."
       },
       {
         "category": "Ledger",
-        "description": "If the remembered date was Today when you left, it keeps following Today on later days; a specific past date you were reviewing is restored as that date. Removed category filters fall back to All automatically."
+        "description": "Excel (.xlsx) import now reads an optional secondary category / Tag column and matches it directly against your Tag Registry before falling back to event keyword matching."
+      },
+      {
+        "category": "Ledger",
+        "description": "Fixed a spreadsheet XML parsing bug where self-closing empty cells could swallow adjacent note, output or estimated values during import."
+      },
+      {
+        "category": "Ledger",
+        "description": "The import preview modal now displays tag, note and output counts, shows Category / Tag pairs per row, and marks rows carrying notes (N) or outputs (O) with full hover tooltips."
       }
     ]
   },
-  "timestamp": 1798114571791
+  "timestamp": 1798201355545
 }

@@ -12,6 +12,7 @@ export interface ParsedExcelRowToken {
   hhmm: string;
   event: string;
   categoryRaw: string;
+  tagRaw?: string;
   note: string;
   output: string;
   estimated: boolean;
@@ -21,6 +22,7 @@ export interface ExcelImportPreview {
   sheetName: string;
   tokens: ParsedExcelRowToken[];
   rawCategories: string[];
+  rawTags: string[];
   dates: string[];
   entries: LedgerEntry[];
   warnings: string[];
@@ -92,11 +94,12 @@ function parseSheetRowsXml(xml: string, sharedStrings: string[]): string[][] {
   while ((rm = rowRe.exec(xml)) !== null) {
     const rowBody = rm[1];
     const cells: string[] = [];
-    const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+    // Handle both self-closing empty cells (<c r="F2" s="1"/>) and paired cells (<c ...>...</c>)
+    const cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cm: RegExpExecArray | null;
     while ((cm = cellRe.exec(rowBody)) !== null) {
       const attrs = cm[1];
-      const inner = cm[2];
+      const inner = cm[2] || '';
       const rMatch = attrs.match(/\br="([A-Z]+\d+)"/i);
       const tMatch = attrs.match(/\bt="([^"]+)"/i);
       const colIdx = rMatch ? colRefToIndex(rMatch[1]) : cells.length;
@@ -222,7 +225,15 @@ export async function parseLyubishevXlsxBuffer(
 
   const rawRows = parseSheetRowsXml(await sheetFile.async('string'), sharedStrings);
   if (rawRows.length < 2) {
-    return { sheetName, tokens: [], rawCategories: [], dates: [], entries: [], warnings: ['Worksheet appears empty.'] };
+    return {
+      sheetName,
+      tokens: [],
+      rawCategories: [],
+      rawTags: [],
+      dates: [],
+      entries: [],
+      warnings: ['Worksheet appears empty.'],
+    };
   }
 
   // Detect columns from header row
@@ -235,13 +246,18 @@ export async function parseLyubishevXlsxBuffer(
   const colDate = findCol([/日期|date/], 0);
   const colTime = findCol([/开始时间|start|时间/], 2);
   const colEvent = findCol([/事件|event|内容|activity/], 4);
-  const colCat = findCol([/分类|类别|category/], 5);
+  const colCatIdx = header.findIndex(
+    (h) => !/二级|sub/i.test(h) && /分类|类别|category/i.test(h)
+  );
+  const colCat = colCatIdx >= 0 ? colCatIdx : 5;
+  const colTag = header.findIndex((h) => /二级分类|二级|标签|sub[\s_-]?cat|\btag\b/i.test(h));
   const colNote = findCol([/note|备注|说明/], 6);
   const colOut = findCol([/产出|output/], 7);
   const colEst = findCol([/估算|拆分|estimated/], 8);
 
   const tokens: ParsedExcelRowToken[] = [];
   const rawCatsSet = new Set<string>();
+  const rawTagsSet = new Set<string>();
   const datesSet = new Set<string>();
 
   for (let i = 1; i < rawRows.length; i++) {
@@ -252,12 +268,14 @@ export async function parseLyubishevXlsxBuffer(
 
     const event = (row[colEvent] || '').trim();
     const categoryRaw = (row[colCat] || '').trim();
+    const tagRaw = colTag >= 0 ? (row[colTag] || '').trim() : '';
     const note = (row[colNote] || '').trim();
     const output = (row[colOut] || '').trim();
     const estRaw = (row[colEst] || '').trim();
     const estimated = estRaw === '是' || /^true|yes|1$/i.test(estRaw);
 
     if (categoryRaw) rawCatsSet.add(categoryRaw);
+    if (tagRaw) rawTagsSet.add(tagRaw);
     datesSet.add(dateStr);
 
     tokens.push({
@@ -265,6 +283,7 @@ export async function parseLyubishevXlsxBuffer(
       hhmm,
       event,
       categoryRaw,
+      ...(tagRaw ? { tagRaw } : {}),
       note,
       output,
       estimated,
@@ -304,6 +323,7 @@ export async function parseLyubishevXlsxBuffer(
     sheetName,
     tokens,
     rawCategories: Array.from(rawCatsSet),
+    rawTags: Array.from(rawTagsSet),
     dates: Array.from(datesSet).sort(),
     entries: deduped,
     warnings,
