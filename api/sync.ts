@@ -9,6 +9,18 @@ import {
   reconcileActiveAccounts,
   touchActiveAccount,
 } from './_shared/capacity.js';
+import {
+  buildSaveMeta,
+  decodeIncomingUpload,
+  decodeStoredSave,
+  deleteSaveKeys,
+  encodeStoredSave,
+  extractGzipBase64,
+  getSyncStorageKeys,
+  pushHistorySnapshot,
+  readHistorySnapshots,
+  readSaveMeta,
+} from './_shared/syncStorage.js';
 
 // Initialize Redis client lazily to reuse connection in serverless environment
 let redisClient: any = null;
@@ -28,21 +40,7 @@ const getRedisClient = async () => {
   return null;
 };
 
-
 // ── Validation & rate limiting ────────────────────────────────────────────
-
-function getStorageKeys(identity: string, isUnifiedUser: boolean): { saveKey: string; historyKey: string } {
-  if (isUnifiedUser) {
-    return {
-      saveKey: `scholar_user:${identity}:save`,
-      historyKey: `scholar_user:${identity}:save_history`,
-    };
-  }
-  return {
-    saveKey: `scholar_sync_${identity}`,
-    historyKey: `scholar_sync_${identity}_history`,
-  };
-}
 
 const RATE_LIMIT_WINDOW_S = 60;
 const RATE_LIMIT_MAX = 20;
@@ -65,6 +63,20 @@ async function isRateLimited(client: any, req: VercelRequest): Promise<boolean> 
     console.error('Rate limit check failed:', err);
     return false;
   }
+}
+
+function formatConflictOrFetchResponse(
+  raw: string | Buffer | null,
+  acceptGzip: boolean,
+  extra: Record<string, any>
+) {
+  if (acceptGzip) {
+    const b64 = extractGzipBase64(raw);
+    if (b64) {
+      return { ...extra, encoded: 'gzip-b64', payload: b64 };
+    }
+  }
+  return { ...extra, cloudData: decodeStoredSave(raw) };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -101,25 +113,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const activeIdentity = identity.identity;
     const isUnified = identity.unified;
+    const keys = getSyncStorageKeys(activeIdentity, isUnified);
 
     // Check if history is requested
     if (path?.endsWith('/history')) {
-      const { historyKey } = getStorageKeys(activeIdentity, isUnified);
-      const historyRaw = await client.get(historyKey);
-      const historyList = historyRaw ? JSON.parse(historyRaw.toString()) : [];
-      
+      const historyList = await readHistorySnapshots(client, keys);
       return res.status(200).json({ success: true, history: historyList });
     }
 
     if (req.method === 'POST') {
-      const { localData, forceOverwrite } = body || {};
-
-      const { saveKey, historyKey } = getStorageKeys(activeIdentity, isUnified);
+      const {
+        action,
+        localData: rawLocalData,
+        encoding,
+        payload,
+        forceOverwrite,
+        acceptEncoding,
+        sinceHash,
+        localHash,
+        baseHash,
+        baseRev,
+        expectedLastUpdated,
+        savedBy,
+        savedByDeviceCode,
+      } = body || {};
+      const acceptGzip = acceptEncoding === 'gzip-b64';
 
       // Seats belong to accounts only. A legacy sync code has no account behind
-      // it, so it never enters the quota: this route is reachable without a
-      // session, and every unseen code used to claim a seat, which let anyone
-      // exhaust the pool and lock real users out of registration.
+      // it, so it never enters the quota.
       if (isUnified) {
         await reconcileActiveAccounts(client);
         await touchActiveAccount(client, activeIdentity);
@@ -134,49 +155,124 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
 
-      const cloudDataRaw = await client.get(saveKey);
-      const cloudData = cloudDataRaw ? JSON.parse(cloudDataRaw.toString()) : null;
-
-      // If no localData is provided, this is a FETCH request
-      if (!localData) {
-        return res.status(200).json({ cloudData });
+      // ── Lightweight metadata check (~200 B) ────────────────────────────
+      if (action === 'meta') {
+        const existing = await readSaveMeta(client, keys);
+        return res.status(200).json({ exists: existing.exists, meta: existing.meta });
       }
 
-      // Conflict resolution
-      if (cloudData && cloudData.lastUpdated) {
-        const cloudTime = new Date(cloudData.lastUpdated).getTime();
-        const localTime = new Date(localData.lastUpdated || 0).getTime();
-        
-        const cloudDevice = cloudData.savedByDeviceCode;
-        const localDevice = localData.savedByDeviceCode;
-        const deviceMismatch = cloudDevice && localDevice && cloudDevice !== localDevice;
+      // ── Claim device / backfill hash without re-uploading full save ────
+      if (action === 'claim') {
+        const existing = await readSaveMeta(client, keys);
+        if (!existing.exists || !existing.meta) {
+          return res.status(404).json({ success: false, error: 'No cloud save found to claim.' });
+        }
+        if (expectedLastUpdated && existing.meta.lastUpdated !== expectedLastUpdated) {
+          return res.status(409).json({ conflict: true, meta: existing.meta });
+        }
+        const nextMeta = {
+          ...existing.meta,
+          ...(typeof savedBy === 'string' && savedBy ? { savedBy } : {}),
+          ...(typeof savedByDeviceCode === 'string' && savedByDeviceCode ? { savedByDeviceCode } : {}),
+          ...(typeof localHash === 'string' && localHash && (!existing.meta.hash || existing.meta.hash === localHash)
+            ? { hash: localHash }
+            : {}),
+        };
+        await client.set(keys.metaKey, JSON.stringify(nextMeta));
+        return res.status(200).json({ success: true, meta: nextMeta });
+      }
 
-        if ((deviceMismatch || cloudTime > localTime) && !forceOverwrite) {
-          return res.status(409).json({ conflict: true, cloudData });
+      // ── Fetch full save (legacy empty POST or action: 'fetch') ─────────
+      const hasUploadPayload = Boolean(rawLocalData) || encoding === 'gzip-b64' || (typeof payload === 'string' && payload.length > 0);
+      if (action === 'fetch' || !hasUploadPayload) {
+        const existing = await readSaveMeta(client, keys);
+        if (!existing.exists) {
+          return res.status(200).json({ cloudData: null, meta: null });
+        }
+        if (sinceHash && existing.meta?.hash && sinceHash === existing.meta.hash) {
+          return res.status(200).json({ unchanged: true, meta: existing.meta });
+        }
+        const raw = existing.raw ?? (await client.get(keys.saveKey));
+        if (!raw) {
+          return res.status(200).json({ cloudData: null, meta: null });
+        }
+        return res.status(200).json(formatConflictOrFetchResponse(raw, acceptGzip, { meta: existing.meta }));
+      }
+
+      // ── Upload save (single round-trip with optimistic concurrency) ────
+      const decodedUpload = decodeIncomingUpload(body);
+      if ('error' in decodedUpload) {
+        return res.status(decodedUpload.status).json({ error: decodedUpload.error });
+      }
+      const localData = decodedUpload.localData;
+      if (!localData.lastUpdated) localData.lastUpdated = new Date().toISOString();
+      if (typeof savedBy === 'string' && savedBy && !localData.savedBy) localData.savedBy = savedBy;
+      if (typeof savedByDeviceCode === 'string' && savedByDeviceCode && !localData.savedByDeviceCode) {
+        localData.savedByDeviceCode = savedByDeviceCode;
+      }
+
+      const existing = await readSaveMeta(client, keys);
+      const prevMeta = existing.meta;
+      const incomingHash = typeof localHash === 'string' ? localHash : '';
+
+      // No-op if content hash already matches cloud.
+      if (!forceOverwrite && existing.exists && prevMeta?.hash && incomingHash && prevMeta.hash === incomingHash) {
+        return res.status(200).json({
+          success: true,
+          unchanged: true,
+          lastUpdated: prevMeta.lastUpdated,
+          meta: prevMeta,
+        });
+      }
+
+      // Optimistic conflict check
+      if (!forceOverwrite && existing.exists && prevMeta?.lastUpdated) {
+        const baseMatchesHash = Boolean(
+          typeof baseHash === 'string' && baseHash && prevMeta.hash && baseHash === prevMeta.hash
+        );
+        const baseMatchesRev = Boolean(
+          typeof baseRev === 'number' && baseRev > 0 && typeof prevMeta.rev === 'number' && baseRev === prevMeta.rev
+        );
+
+        if (!baseMatchesHash && !baseMatchesRev) {
+          const cloudTime = new Date(prevMeta.lastUpdated).getTime();
+          const localTime = new Date(localData.lastUpdated || 0).getTime();
+          const cloudDevice = prevMeta.savedByDeviceCode;
+          const localDevice = localData.savedByDeviceCode;
+          const deviceMismatch = Boolean(cloudDevice && localDevice && cloudDevice !== localDevice);
+
+          if (deviceMismatch || cloudTime > localTime) {
+            const prevRaw = existing.raw ?? (await client.get(keys.saveKey));
+            return res.status(409).json(
+              formatConflictOrFetchResponse(prevRaw, acceptGzip, { conflict: true, meta: prevMeta })
+            );
+          }
         }
       }
 
-      if (!localData.lastUpdated) localData.lastUpdated = new Date().toISOString();
-      
-      // Save backup history (up to 3 recent copies)
-      if (cloudData && cloudData.lastUpdated && cloudData.lastUpdated !== localData.lastUpdated) {
-          const historyRaw = await client.get(historyKey);
-          let historyList = historyRaw ? JSON.parse(historyRaw.toString()) : [];
-          // Insert at beginning
-          historyList.unshift(cloudData);
-          // Keep only last 3
-          historyList = historyList.slice(0, 3);
-          await client.set(historyKey, JSON.stringify(historyList));
+      // Backup previous snapshot into bounded Redis List (no 2.4 MB read-parse-write!)
+      if (existing.exists && prevMeta?.lastUpdated && prevMeta.lastUpdated !== localData.lastUpdated) {
+        const prevRaw = existing.raw ?? (await client.get(keys.saveKey));
+        if (prevRaw) {
+          await pushHistorySnapshot(client, keys, prevRaw);
+        }
       }
 
-      await client.set(saveKey, JSON.stringify(localData));
-      return res.status(200).json({ success: true, cloudData: localData });
-    } 
-    
+      const stored = decodedUpload.precompressedStored ?? encodeStoredSave(localData).stored;
+      const nextMeta = buildSaveMeta(localData, {
+        rev: (prevMeta?.rev || 0) + 1,
+        hash: incomingHash,
+        byteSize: decodedUpload.byteSize,
+        compressed: true,
+      });
+
+      await client.set(keys.saveKey, stored);
+      await client.set(keys.metaKey, JSON.stringify(nextMeta));
+      return res.status(200).json({ success: true, lastUpdated: nextMeta.lastUpdated, meta: nextMeta });
+    }
+
     if (req.method === 'DELETE') {
-      const { saveKey, historyKey } = getStorageKeys(activeIdentity, isUnified);
-      await client.del(saveKey);
-      await client.del(historyKey);
+      await deleteSaveKeys(client, keys);
       return res.status(200).json({ success: true });
     }
 

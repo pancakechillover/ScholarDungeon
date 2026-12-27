@@ -3,6 +3,18 @@ import { AppState } from '../types';
 import { GoogleDriveAPI } from '../lib/googleDriveApi';
 import { getSyncFingerprint } from '../utils/syncFingerprint';
 import { decideCloudSyncAction } from '../utils/syncDecision';
+import { resolveAutoSyncMode } from '../utils/syncMode';
+import {
+  MAX_KEEPALIVE_BYTES,
+  clearCachedSyncMeta,
+  compressToGzipBase64,
+  computeSyncHash,
+  decodeSyncResponseSave,
+  loadCachedSyncMeta,
+  saveCachedSyncMeta,
+  type CachedSyncMeta,
+  type ServerSaveMeta,
+} from '../utils/syncCodec';
 
 import { getDeviceCode } from '../lib/utils';
 
@@ -20,12 +32,14 @@ export function useCloudSync(
   const [syncCheckResult, setSyncCheckResult] = useState<{
     status: 'no_save' | 'cloud_newer' | 'local_newer';
     cloudData?: any;
+    meta?: ServerSaveMeta | null;
     code: string;
   } | null>(null);
 
   const [isInitialSyncCheckDone, setIsInitialSyncCheckDone] = useState(false);
   const activeSyncRequestRef = useRef<number>(0);
   const activeCheckRequestRef = useRef<number>(0);
+  const lastSyncedMetaRef = useRef<CachedSyncMeta | null>(loadCachedSyncMeta());
 
   /**
    * After the user picks a side in a conflict the state changes (account token,
@@ -36,7 +50,19 @@ export function useCloudSync(
    */
   const suppressAutoCheckUntilRef = useRef<number>(0);
 
-  const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
+  const persistSyncedMeta = useCallback((identity: string, meta?: ServerSaveMeta | null, fallbackHash = '', fallbackLastUpdated = '') => {
+    if (!identity) return;
+    const lastUpdated = meta?.lastUpdated || fallbackLastUpdated;
+    if (!lastUpdated) return;
+    const next: CachedSyncMeta = {
+      identity,
+      rev: typeof meta?.rev === 'number' ? meta.rev : 0,
+      hash: meta?.hash || fallbackHash || '',
+      lastUpdated,
+    };
+    lastSyncedMetaRef.current = next;
+    saveCachedSyncMeta(next);
+  }, []);
 
   const stripVolatile = useCallback((dataObj: any) => {
     if (!dataObj || !dataObj.state) return dataObj;
@@ -55,6 +81,7 @@ export function useCloudSync(
       isGoogleDriveUnlocked,
       isRedisUnlocked,
       account,
+      lastTeamData,
       // Bring-your-own model keys. They are bearer credentials for someone
       // else's account: a leaked one costs the owner real money and cannot be
       // revoked by us. sync.ts stores the payload as plain JSON with no
@@ -72,10 +99,17 @@ export function useCloudSync(
 
   // Invalidate any ongoing requests when provider/code is cleared (Cross-tab safety)
   useEffect(() => {
+    const activeIdentity = state.account?.userId || state.secretCode || '';
+    if (lastSyncedMetaRef.current && activeIdentity && lastSyncedMetaRef.current.identity !== activeIdentity) {
+      lastSyncedMetaRef.current = null;
+      clearCachedSyncMeta();
+    }
     if (!state.account?.token && !state.secretCode && !state.syncProvider && !state.googleDriveTokens && !state.webdavSettings) {
       activeSyncRequestRef.current++;
+      lastSyncedMetaRef.current = null;
+      clearCachedSyncMeta();
     }
-  }, [state.account?.token, state.secretCode, state.syncProvider, state.googleDriveTokens, state.webdavSettings]);
+  }, [state.account?.token, state.account?.userId, state.secretCode, state.syncProvider, state.googleDriveTokens, state.webdavSettings]);
 
   const logSyncEvent = useCallback((
     type: 'login' | 'force_sync' | 'local_to_cloud' | 'cloud_to_local' | 'cancel_login' | 'unbind_local' | 'delete_cloud', 
@@ -108,7 +142,7 @@ export function useCloudSync(
     forceOverwrite = false, 
     specificState?: AppState,
     syncMethod: 'Manual' | 'Immediate' | 'Interval polling' | 'Visibility API Active' = 'Manual',
-    options?: { localDirtyAt?: number; onSuccess?: () => void }
+    options?: { localDirtyAt?: number; onSuccess?: () => void; keepalive?: boolean }
   ) => {
     const currentState = specificState || state;
     
@@ -418,95 +452,52 @@ export function useCloudSync(
         options?.onSuccess?.();
 
       } else {
-        let backendForceOverwrite = forceOverwrite;
+        // Redis single-round-trip gzipped upload with optimistic concurrency
         const activeCode = currentState.account?.userId || currentState.secretCode || 'Account';
         const authHeaders: Record<string, string> = {
           'Content-Type': 'application/json',
           ...(currentState.account?.token ? { Authorization: `Bearer ${currentState.account.token}` } : {})
         };
-        // Redis
-        if (!forceOverwrite) {
-          // Fetch first to check identity
-          const getResponse = await fetch('/api/sync/', {
-            method: 'POST',
-            headers: authHeaders,
-            body: JSON.stringify({ secretCode: currentState.secretCode })
-          });
-          
-          if (getResponse.status === 429) {
-            setIsCooledDown(true);
-            cooldownEndRef.current = Date.now() + 60000;
-            throw new Error("Transmissions overtaxed (429). The Astral Archives are cooling down. Please wait 60 seconds.");
-          }
 
-          if (!getResponse.ok) {
-            throw new Error(await getResponse.text() || 'Failed to read from Redis during pre-check');
-          }
+        const localFingerprint = getSyncFingerprint(localDataToCompare);
+        const localHash = await computeSyncHash(localFingerprint);
+        const cachedMeta =
+          lastSyncedMetaRef.current && lastSyncedMetaRef.current.identity === activeCode
+            ? lastSyncedMetaRef.current
+            : null;
 
-          if (getResponse.ok) {
-            const data = await getResponse.json();
-            if (data.cloudData) {
-              const cloudDeviceCode = data.cloudData.savedByDeviceCode;
-              const identitiesMatch = cloudDeviceCode ? cloudDeviceCode === getDeviceCode() : (!data.cloudData.savedBy || data.cloudData.savedBy === localIdentity);
+        const isAutoSync =
+          syncMethod === 'Immediate' ||
+          syncMethod === 'Interval polling' ||
+          syncMethod === 'Visibility API Active' ||
+          (resolveAutoSyncMode(currentState) !== 'manual' && syncMethod !== 'Manual');
 
-              const cloudDataToCompare = stripVolatile({
-                state: data.cloudData.state || data.cloudData,
-                dungeons: data.cloudData.dungeons || [],
-                majorDungeons: data.cloudData.majorDungeons || []
-              });
+        const localDataJson = JSON.stringify(localData);
+        const gzPayload = await compressToGzipBase64(localDataJson);
 
-              const cloudFingerprint = getSyncFingerprint(cloudDataToCompare);
-              const localFingerprint = getSyncFingerprint(localDataToCompare);
-              const cloudTime = new Date(data.cloudData.lastUpdated || (data.cloudData.state && data.cloudData.state.lastUpdated) || 0).getTime();
-              const stateLastUpdatedTime = new Date(currentState.lastUpdated || 0).getTime();
-              const dirtyTime = options?.localDirtyAt || 0;
-              const localTime = Math.max(stateLastUpdatedTime, dirtyTime);
-
-              const isAutoSync = syncMethod === 'Immediate' || syncMethod === 'Interval polling' || syncMethod === 'Visibility API Active' || (currentState.autoSyncMode !== 'manual' && syncMethod !== 'Manual');
-              const decision = decideCloudSyncAction({
-                localFingerprint,
-                cloudFingerprint,
-                localTime,
-                cloudTime,
-                cloudExists: true,
-                identitiesMatch,
-                forceOverwrite,
-                isAutoSync
-              });
-
-              if (decision === 'block_cloud_newer' || decision === 'device_mismatch_conflict') {
-                if (syncMethod === 'Visibility API Active' || isAutoSync) {
-                   console.warn("Cloud sync aborted without modal (auto-sync): " + decision);
-                   setIsSyncing(false);
-                   return;
-                }
-                setSyncCheckResult({
-                  status: cloudTime > localTime ? 'cloud_newer' : 'local_newer', // Conflict
-                  cloudData: data.cloudData,
-                  code: activeCode
-                });
-                setIsSyncing(false);
-                return;
-              }
-
-              if (decision === 'silent_upload') {
-                 backendForceOverwrite = true;
-              }
-              // Otherwise continue to write to Redis
-            }
-          }
-        }
-
-        const payload = {
+        const requestBodyObj: Record<string, any> = {
           secretCode: currentState.secretCode,
-          localData,
-          forceOverwrite: backendForceOverwrite
+          forceOverwrite,
+          acceptEncoding: 'gzip-b64',
+          localHash: localHash || undefined,
+          baseHash: cachedMeta?.hash || undefined,
+          baseRev: cachedMeta && cachedMeta.rev > 0 ? cachedMeta.rev : undefined,
+          savedBy: localIdentity,
+          savedByDeviceCode: getDeviceCode(),
+          ...(gzPayload
+            ? { encoding: 'gzip-b64', payload: gzPayload }
+            : { localData }),
         };
+        const bodyText = JSON.stringify(requestBodyObj);
+        const useKeepalive = Boolean(
+          options?.keepalive && new Blob([bodyText]).size <= MAX_KEEPALIVE_BYTES
+        );
 
         const response = await fetch('/api/sync/', {
           method: 'POST',
           headers: authHeaders,
-          body: JSON.stringify(payload)
+          body: bodyText,
+          ...(useKeepalive ? { keepalive: true } : {}),
         });
 
         if (response.status === 429) {
@@ -524,21 +515,40 @@ export function useCloudSync(
         const data = await response.json();
 
         if (response.status === 409) {
+          const conflictCloudData = await decodeSyncResponseSave(data);
           if (requestId === activeSyncRequestRef.current) {
-            setSyncCheckResult({
-              status: 'cloud_newer',
-              cloudData: data.cloudData,
-              code: activeCode
-            });
+            if (isAutoSync) {
+              console.warn("Cloud sync aborted without modal (auto-sync): conflict 409");
+            } else {
+              const cloudTime = new Date(
+                data.meta?.lastUpdated ||
+                  conflictCloudData?.lastUpdated ||
+                  conflictCloudData?.state?.lastUpdated ||
+                  0
+              ).getTime();
+              const stateLastUpdatedTime = new Date(currentState.lastUpdated || 0).getTime();
+              const localTime = Math.max(stateLastUpdatedTime, options?.localDirtyAt || 0);
+              setSyncCheckResult({
+                status: cloudTime > localTime ? 'cloud_newer' : 'local_newer',
+                cloudData: conflictCloudData,
+                meta: data.meta || null,
+                code: activeCode,
+              });
+            }
           }
         } else if (!response.ok) {
           throw new Error(data.error || 'Failed to sync');
         } else {
-          setState(prev => ({ ...prev, lastUpdated: data.cloudData.lastUpdated }));
+          const syncedLastUpdated =
+            data.lastUpdated || data.meta?.lastUpdated || data.cloudData?.lastUpdated || localData.lastUpdated;
           if (requestId === activeSyncRequestRef.current) {
+            persistSyncedMeta(activeCode, data.meta, localHash, syncedLastUpdated);
             setSyncCheckResult(null);
           }
-          logSyncEvent(forceOverwrite ? 'force_sync' : 'local_to_cloud', activeCode, 'success', undefined, syncMethod, 'Redis');
+          setState(prev => ({ ...prev, lastUpdated: syncedLastUpdated }));
+          if (!data.unchanged) {
+            logSyncEvent(forceOverwrite ? 'force_sync' : 'local_to_cloud', activeCode, 'success', undefined, syncMethod, 'Redis');
+          }
           options?.onSuccess?.();
         }
       }
@@ -552,7 +562,7 @@ export function useCloudSync(
     } finally {
       setIsSyncing(false);
     }
-  }, [state, setState, logSyncEvent, isVerifying, stripVolatile, isInitialSyncCheckDone, isCooledDown, isSyncing]);
+  }, [state, setState, logSyncEvent, isVerifying, stripVolatile, isInitialSyncCheckDone, isCooledDown, persistSyncedMeta]);
 
   const resolveConflict = useCallback(async (useCloud: boolean) => {
     if (!syncCheckResult) return;
@@ -655,7 +665,56 @@ export function useCloudSync(
         
         logSyncEvent('cloud_to_local', syncCheckResult.code, 'success');
 
-        await syncToCloud(true, mergedState, 'Immediate');
+        const isRedisTarget =
+          syncCheckResult.code !== 'WebDAV' &&
+          syncCheckResult.code !== 'GoogleDrive' &&
+          syncCheckResult.code !== 'GoogleDriveAuth';
+
+        if (isRedisTarget) {
+          // Record the adopted cloud snapshot and claim metadata (~200 B) instead
+          // of re-uploading the entire ~800 KB save back to Redis.
+          const cloudLastUpdated =
+            syncCheckResult.cloudData.lastUpdated ||
+            syncCheckResult.cloudData.state?.lastUpdated ||
+            new Date().toISOString();
+          const mergedFingerprint = getSyncFingerprint(
+            stripVolatile({
+              state: mergedState,
+              dungeons: syncCheckResult.cloudData.dungeons || [],
+              majorDungeons: syncCheckResult.cloudData.majorDungeons || [],
+            })
+          );
+          const mergedHash = await computeSyncHash(mergedFingerprint);
+          persistSyncedMeta(syncCheckResult.code, syncCheckResult.meta, mergedHash, cloudLastUpdated);
+
+          fetch('/api/sync/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(state.account?.token ? { Authorization: `Bearer ${state.account.token}` } : {}),
+            },
+            body: JSON.stringify({
+              action: 'claim',
+              secretCode: !isSpecialCode ? syncCheckResult.code : state.secretCode,
+              expectedLastUpdated: cloudLastUpdated,
+              localHash: mergedHash || undefined,
+              savedBy: state.deviceNickname || state.deviceType,
+              savedByDeviceCode: getDeviceCode(),
+            }),
+          })
+            .then(async (res) => {
+              if (!res.ok) return;
+              const claimData = await res.json();
+              if (claimData?.meta) {
+                persistSyncedMeta(syncCheckResult.code, claimData.meta, mergedHash, cloudLastUpdated);
+              }
+            })
+            .catch(() => {
+              // Best-effort metadata claim; optimistic baseHash already guards next write.
+            });
+        } else {
+          await syncToCloud(true, mergedState, 'Immediate');
+        }
       } else if (!useCloud) {
         const isSpecialCode = syncCheckResult.code === 'WebDAV' || syncCheckResult.code === 'GoogleDrive' || syncCheckResult.code === 'GoogleDriveAuth' || syncCheckResult.code.startsWith('usr_') || syncCheckResult.code === 'Account';
         const newSecretCode = isSpecialCode ? state.secretCode : syncCheckResult.code;
@@ -675,7 +734,7 @@ export function useCloudSync(
     } finally {
       setIsSyncing(false);
     }
-  }, [syncCheckResult, setState, setDungeons, setMajorDungeons, syncToCloud, state, logSyncEvent]);
+  }, [syncCheckResult, setState, setDungeons, setMajorDungeons, syncToCloud, state, logSyncEvent, stripVolatile, persistSyncedMeta]);
 
   const fetchFromCloud = useCallback(async (code: string) => {
     const requestId = ++activeSyncRequestRef.current;
@@ -703,6 +762,7 @@ export function useCloudSync(
 
     try {
       let cloudDataToProcess: any = null;
+      let cloudMetaToProcess: ServerSaveMeta | null = null;
 
       if (code === 'GoogleDrive' && state.googleDriveTokens) {
         const drive = new GoogleDriveAPI(state.googleDriveTokens.access_token);
@@ -731,7 +791,7 @@ export function useCloudSync(
             'Content-Type': 'application/json',
             ...(state.account?.token ? { Authorization: `Bearer ${state.account.token}` } : {})
           },
-          body: JSON.stringify({ secretCode: code })
+          body: JSON.stringify({ action: 'fetch', secretCode: code, acceptEncoding: 'gzip-b64' })
         });
 
         if (response.status === 429) {
@@ -751,18 +811,14 @@ export function useCloudSync(
         if (!response.ok) {
           throw new Error(data.error || 'Failed to fetch from cloud');
         }
-        cloudDataToProcess = data.cloudData;
+        cloudDataToProcess = await decodeSyncResponseSave(data);
+        cloudMetaToProcess = data.meta || null;
       }
 
       // Check if request is still active
       if (requestId !== activeSyncRequestRef.current) return;
 
-      // ENTER VERIFICATION PHASE
       setIsVerifying(true);
-      await delay(1500); // Artificial delay to simulate thorough checking
-      
-      // Check again after delay
-      if (requestId !== activeSyncRequestRef.current) return;
 
       if (cloudDataToProcess) {
         logSyncEvent('login', code, 'success', undefined, 'Manual');
@@ -812,10 +868,10 @@ export function useCloudSync(
         }
 
         if (decision === 'block_cloud_newer' || decision === 'device_mismatch_conflict') {
-          setSyncCheckResult({ status: cloudTime > localTime ? 'cloud_newer' : 'local_newer', cloudData: cloudDataToProcess, code });
+          setSyncCheckResult({ status: cloudTime > localTime ? 'cloud_newer' : 'local_newer', cloudData: cloudDataToProcess, meta: cloudMetaToProcess, code });
         } else {
           // fetchFromCloud is always user-initiated, thus we can show local_newer
-          setSyncCheckResult({ status: 'local_newer', cloudData: cloudDataToProcess, code });
+          setSyncCheckResult({ status: 'local_newer', cloudData: cloudDataToProcess, meta: cloudMetaToProcess, code });
         }
       } else {
         logSyncEvent('login', code, 'success', undefined, 'Manual');
@@ -897,7 +953,7 @@ export function useCloudSync(
       return;
     }
 
-    const checkNewer = async (data: any, code: string) => {
+    const checkNewer = async (data: any, code: string, meta?: ServerSaveMeta | null) => {
         if (!data) {
             if (forceModal) setSyncCheckResult({ status: 'no_save', code });
             if (isStartup) setIsInitialSyncCheckDone(true);
@@ -936,17 +992,35 @@ export function useCloudSync(
           forceOverwrite: false // it's just check
         });
 
-        // If exact data match, we can silently refresh local identity by not showing modal
-        // Identical data means there is nothing to choose between, so never show
-        // the comparison - not even when the caller asked to force the modal.
-        // Comparing two equal saves and being asked "which record to keep" is
-        // meaningless, and it used to reappear right after the user resolved a
-        // conflict because the resolved state matched the cloud copy exactly.
+        // If exact data match, silently refresh metadata and skip comparison modal
         if (localFingerprint === cloudFingerprint) {
           const isSpecialCode = code === 'WebDAV' || code === 'GoogleDrive' || code === 'GoogleDriveAuth' || code.startsWith('usr_') || code === 'Account';
+          const cloudLastUpdated = data.lastUpdated || (data.state && data.state.lastUpdated);
+          const localHash = await computeSyncHash(localFingerprint);
+          if (!isWebDav && !isGoogleDrive) {
+            persistSyncedMeta(code, meta, localHash, cloudLastUpdated);
+            // Backfill missing meta hash for legacy saves so future launches stay ~200 B.
+            if (localHash && !meta?.hash && cloudLastUpdated) {
+              fetch('/api/sync/', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(state.account?.token ? { Authorization: `Bearer ${state.account.token}` } : {}),
+                },
+                body: JSON.stringify({
+                  action: 'claim',
+                  secretCode: !isSpecialCode ? code : state.secretCode,
+                  expectedLastUpdated: cloudLastUpdated,
+                  localHash,
+                  savedBy: localIdentity,
+                  savedByDeviceCode: getDeviceCode(),
+                }),
+              }).catch(() => {});
+            }
+          }
           setState(prev => ({ 
             ...prev, 
-            lastUpdated: data.lastUpdated || (data.state && data.state.lastUpdated), 
+            lastUpdated: cloudLastUpdated, 
             secretCode: !isSpecialCode ? code : prev.secretCode,
             syncProvider: (code === 'WebDAV') ? 'WebDAV' : ((code === 'GoogleDrive' || code === 'GoogleDriveAuth') ? 'Google Drive' : 'Redis')
           }));
@@ -957,10 +1031,6 @@ export function useCloudSync(
           if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
           return;
         }
-
-        // ENTER VERIFICATION PHASE ONLY FOR CONFLICTS
-        setIsVerifying(true);
-        await delay(1200); // Artificial delay to simulate thorough checking
 
         if (requestId !== activeCheckRequestRef.current) return;
 
@@ -973,9 +1043,9 @@ export function useCloudSync(
             if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
             return;
           }
-          setSyncCheckResult({ status: cloudTime > localTime ? 'cloud_newer' : 'local_newer', cloudData: data, code });
+          setSyncCheckResult({ status: cloudTime > localTime ? 'cloud_newer' : 'local_newer', cloudData: data, meta: meta || null, code });
         } else if (forceModal) {
-          setSyncCheckResult({ status: 'local_newer', cloudData: data, code });
+          setSyncCheckResult({ status: 'local_newer', cloudData: data, meta: meta || null, code });
         } else {
           setSyncCheckResult(null);
           setIsVerifying(false);
@@ -1014,15 +1084,71 @@ export function useCloudSync(
             if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
         }
       } else if (state.account?.token && state.account?.userId) {
-        // Scholar Passport Redis Sync
+        // Scholar Passport Redis Sync: check ~200 B metadata first!
         const activeCode = state.account.userId;
+        const authHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+          ...(state.account?.token ? { Authorization: `Bearer ${state.account.token}` } : {})
+        };
+
+        const metaResponse = await fetch('/api/sync/', {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ action: 'meta', secretCode: state.secretCode })
+        });
+
+        if (metaResponse.status === 429) {
+          setIsCooledDown(true);
+          cooldownEndRef.current = Date.now() + 60000;
+          throw new Error("Transmissions overtaxed (429). The Astral Archives are cooling down. Please wait 60 seconds.");
+        }
+
+        const metaContentType = metaResponse.headers.get('content-type');
+        if (!metaContentType || !metaContentType.includes('application/json')) {
+            throw new Error(`Server returned non-JSON response (${metaResponse.status}).`);
+        }
+        const metaData = await metaResponse.json();
+        if (!metaResponse.ok) {
+            throw new Error(metaData.error || 'Failed to check cloud metadata');
+        }
+
+        if (!metaData.exists || !metaData.meta) {
+            if (forceModal) setSyncCheckResult({ status: 'no_save', code: activeCode });
+            if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
+            return;
+        }
+
+        const remoteMeta: ServerSaveMeta = metaData.meta;
+        if (remoteMeta.hash) {
+          const localDataToCompare = stripVolatile({
+            state,
+            dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
+            majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]'),
+          });
+          const localHash = await computeSyncHash(getSyncFingerprint(localDataToCompare));
+          if (localHash && localHash === remoteMeta.hash) {
+            persistSyncedMeta(activeCode, remoteMeta, localHash, remoteMeta.lastUpdated);
+            if (state.lastUpdated !== remoteMeta.lastUpdated) {
+              setState(prev => ({
+                ...prev,
+                lastUpdated: remoteMeta.lastUpdated,
+                syncProvider: 'Redis',
+              }));
+            }
+            setSyncCheckResult(null);
+            setIsVerifying(false);
+            setIsSyncing(false);
+            onUpToDate?.();
+            if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
+            return;
+          }
+        }
+
+        // Hash missing or differs -> fetch gzipped full save
         const response = await fetch('/api/sync/', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(state.account?.token ? { Authorization: `Bearer ${state.account.token}` } : {})
-            },
-            body: JSON.stringify({ secretCode: state.secretCode })
+            headers: authHeaders,
+            body: JSON.stringify({ action: 'fetch', secretCode: state.secretCode, acceptEncoding: 'gzip-b64' })
         });
 
         if (response.status === 429) {
@@ -1039,8 +1165,9 @@ export function useCloudSync(
         if (!response.ok) {
             throw new Error(data.error || 'Failed to fetch from cloud');
         }
-        if (data.cloudData) {
-            await checkNewer(data.cloudData, activeCode);
+        const cloudData = await decodeSyncResponseSave(data);
+        if (cloudData) {
+            await checkNewer(cloudData, activeCode, data.meta || remoteMeta);
         } else {
             if (forceModal) setSyncCheckResult({ status: 'no_save', code: activeCode });
             if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
@@ -1060,7 +1187,7 @@ export function useCloudSync(
         setIsVerifying(false);
       }
     }
-  }, [state, logSyncEvent, setState, stripVolatile, isSyncing, isVerifying, isCooledDown, isInitialSyncCheckDone]);
+  }, [state, logSyncEvent, setState, stripVolatile, isSyncing, isVerifying, isCooledDown, isInitialSyncCheckDone, persistSyncedMeta]);
 
   const unbindFromCloud = useCallback(() => {
     activeSyncRequestRef.current++; // Invalidate any pending sync requests
@@ -1070,6 +1197,8 @@ export function useCloudSync(
     logSyncEvent('unbind_local', code, 'success', undefined, 'Manual', provider);
     
     // Clear ephemeral sync states
+    lastSyncedMetaRef.current = null;
+    clearCachedSyncMeta();
     setSyncCheckResult(null);
     setSyncError(null);
     setIsSyncing(false);

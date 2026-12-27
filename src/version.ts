@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.16';
+export const APP_VERSION = 'v1.9.17';
 export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '18:58:00';
+export const LAST_UPDATE_TIME = '19:22:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,17 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.9.17',
+    date: '2026-12-27',
+    time: '19:22:00',
+    title: 'Version 1.9.17 - Cloud Sync Speedup (Tier A)',
+    items: [
+      { category: 'Sync', description: 'Added lightweight ~200 B metadata checks (save_meta + SHA-256 fingerprint hashes), gzip-compressed payloads in Redis and over HTTP, bounded Redis List backup history, and single-round-trip optimistic concurrency uploads without echoing full saves back.' },
+      { category: 'Sync', description: 'Removed artificial 1.5s/1.2s verification delays, replaced full re-uploads after conflict adoption with a tiny metadata claim, and stripped volatile lastTeamData snapshots from sync payloads and dirty checks.' },
+      { category: 'Sync', description: 'Resolved legacy interval saves to Immediate (2s default debounce) to match Settings UI, and fixed the exit-flush closure race so tab hide/close immediately attempts to flush unsynced edits.' }
+    ]
+  },
   {
     version: 'v1.9.16',
     date: '2026-12-27',

@@ -68,7 +68,7 @@ import {
   shouldTriggerStopwatchRestReminder,
   type LongTimerTailMode,
 } from './lib/timerMath';
-import { resolveAutoSyncMode } from './utils/syncMode';
+import { DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS, resolveAutoSyncMode } from './utils/syncMode';
 import { renderAvatar } from './components/guild/avatarUtils';
 import type { WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
 
@@ -1044,6 +1044,8 @@ function App() {
   const syncTimeoutRef = React.useRef<any>(null);
   const lastSyncTimeRef = React.useRef<number>(Date.now());
   const prevSyncDataRef = React.useRef<string>("");
+  const hasUnsyncedChangesRef = React.useRef<boolean>(hasUnsyncedChanges);
+  hasUnsyncedChangesRef.current = hasUnsyncedChanges;
 
   const dirtyCheckTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestDirtyInputsRef = React.useRef({
@@ -1074,10 +1076,9 @@ function App() {
     } = latestDirtyInputsRef.current;
 
     const stripVolatile = (s: typeof curState) => {
-      // Model keys are stripped for the same reason the session token is: they
-      // are credentials for an outside account and never get uploaded, so a
+      // Model keys and volatile guild poll snapshots never get uploaded, so a
       // change to one must not read as "the save is out of date".
-      const { lastUpdated, syncHistory, pushSubscription, account, sageApiKey, sageModels, ...rest } = s as any;
+      const { lastUpdated, syncHistory, pushSubscription, account, sageApiKey, sageModels, lastTeamData, ...rest } = s as any;
       return rest;
     };
 
@@ -1096,6 +1097,7 @@ function App() {
     if (prevSyncDataRef.current !== currentData) {
       prevSyncDataRef.current = currentData;
       localDirtyAtRef.current = Date.now();
+      hasUnsyncedChangesRef.current = true;
 
       try {
         localStorage.setItem('scholars_dungeon_unsynced', 'true');
@@ -1122,27 +1124,17 @@ function App() {
       const syncOptions = {
         localDirtyAt: localDirtyAtRef.current,
         onSuccess: () => {
+          hasUnsyncedChangesRef.current = false;
           setHasUnsyncedChanges(false);
           localDirtyAtRef.current = 0;
         },
       };
 
-      if (curAutoSyncMode === 'debounce') {
-        const delay = (curState.autoSyncDebounceSeconds || 10) * 1000;
-        syncTimeoutRef.current = setTimeout(() => {
-          curSyncToCloud(false, undefined, 'Immediate', syncOptions);
-          lastSyncTimeRef.current = Date.now();
-        }, delay);
-      } else if (curAutoSyncMode === 'interval') {
-        const interval = (curState.autoSyncIntervalMinutes || 1) * 60 * 1000;
-        const timeSinceLastSync = Date.now() - lastSyncTimeRef.current;
-        const timeToNextSync = Math.max(0, interval - timeSinceLastSync);
-
-        syncTimeoutRef.current = setTimeout(() => {
-          curSyncToCloud(false, undefined, 'Interval polling', syncOptions);
-          lastSyncTimeRef.current = Date.now();
-        }, timeToNextSync);
-      }
+      const delayMs = (curState.autoSyncDebounceSeconds || DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS) * 1000;
+      syncTimeoutRef.current = setTimeout(() => {
+        curSyncToCloud(false, undefined, 'Immediate', syncOptions);
+        lastSyncTimeRef.current = Date.now();
+      }, delayMs);
     }
   }, []);
 
@@ -1166,22 +1158,6 @@ function App() {
     };
   }, [state, dungeons, majorDungeons, syncToCloud, isInitialSyncCheckDone, evaluateDirtyCheck]);
 
-  React.useEffect(() => {
-    const flushDirtyOnExit = () => {
-      if (dirtyCheckTimerRef.current) {
-        clearTimeout(dirtyCheckTimerRef.current);
-        dirtyCheckTimerRef.current = null;
-        evaluateDirtyCheck(true);
-      }
-    };
-    window.addEventListener('pagehide', flushDirtyOnExit);
-    window.addEventListener('beforeunload', flushDirtyOnExit);
-    return () => {
-      window.removeEventListener('pagehide', flushDirtyOnExit);
-      window.removeEventListener('beforeunload', flushDirtyOnExit);
-    };
-  }, [evaluateDirtyCheck]);
-
   // If initial check completes and we have unsynced changes, run auto-sync
   React.useEffect(() => {
     const isCloudSyncConfigured = !!state.account?.token || !!state.secretCode || state.syncProvider === 'WebDAV' || state.syncProvider === 'Google Drive';
@@ -1196,77 +1172,91 @@ function App() {
     const syncOptions = { 
       localDirtyAt: localDirtyAtRef.current,
       onSuccess: () => {
+        hasUnsyncedChangesRef.current = false;
         setHasUnsyncedChanges(false);
         localDirtyAtRef.current = 0;
       }
     };
 
-    if (autoSyncMode === 'debounce') {
-      const delay = (state.autoSyncDebounceSeconds || 10) * 1000;
-      syncTimeoutRef.current = setTimeout(() => {
-        syncToCloud(false, undefined, 'Immediate', syncOptions);
-        lastSyncTimeRef.current = Date.now();
-      }, delay);
-    } else if (autoSyncMode === 'interval') {
-      const interval = (state.autoSyncIntervalMinutes || 1) * 60 * 1000;
-      const timeSinceLastSync = Date.now() - lastSyncTimeRef.current;
-      const timeToNextSync = Math.max(0, interval - timeSinceLastSync);
-      
-      syncTimeoutRef.current = setTimeout(() => {
-        syncToCloud(false, undefined, 'Interval polling', syncOptions);
-        lastSyncTimeRef.current = Date.now();
-      }, timeToNextSync);
-    }
+    const delayMs = (state.autoSyncDebounceSeconds || DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS) * 1000;
+    syncTimeoutRef.current = setTimeout(() => {
+      syncToCloud(false, undefined, 'Immediate', syncOptions);
+      lastSyncTimeRef.current = Date.now();
+    }, delayMs);
   }, [isInitialSyncCheckDone]);
 
   React.useEffect(() => {
-    const isCloudSyncConfigured = !!state.account?.token || !!state.secretCode || state.syncProvider === 'WebDAV' || state.syncProvider === 'Google Drive';
+    const flushAndSyncIfDirty = (keepalive: boolean) => {
+      if (dirtyCheckTimerRef.current) {
+        clearTimeout(dirtyCheckTimerRef.current);
+        dirtyCheckTimerRef.current = null;
+      }
+      evaluateDirtyCheck(true);
+
+      const {
+        state: curState,
+        syncToCloud: curSyncToCloud,
+        isInitialSyncCheckDone: curInitialDone,
+        autoSyncMode: curAutoSyncMode,
+      } = latestDirtyInputsRef.current;
+
+      const isCloudSyncConfigured =
+        !!curState.account?.token ||
+        !!curState.secretCode ||
+        curState.syncProvider === 'WebDAV' ||
+        curState.syncProvider === 'Google Drive';
+
+      if (hasUnsyncedChangesRef.current && isCloudSyncConfigured && curAutoSyncMode !== 'manual' && curInitialDone) {
+        if (syncTimeoutRef.current) {
+          clearTimeout(syncTimeoutRef.current);
+          syncTimeoutRef.current = null;
+        }
+        curSyncToCloud(false, undefined, 'Visibility API Active', {
+          localDirtyAt: localDirtyAtRef.current,
+          keepalive,
+          onSuccess: () => {
+            hasUnsyncedChangesRef.current = false;
+            setHasUnsyncedChanges(false);
+            localDirtyAtRef.current = 0;
+          },
+        });
+      }
+    };
 
     const handleVisibilityChange = () => {
-      if (document.hidden && hasUnsyncedChanges && isCloudSyncConfigured && autoSyncMode !== 'manual') {
-        if (isInitialSyncCheckDone) {
-          syncToCloud(false, undefined, 'Visibility API Active', { 
-            localDirtyAt: localDirtyAtRef.current,
-            onSuccess: () => {
-              setHasUnsyncedChanges(false);
-              localDirtyAtRef.current = 0;
-            }
-          });
-        }
-      } else if (!document.hidden) {
+      if (document.hidden) {
+        flushAndSyncIfDirty(true);
+      } else {
+        const {
+          state: curState,
+          isInitialSyncCheckDone: curInitialDone,
+        } = latestDirtyInputsRef.current;
+        const isCloudSyncConfigured =
+          !!curState.account?.token ||
+          !!curState.secretCode ||
+          curState.syncProvider === 'WebDAV' ||
+          curState.syncProvider === 'Google Drive';
         // Silent check on return to the page (only if no local unsynced edits are pending)
-        if (isCloudSyncConfigured && !hasUnsyncedChanges) {
-          if (isInitialSyncCheckDone) {
-            checkCloudSync(false, false);
-          } else {
-            checkCloudSync(false, true);
-          }
+        if (isCloudSyncConfigured && !hasUnsyncedChangesRef.current) {
+          checkCloudSync(false, !curInitialDone);
         }
       }
     };
 
-    const handleBeforeUnload = () => {
-      if (hasUnsyncedChanges && isCloudSyncConfigured && autoSyncMode !== 'manual') {
-        if (isInitialSyncCheckDone) {
-          syncToCloud(false, undefined, 'Visibility API Active', { 
-            localDirtyAt: localDirtyAtRef.current,
-            onSuccess: () => {
-              setHasUnsyncedChanges(false);
-              localDirtyAtRef.current = 0;
-            }
-          });
-        }
-      }
+    const handleExit = () => {
+      flushAndSyncIfDirty(true);
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleExit);
+    window.addEventListener('beforeunload', handleExit);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleExit);
+      window.removeEventListener('beforeunload', handleExit);
     };
-  }, [hasUnsyncedChanges, state.account?.token, state.secretCode, state.syncProvider, syncToCloud, isInitialSyncCheckDone, checkCloudSync, autoSyncMode]);
+  }, [evaluateDirtyCheck, checkCloudSync]);
 
   React.useEffect(() => {
     const activeTheme = state.theme || 'daylight';

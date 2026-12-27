@@ -1,21 +1,25 @@
 {
-  "version": "v1.9.16",
+  "version": "v1.9.17",
   "date": "2026-12-27",
   "latestRelease": {
-    "version": "v1.9.16",
+    "version": "v1.9.17",
     "date": "2026-12-27",
-    "time": "18:58:00",
-    "title": "Version 1.9.16 - Merge Rougue2 v1.9.15 with Secondary Tag Excel Import",
+    "time": "19:22:00",
+    "title": "Version 1.9.17 - Cloud Sync Speedup (Tier A)",
     "items": [
       {
         "category": "Sync",
-        "description": "Merged upstream Rougue2 updates (v1.9.7–v1.9.15): Ledger List trailing anchor & gap prompts, vertical-only Calendar zoom & magnetic edge snapping, bidirectional sleep sync, Level-1 category keywords & batch re-match, End of the Day gap audit, Stats-to-Ledger jumps, Markdown session notes, theme-adaptive Ledger blocks, and unified Blob-based JSON backup."
+        "description": "Added lightweight ~200 B metadata checks (save_meta + SHA-256 fingerprint hashes), gzip-compressed payloads in Redis and over HTTP, bounded Redis List backup history, and single-round-trip optimistic concurrency uploads without echoing full saves back."
       },
       {
-        "category": "Ledger",
-        "description": "Preserved Excel (.xlsx) secondary category / Tag column import, self-closing empty XML cell fix, and import preview tag/note/output badges alongside the updated solid-surface modal styling."
+        "category": "Sync",
+        "description": "Removed artificial 1.5s/1.2s verification delays, replaced full re-uploads after conflict adoption with a tiny metadata claim, and stripped volatile lastTeamData snapshots from sync payloads and dirty checks."
+      },
+      {
+        "category": "Sync",
+        "description": "Resolved legacy interval saves to Immediate (2s default debounce) to match Settings UI, and fixed the exit-flush closure race so tab hide/close immediately attempts to flush unsynced edits."
       }
     ]
   },
-  "timestamp": 1798369148775
+  "timestamp": 1798370729800
 }

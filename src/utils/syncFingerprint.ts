@@ -20,7 +20,8 @@ export function getSyncFingerprint(data: any): string {
     'syncStatus',
     'hasUnsyncedChanges',
     'isRedisUnlocked',
-    'isGoogleDriveUnlocked'
+    'isGoogleDriveUnlocked',
+    'lastTeamData'
   ];
 
   excludedFields.forEach(field => {
