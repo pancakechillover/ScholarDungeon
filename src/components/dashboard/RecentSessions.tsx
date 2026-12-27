@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { History, Clock, Trophy, Edit2, Trash2, Filter, Search, X, SearchX, Calendar, Sword, ChevronUp, ChevronDown, Zap, Layers, Download, Brain, Wind, Sunrise, Sun, Moon, Star } from 'lucide-react';
 import { StudySession, Dungeon, MajorDungeon, RewardCard, TimeSettings } from '../../types';
@@ -20,11 +20,16 @@ export {
 export type { RecentSessionFilterCriteria };
 import { SpinnerInput } from '../common/SpinnerInput';
 import { DatePicker } from '../common/DatePicker';
-import { BulkSessionModal } from '../modals/BulkSessionModal';
 import type { BulkCreatePayload } from '../../lib/bulkSessions';
 import { ConfirmModal } from '../modals/ConfirmModal';
-import { EditSessionModal } from '../modals/EditSessionModal';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
+
+const BulkSessionModal = React.lazy(() =>
+  import('../modals/BulkSessionModal').then((m) => ({ default: m.BulkSessionModal }))
+);
+const EditSessionModal = React.lazy(() =>
+  import('../modals/EditSessionModal').then((m) => ({ default: m.EditSessionModal }))
+);
 
 function formatSessionSpan(session: StudySession): string {
   const start = new Date(getSessionStartTime(session));
@@ -120,7 +125,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
   rewardPool,
   timeSettings,
   locations,
-  locationIcons
+  locationIcons,
 }) => {
   const initialPrefs = useMemo(() => loadRecentSessionsPrefs(), []);
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
@@ -458,20 +463,24 @@ useMemo(() => {
         </div>
       </div>
 
-      <BulkSessionModal
-        isOpen={showBulkModal}
-        onClose={() => setShowBulkModal(false)}
-        onBulkCreate={(data) => bulkCreateSessions?.(data)}
-        onBulkDelete={(data) => bulkDeleteSessions?.(data)}
-        onBulkUpdate={bulkUpdateSessions}
-        onEditSession={(session) => setEditingSession(session)}
-        dungeons={dungeons}
-        majorDungeons={majorDungeons}
-        history={history}
-        timeSettings={timeSettings}
-        locations={locations}
-        locationIcons={locationIcons}
-      />
+      {showBulkModal && (
+        <Suspense fallback={null}>
+          <BulkSessionModal
+            isOpen={showBulkModal}
+            onClose={() => setShowBulkModal(false)}
+            onBulkCreate={(data) => bulkCreateSessions?.(data)}
+            onBulkDelete={(data) => bulkDeleteSessions?.(data)}
+            onBulkUpdate={bulkUpdateSessions}
+            onEditSession={(session) => setEditingSession(session)}
+            dungeons={dungeons}
+            majorDungeons={majorDungeons}
+            history={history}
+            timeSettings={timeSettings}
+            locations={locations}
+            locationIcons={locationIcons}
+          />
+        </Suspense>
+      )}
 
       <AnimatePresence>
         {showFilters && (
@@ -637,7 +646,7 @@ useMemo(() => {
         )}
       </AnimatePresence>
 
-      <div className="overflow-hidden border border-slate-800 rounded-3xl bg-slate-900/40 backdrop-blur-sm">
+      <div className="overflow-hidden border border-slate-800 rounded-3xl bg-slate-900">
         <div className="overflow-x-auto">
           {filteredSessions.length === 0 && !liveSession ? (
             <div className="p-12 flex flex-col items-center text-center">
@@ -1073,21 +1082,25 @@ useMemo(() => {
       </div>
 
       {/* Edit Session Modal */}
-      <EditSessionModal
-        isOpen={!!editingSession}
-        session={editingSession}
-        onClose={() => setEditingSession(null)}
-        onSave={(id, updates) => updateSession(id, updates)}
-        dungeons={dungeons}
-        majorDungeons={majorDungeons}
-        allHashtags={allHashtags}
-        locations={locations}
-        locationIcons={locationIcons}
-      />
+      {editingSession && (
+        <Suspense fallback={null}>
+          <EditSessionModal
+            isOpen={!!editingSession}
+            session={editingSession}
+            onClose={() => setEditingSession(null)}
+            onSave={(id, updates) => updateSession(id, updates)}
+            dungeons={dungeons}
+            majorDungeons={majorDungeons}
+            allHashtags={allHashtags}
+            locations={locations}
+            locationIcons={locationIcons}
+          />
+        </Suspense>
+      )}
       {/* Reward Details Modal */}
       <AnimatePresence>
         {viewingRewardName && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80"
                onClick={() => setViewingRewardName(null)}>
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}

@@ -865,7 +865,7 @@ export const Timer = React.memo<TimerProps>(({
       <div className={cn("flex items-center shrink-0", isFullscreen ? "space-x-6 sm:space-x-8" : "space-x-5 sm:space-x-6")}>
         <button
           onClick={resetTimer}
-          className="w-12 h-12 rounded-full bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all cursor-pointer active:scale-95"
+          className="w-12 h-12 rounded-full bg-slate-950 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all cursor-pointer active:scale-95"
           title="Reset Timer"
           aria-label="Reset Timer"
         >
@@ -900,7 +900,7 @@ export const Timer = React.memo<TimerProps>(({
           onPointerLeave={handlePointerUp}
           onPointerCancel={handlePointerUp}
           onPointerMove={handlePointerMove}
-          className="w-12 h-12 rounded-full bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all select-none relative overflow-hidden group skip-btn-area cursor-pointer active:scale-95"
+          className="w-12 h-12 rounded-full bg-slate-950 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all select-none relative overflow-hidden group skip-btn-area cursor-pointer active:scale-95"
           title={isFlexibleOvertime ? 'Start Focus' : 'Click to Skip, Hold 3s for Partial Skip'}
           aria-label={isFlexibleOvertime ? 'Start Focus' : 'Skip Session'}
           style={{ touchAction: 'none' }}
@@ -941,7 +941,7 @@ export const Timer = React.memo<TimerProps>(({
         <span className="text-[9px] uppercase tracking-[0.18em] font-bold text-slate-500">
           Distractions
         </span>
-        <div className="flex items-center gap-1 bg-slate-900/50 p-1 rounded-2xl border border-slate-800/80 select-none transition-all">
+        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800 select-none transition-all">
           <button
             type="button"
             disabled={isResting}
@@ -1070,7 +1070,7 @@ export const Timer = React.memo<TimerProps>(({
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.55 }}
-                  className="flex flex-col items-center justify-center bg-slate-900/50 backdrop-blur-md px-6 py-2 rounded-xl border border-indigo-500/20"
+                  className="flex flex-col items-center justify-center bg-slate-900 px-6 py-2 rounded-xl border border-indigo-500/20"
                 >
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-0.5">Session Intel</p>
                   <div className="flex items-center gap-3 text-white">
@@ -1092,7 +1092,7 @@ export const Timer = React.memo<TimerProps>(({
                   initial={{ x: -20, opacity: 0 }}
                   animate={{ x: 0, opacity: 1 }}
                   transition={{ delay: 0.6 }}
-                  className="flex items-center gap-2 md:gap-3 bg-slate-900/50 backdrop-blur-md px-4 md:px-6 py-2 md:py-3 rounded-xl md:rounded-2xl border border-emerald-500/30"
+                  className="flex items-center gap-2 md:gap-3 bg-slate-900 px-4 md:px-6 py-2 md:py-3 rounded-xl md:rounded-2xl border border-emerald-500/30"
                 >
                   <Zap className="text-emerald-400 w-4 h-4 md:w-6 md:h-6" />
                   <div className="text-left">
@@ -1104,7 +1104,7 @@ export const Timer = React.memo<TimerProps>(({
                   initial={{ x: 20, opacity: 0 }}
                   animate={{ x: 0, opacity: 1 }}
                   transition={{ delay: 0.6 }}
-                  className="flex items-center gap-2 md:gap-3 bg-slate-900/50 backdrop-blur-md px-4 md:px-6 py-2 md:py-3 rounded-xl md:rounded-2xl border transition-all border-amber-500/30"
+                  className="flex items-center gap-2 md:gap-3 bg-slate-900 px-4 md:px-6 py-2 md:py-3 rounded-xl md:rounded-2xl border transition-all border-amber-500/30"
                 >
                   <Coins className="text-amber-400 w-4 h-4 md:w-6 md:h-6" />
                   <div className="text-left">
@@ -1126,7 +1126,7 @@ export const Timer = React.memo<TimerProps>(({
                   value={studyNote}
                   onChange={(e) => handleNoteChange(e.target.value, showRewards.session)}
                   placeholder="e.g. Cleared chapter 1, grasped core concepts..."
-                  className="w-full bg-slate-900/50 backdrop-blur-md border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-indigo-500 transition-colors placeholder:text-slate-600 shadow-inner"
+                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-indigo-500 transition-colors placeholder:text-slate-600 shadow-inner"
                 />
               </motion.div>
 
@@ -1286,7 +1286,7 @@ export const Timer = React.memo<TimerProps>(({
       {typeof document !== 'undefined' && createPortal(
         <AnimatePresence>
           {showFocusPrompt && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}

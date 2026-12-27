@@ -177,7 +177,7 @@ export const LedgerImportModal: React.FC<LedgerImportModalProps> = ({
     id ? tags.find((t) => t.id === id) || null : null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-6">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 p-3 sm:p-6">
       <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-3xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">

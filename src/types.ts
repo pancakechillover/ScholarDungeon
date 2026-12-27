@@ -44,6 +44,8 @@ export interface LedgerCategory {
   isSleep?: boolean;
   /** When true, counted in productive share KPIs (e.g. Work, Study). */
   countsAsProductive?: boolean;
+  /** Optional keywords for automatic Level-1 category inference when no Level-2 tag matches. */
+  keywords?: string[];
   order: number;
   archived?: boolean;
 }

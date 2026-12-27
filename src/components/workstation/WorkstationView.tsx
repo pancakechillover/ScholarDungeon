@@ -58,13 +58,15 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
   const [selectedDate, setSelectedDate] = useState<string>(initialDate || todayStr);
   const [now, setNow] = useState<Date>(new Date());
 
-  // Active session clock ticking
+  // Active session clock ticking (minute-precision only when checked in)
   useEffect(() => {
+    if (!state.activeWorkstationSession) return;
+    setNow(new Date());
     const interval = setInterval(() => {
       setNow(new Date());
-    }, 1000);
+    }, 15_000);
     return () => clearInterval(interval);
-  }, []);
+  }, [state.activeWorkstationSession]);
 
   // Locations list
   const locations = useMemo(() => getWorkstationLocations(state), [state.workstationLocations]);
@@ -718,7 +720,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
 
       {/* Manual Add / Edit Interval Modal */}
       {isIntervalModalOpen && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 animate-in fade-in duration-200">
           <div 
             className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 text-slate-100 shadow-2xl p-5 sm:p-6 space-y-4"
             onClick={e => e.stopPropagation()}

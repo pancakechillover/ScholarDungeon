@@ -944,7 +944,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                           {/* Centered Date Badge */}
                           {showDateDivider && (
                             <div className="flex items-center justify-center my-3 select-none">
-                              <div className="px-3 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800/80 text-slate-400 border border-slate-700/60 shadow-xs backdrop-blur-xs">
+                              <div className="px-3 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-400 border border-slate-700/60 shadow-xs">
                                 {formatChatDate(m.timestamp)}
                               </div>
                             </div>
@@ -1073,7 +1073,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                     exit={{ opacity: 0, y: 8, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
                     onClick={() => scrollToBottom(true)}
-                    className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-800/95 hover:bg-slate-700/95 text-indigo-400 border border-indigo-500/30 shadow-lg shadow-black/40 backdrop-blur-md transition-all active:scale-95 cursor-pointer select-none"
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-800 hover:bg-slate-700/95 text-indigo-400 border border-indigo-500/30 shadow-lg shadow-black/40 transition-all active:scale-95 cursor-pointer select-none"
                   >
                     <ArrowDown size={13} className={cn("shrink-0", unreadCount > 0 && "animate-bounce text-indigo-300")} />
                     <span>
@@ -1155,7 +1155,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
       )}
 
       {showUnlockModal && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm border-0 m-0">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 border-0 m-0">
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -1324,7 +1324,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
       )}
 
       {confirmDialog.isOpen && createPortal(
-         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/80">
            <div className="bg-slate-900 border border-slate-800 shadow-xl rounded-3xl p-6 sm:p-8 max-w-sm w-full relative">
              <h3 className={cn("text-xl font-black italic tracking-widest mb-2 uppercase", 
                confirmDialog.type === 'danger' ? "text-red-500" : 
@@ -1398,7 +1398,7 @@ const CreateTeamModal = ({ onClose, onCreate }: any) => {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 overflow-y-auto">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -1577,7 +1577,7 @@ const CreateTeamModal = ({ onClose, onCreate }: any) => {
 const TeamMemberProfileModal = ({ member, onClose, isCurrentUserCaptain, isTargetSelf, onTransferCaptain, onKickMember, onReclaimCaptain, currentUserName }: { member: TeamMember, onClose: () => void, isCurrentUserCaptain?: boolean, isTargetSelf?: boolean, onTransferCaptain?: (targetId: string) => void, onKickMember?: (targetId: string) => void, onReclaimCaptain?: (targetId: string) => void, currentUserName?: string }) => {
   if (!member) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-sm w-full relative overflow-hidden group">
         <button onClick={onClose} className="absolute top-4 right-4 text-slate-500 hover:text-white z-20"><X size={20}/></button>
         
@@ -1676,7 +1676,7 @@ const SettingsModal = ({ team, onClose, onSave, isCaptain, onLeave }: any) => {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 overflow-y-auto">
        <div className="bg-slate-900 border-2 border-slate-800 rounded-3xl p-5 sm:p-7 max-w-lg md:max-w-4xl w-full relative my-auto">
          <button onClick={onClose} className="absolute top-5 right-5 text-slate-500 hover:text-white bg-slate-800/50 p-2 rounded-full transition-colors z-20"><X size={20}/></button>
          
@@ -1887,7 +1887,7 @@ const JoinTeamModal = ({ onClose, onJoin }: any) => {
   const [inviteId, setInviteId] = useState('');
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -1945,7 +1945,7 @@ const JoinTeamModal = ({ onClose, onJoin }: any) => {
 
 const PlazaModal = ({ onClose }: { onClose: () => void }) => {
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/80">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -1996,7 +1996,7 @@ const DetailedGoalModal = ({ team, state, onClose }: { team: Team, state?: AppSt
   const isCompleted = target > 0 && totalProgress >= target;
   
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-xl overflow-y-auto">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/90 overflow-y-auto">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}

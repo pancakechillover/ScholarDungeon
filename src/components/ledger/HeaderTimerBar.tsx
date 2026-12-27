@@ -510,14 +510,25 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
         </div>
       </div>
 
-      {/* Desktop Airy Toggl-Inspired Bar (lg+ — unified 24px / h-6 height matching right-side stats) */}
-      <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 min-w-0 flex-1">
+      {/* Desktop Timer Bar (lg+) — Quiet rail when idle, focused solid capsule when active */}
+      <div
+        className={cn(
+          'hidden lg:flex items-center gap-1.5 xl:gap-2 min-w-0 flex-1 rounded-xl px-2 py-1 border transition-colors',
+          isActiveModeRunning
+            ? isActiveModePaused
+              ? 'bg-slate-900 border-slate-700'
+              : isCountdownResting
+              ? 'bg-slate-900 border-emerald-500/45 shadow-sm'
+              : 'bg-slate-900 border-indigo-500/45 shadow-sm'
+            : 'bg-slate-900/60 border-slate-800/80'
+        )}
+      >
         {/* Borderless Activity Input (absorbs remaining flexible space) */}
         <div
           className={cn(
-            'flex items-center gap-1.5 px-1.5 h-6 rounded-md flex-1 min-w-[96px] transition-colors',
-            'bg-transparent hover:bg-slate-900/40 focus-within:bg-slate-900/60',
-            isActiveModePaused && 'bg-slate-900/50'
+            'flex items-center gap-1.5 px-1.5 h-7 rounded-lg flex-1 min-w-[96px] transition-colors',
+            'bg-transparent hover:bg-slate-950/60 focus-within:bg-slate-950',
+            isActiveModePaused && 'bg-slate-950/60'
           )}
         >
           {!isCountdown && stopwatch.isPaused && (
@@ -598,14 +609,14 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
               type="button"
               onClick={toggle}
               className={cn(
-                'relative overflow-hidden inline-flex items-center gap-1.5 px-2 h-6 w-[124px] xl:w-[152px] 2xl:w-[180px] shrink-0 rounded-md text-xs leading-normal transition-colors cursor-pointer whitespace-nowrap',
+                'relative overflow-hidden inline-flex items-center gap-1.5 px-2 h-7 w-[124px] xl:w-[152px] 2xl:w-[180px] shrink-0 rounded-lg text-xs leading-normal transition-colors cursor-pointer whitespace-nowrap',
                 boundName
                   ? cn(
                       'border border-indigo-500/40 bg-indigo-500/10 hover:border-indigo-400/70 text-slate-100 font-semibold',
                       open && 'border-indigo-400 bg-indigo-500/15'
                     )
                   : cn(
-                      'border border-dashed border-slate-700/80 hover:border-slate-500 bg-transparent text-slate-400 hover:text-slate-200 font-medium',
+                      'border border-slate-800 hover:border-slate-700 bg-slate-950/60 text-slate-400 hover:text-slate-200 font-medium',
                       open && 'border-indigo-500/60 text-slate-200'
                     )
               )}
@@ -657,12 +668,12 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
             }
           }}
           className={cn(
-            'inline-flex items-center justify-center xl:justify-start gap-1.5 px-0 xl:px-2 h-6 w-6 xl:w-[108px] 2xl:w-[128px] shrink-0 rounded-md text-xs leading-normal transition-colors cursor-pointer whitespace-nowrap',
+            'inline-flex items-center justify-center xl:justify-start gap-1.5 px-0 xl:px-2 h-7 w-7 xl:w-[108px] 2xl:w-[128px] shrink-0 rounded-lg text-xs leading-normal transition-colors cursor-pointer whitespace-nowrap',
             tagStyle
               ? cn('border font-semibold', tagStyle.bg, tagStyle.border, tagStyle.text)
               : catStyle
               ? cn('border font-semibold', catStyle.bg, catStyle.border, catStyle.text)
-              : 'border border-dashed border-slate-700/80 hover:border-slate-500 bg-transparent text-slate-400 hover:text-slate-200 font-medium'
+              : 'border border-slate-800 hover:border-slate-700 bg-slate-950/60 text-slate-400 hover:text-slate-200 font-medium'
           )}
           title={tagButtonTitle}
         >
@@ -686,12 +697,15 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
           )}
         </button>
 
-        {/* Borderless Monospace Clock (fixed width prevents shift between 0:00:00 and 25:00) */}
+        {/* Monospace Clock (stronger emphasis when actively running) */}
         <button
           type="button"
           onClick={onOpenExplore}
           className={cn(
-            'w-[56px] h-6 flex items-center justify-end font-mono text-xs font-bold leading-none tabular-nums px-1 rounded-md transition-colors shrink-0 cursor-pointer hover:bg-slate-900/50',
+            'w-[62px] h-7 flex items-center justify-end font-mono leading-none tabular-nums px-1.5 rounded-lg transition-colors shrink-0 cursor-pointer hover:bg-slate-950/70',
+            isActiveModeRunning && !isActiveModePaused
+              ? 'text-[13px] font-black'
+              : 'text-xs font-bold',
             isActiveModePaused
               ? 'text-slate-400'
               : isCountdownResting

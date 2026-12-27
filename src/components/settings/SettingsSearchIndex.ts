@@ -66,5 +66,6 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
 
   // Developer Panel
   { id: 'setting-dev', tab: 'dev', title: 'Developer Control', description: 'Access developer console commands and hard overrides', keywords: ['cheats', 'testing', 'override', 'debug'] },
+  { id: 'setting-dev-demo-dataset', tab: 'dev', title: 'Preview Demo Dataset', description: 'Load, regenerate, download, or restore the simple daily demo dataset', keywords: ['demo', 'preview', 'sample', 'seed', 'test data'] },
   { id: 'setting-rewards', tab: 'timer', title: 'Reward Pool Management', description: 'Configure random rewards from chests and focus sessions', keywords: ['drop pool', 'items', 'copper bag', 'energy drink', 'rates'] }
 ];

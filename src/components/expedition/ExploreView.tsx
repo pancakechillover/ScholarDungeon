@@ -438,7 +438,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const renderTimerContent = () => {
     if (isMentalLimitReached && !isTimerActive && !isRestOvertime) {
       return (
-        <div className="flex flex-col items-center justify-center p-8 bg-slate-900/50 rounded-3xl border border-slate-800/50 backdrop-blur-sm text-center max-w-sm mx-auto shadow-2xl">
+        <div className="flex flex-col items-center justify-center p-8 bg-slate-900 rounded-3xl border border-slate-800/50 text-center max-w-sm mx-auto shadow-2xl">
           <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center mb-4">
             <Calendar size={32} className="text-emerald-500" />
           </div>
@@ -646,7 +646,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 document.exitFullscreen().catch(() => {});
               }
             }}
-            className="fixed top-5 sm:top-7 md:top-9 right-5 sm:right-7 md:right-9 z-50 p-2.5 bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-800 transition-all shadow-lg cursor-pointer"
+            className="fixed top-5 sm:top-7 md:top-9 right-5 sm:right-7 md:right-9 z-50 p-2.5 bg-slate-900 border border-slate-800 rounded-xl text-slate-400 hover:text-indigo-400 hover:bg-slate-800 transition-all shadow-lg cursor-pointer"
             title="Exit Fullscreen"
           >
             <Minimize size={18} className="sm:w-5 sm:h-5" />
@@ -765,9 +765,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <div className="w-full grid grid-cols-1 md:grid-cols-2 @[920px]:grid-cols-[minmax(0,4.6fr)_minmax(244px,2.7fr)_minmax(244px,2.7fr)] gap-4 pb-2 @[920px]:pb-0 @[920px]:h-[calc(100dvh-9.75rem)] @[920px]:min-h-[468px] @[920px]:max-h-[760px]">
             {/* Left Column: Main Timer Stage Card */}
             <div className="w-full h-full flex flex-col min-h-0 md:col-span-2 @[920px]:col-span-1">
-              <div className="flex flex-col flex-1 min-h-0 bg-slate-900/35 rounded-3xl border border-slate-800/80 overflow-hidden">
+              <div className="flex flex-col flex-1 min-h-0 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
                 {/* Top Banner: Minimal Ghost Navigation, Centered Mode Switch & Utilities */}
-                <div className="flex items-center bg-slate-900/45 border-b border-slate-800/60 py-2 px-3.5 sm:px-4 backdrop-blur-sm shrink-0 justify-between gap-2">
+                <div className="flex items-center h-11 bg-slate-900 border-b border-slate-800 px-3.5 sm:px-4 shrink-0 justify-between gap-2">
                   {/* Left: Settings & Quick Shortcuts */}
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -821,7 +821,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   <div
                     role="tablist"
                     aria-label="Timer Mode"
-                    className="inline-flex items-center h-8 rounded-xl bg-slate-950/60 border border-slate-800/90 p-0.5 gap-0.5 shrink-0"
+                    className="inline-flex items-center h-8 rounded-xl bg-slate-950 border border-slate-800 p-0.5 gap-0.5 shrink-0"
                   >
                     <button
                       type="button"

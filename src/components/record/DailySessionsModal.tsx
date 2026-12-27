@@ -13,9 +13,12 @@ import {
   Moon,
   Star,
   Brain,
-  Wind
+  Wind,
+  CalendarDays,
+  List,
 } from 'lucide-react';
 import { StudySession, Dungeon, MajorDungeon, RewardCard, AppState, Tag } from '../../types';
+import type { LedgerNavigationTarget } from '../../lib/ledgerUtils';
 import { cn, getSessionEffectiveMinutes, getSessionStartTime, getSessionEndTime } from '../../lib/utils';
 import { format, parseISO } from 'date-fns';
 import { createPortal } from 'react-dom';
@@ -61,6 +64,7 @@ interface DailySessionsModalProps {
   onUpdateTags?: (tags: Tag[]) => void;
   locations?: string[];
   locationIcons?: Record<string, string>;
+  onOpenLedger?: (target: LedgerNavigationTarget) => void;
 }
 
 export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
@@ -79,7 +83,8 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
   tags = [],
   onUpdateTags: _onUpdateTags,
   locations,
-  locationIcons
+  locationIcons,
+  onOpenLedger
 }) => {
   const [editingSession, setEditingSession] = useState<StudySession | null>(null);
   const [viewingRewardName, setViewingRewardName] = useState<string | null>(null);
@@ -202,7 +207,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="absolute inset-0 bg-black/60 backdrop-blur-md"
+        className="absolute inset-0 bg-black/60"
       />
       
       <motion.div
@@ -212,7 +217,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
         className="relative w-full max-w-4xl bg-slate-900 border border-slate-700/50 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Header */}
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between bg-slate-900/50 backdrop-blur-sm sticky top-0 z-10">
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between bg-slate-900 sticky top-0 z-10">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-400 border border-indigo-500/20 shadow-lg shadow-indigo-500/5">
               <Calendar size={24} />
@@ -237,12 +242,44 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
               </p>
             </div>
           </div>
-          <button 
-            onClick={onClose}
-            className="p-2 hover:bg-slate-800 rounded-xl text-slate-500 hover:text-slate-100 transition-all active:scale-95 cursor-pointer"
-          >
-            <X size={24} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {date && !sessionFilter && onOpenLedger && (
+              <div className="hidden sm:flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dateStr = format(date, 'yyyy-MM-dd');
+                    onClose();
+                    onOpenLedger({ dateStr, subView: 'calendar' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Open this day in Ledger Calendar"
+                >
+                  <CalendarDays size={13} className="ld-indigo" />
+                  <span>Ledger Calendar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dateStr = format(date, 'yyyy-MM-dd');
+                    onClose();
+                    onOpenLedger({ dateStr, subView: 'entries' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Open this day in Ledger List"
+                >
+                  <List size={13} className="ld-indigo" />
+                  <span>List</span>
+                </button>
+              </div>
+            )}
+            <button 
+              onClick={onClose}
+              className="p-2 hover:bg-slate-800 rounded-xl text-slate-500 hover:text-slate-100 transition-all active:scale-95 cursor-pointer"
+            >
+              <X size={24} />
+            </button>
+          </div>
         </div>
 
         {/* Content */}
@@ -435,7 +472,7 @@ export const DailySessionsModal: React.FC<DailySessionsModalProps> = ({
       {/* Reward Detail Over Modal */}
       <AnimatePresence>
         {viewingRewardName && (
-          <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md" onClick={() => setViewingRewardName(null)}>
+          <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/60"onClick={() => setViewingRewardName(null)}>
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}

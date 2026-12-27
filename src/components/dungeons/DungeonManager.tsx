@@ -1189,7 +1189,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm isolate"
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 isolate"
           >
             <motion.div
               initial={{ scale: 0.95, y: 20 }}
@@ -2004,7 +2004,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
 
       {/* Multi-Select Batch Operations Bar */}
       {isEditMode && selectedIds.length > 0 && (
-        <div className="sticky top-2 z-40 bg-slate-900/95 backdrop-blur-md border border-indigo-500/40 rounded-2xl p-3 shadow-2xl flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky top-2 z-40 bg-slate-900 border border-indigo-500/40 rounded-2xl p-3 shadow-2xl flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 text-xs font-bold border border-indigo-500/30">
               {selectedIds.length} Selected

@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Stats } from './Stats';
 import { AppState, Dungeon, MajorDungeon, StudySession } from '../../types';
+import type { LedgerNavigationTarget } from '../../lib/ledgerUtils';
 
 interface StatsViewProps {
   state: AppState;
@@ -18,6 +19,7 @@ interface StatsViewProps {
   setShowStartOfDayModal?: (val: string | boolean) => void;
   /** Opens the journal as its own full-screen page. */
   onOpenJournalPage?: (dateStr?: string) => void;
+  onOpenLedger?: (target: LedgerNavigationTarget) => void;
 }
 
 export const StatsView: React.FC<StatsViewProps> = ({ 
@@ -33,7 +35,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
   dungeons,
   majorDungeons,
   setShowStartOfDayModal,
-  onOpenJournalPage
+  onOpenJournalPage,
+  onOpenLedger
 }) => {
   return (
     <div className="w-full p-4 sm:p-6 lg:p-8">
@@ -60,6 +63,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               majorDungeons={majorDungeons}
               _setShowStartOfDayModal={setShowStartOfDayModal}
               onOpenJournal={(dateStr) => onOpenJournalPage?.(dateStr)}
+              onOpenLedger={onOpenLedger}
             />
           </motion.div>
         )}

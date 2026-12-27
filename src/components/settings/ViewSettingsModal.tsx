@@ -36,7 +36,7 @@ export const ViewSettingsModal: React.FC<ViewSettingsModalProps> = ({
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 backdrop-blur-md m-0 p-0">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 m-0 p-0">
       <div className="fixed inset-0" onClick={onClose} />
 
       <motion.div

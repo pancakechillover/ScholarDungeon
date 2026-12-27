@@ -152,7 +152,7 @@ export const RoutineDetailModal: React.FC<RoutineDetailModalProps> = ({
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/60 z-[110] flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

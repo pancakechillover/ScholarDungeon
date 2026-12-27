@@ -12,7 +12,9 @@ import {
   layoutOverlapBlocks,
   mergeLedgerEntries,
   moveCalendarEntry,
+  resolveEditedBlockTimeRange,
   shiftCalendarAnchor,
+  snapCalendarResizeEdge,
   updateCalendarEntryRange,
   type CalendarBlockSlice,
 } from '../src/lib/ledgerCalendar';
@@ -520,5 +522,173 @@ test('filterEntriesForCalendarWindow prunes outside entries while preserving ove
     ['before', 'inside']
   );
 });
+
+test('snapCalendarResizeEdge prioritizes adjacent block edges over ±5m grid and falls back when far away', () => {
+  const upperEndMs = new Date(2026, 11, 10, 9, 47, 18, 0).getTime();
+  const targetStartMs = new Date(2026, 11, 10, 10, 0, 0, 0).getTime();
+  const targetEndMs = new Date(2026, 11, 10, 11, 0, 0, 0).getTime();
+  const lowerStartMs = new Date(2026, 11, 10, 11, 13, 42, 0).getTime();
+
+  const entries: LedgerEntry[] = [
+    makeEntry({
+      id: 'upper',
+      startedAt: new Date(2026, 11, 10, 9, 0, 0, 0).toISOString(),
+      endedAt: new Date(upperEndMs).toISOString(),
+    }),
+    makeEntry({
+      id: 'target',
+      startedAt: new Date(targetStartMs).toISOString(),
+      endedAt: new Date(targetEndMs).toISOString(),
+    }),
+    makeEntry({
+      id: 'lower',
+      startedAt: new Date(lowerStartMs).toISOString(),
+      endedAt: new Date(2026, 11, 10, 12, 0, 0, 0).toISOString(),
+    }),
+    makeEntry({
+      id: 'other_day',
+      settlementDate: '2026-12-11',
+      startedAt: new Date(2026, 11, 11, 9, 55, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 11, 10, 30, 0, 0).toISOString(),
+    }),
+  ];
+
+  // Dragging top edge upward ~10min (raw ~09:50) at 60px/hr (threshold = 14min) snaps magnetically to 09:47:18
+  const topSnap = snapCalendarResizeEdge({
+    entries,
+    entryId: 'target',
+    edge: 'top',
+    origStartMs: targetStartMs,
+    origEndMs: targetEndMs,
+    deltaY: -10,
+    pxPerHour: 60,
+    snapStepMin: 5,
+  });
+  assert.equal(topSnap.snappedToNeighbor, true);
+  assert.equal(topSnap.snappedMs, upperEndMs);
+  assert.equal(topSnap.neighborEdgeMs, upperEndMs);
+
+  // Dragging bottom edge downward ~10min (raw ~11:10) snaps magnetically to 11:13:42 instead of 11:10
+  const bottomSnap = snapCalendarResizeEdge({
+    entries,
+    entryId: 'target',
+    edge: 'bottom',
+    origStartMs: targetStartMs,
+    origEndMs: targetEndMs,
+    deltaY: 10,
+    pxPerHour: 60,
+    snapStepMin: 5,
+  });
+  assert.equal(bottomSnap.snappedToNeighbor, true);
+  assert.equal(bottomSnap.snappedMs, lowerStartMs);
+  assert.equal(bottomSnap.neighborEdgeMs, lowerStartMs);
+
+  // Dragging top edge down 25px (to ~10:25, far from both neighbors and other-day blocks) falls back to ±5m grid
+  const gridFallback = snapCalendarResizeEdge({
+    entries,
+    entryId: 'target',
+    edge: 'top',
+    origStartMs: targetStartMs,
+    origEndMs: targetEndMs,
+    deltaY: 25,
+    pxPerHour: 60,
+    snapStepMin: 5,
+  });
+  assert.equal(gridFallback.snappedToNeighbor, false);
+  assert.equal(gridFallback.neighborEdgeMs, null);
+  assert.equal(gridFallback.snappedMs, new Date(2026, 11, 10, 10, 25, 0, 0).getTime());
+
+  // updateCalendarEntryRange preserves the exact neighbor-aligned timestamp (0ms gap)
+  const updated = updateCalendarEntryRange(entries, 'target', upperEndMs, targetEndMs);
+  const updatedTarget = updated.find((e) => e.id === 'target')!;
+  assert.equal(new Date(updatedTarget.startedAt).getTime(), upperEndMs);
+});
+
+test('resolveEditedBlockTimeRange never teleports +/- 1 day when crossing axisStartHour or midnight', () => {
+  const nightOwlTs = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+
+  // Editing 03:38–09:17 -> 04:10–09:17 stays on Dec 25 (no -1 day teleport)
+  const crossForward = resolveEditedBlockTimeRange(
+    new Date(2026, 11, 25, 3, 38, 0, 0).toISOString(),
+    new Date(2026, 11, 25, 9, 17, 0, 0).toISOString(),
+    '04:10',
+    '09:17',
+    nightOwlTs
+  )!;
+  assert.equal(new Date(crossForward.startMs).getDate(), 25);
+  assert.equal(new Date(crossForward.startMs).getHours(), 4);
+  assert.equal(new Date(crossForward.endMs!).getDate(), 25);
+  assert.equal(new Date(crossForward.endMs!).getHours(), 9);
+
+  // Editing 04:10–09:17 -> 03:50–09:17 stays on Dec 25 (no +1 day teleport)
+  const crossBack = resolveEditedBlockTimeRange(
+    new Date(2026, 11, 25, 4, 10, 0, 0).toISOString(),
+    new Date(2026, 11, 25, 9, 17, 0, 0).toISOString(),
+    '03:50',
+    '09:17',
+    nightOwlTs
+  )!;
+  assert.equal(new Date(crossBack.startMs).getDate(), 25);
+  assert.equal(new Date(crossBack.startMs).getHours(), 3);
+  assert.equal(new Date(crossBack.endMs!).getDate(), 25);
+
+  // Editing 00:15–08:00 -> 23:45–08:00 moves start to Dec 24 23:45 and keeps end on Dec 25 08:00
+  const crossMidnightBack = resolveEditedBlockTimeRange(
+    new Date(2026, 11, 25, 0, 15, 0, 0).toISOString(),
+    new Date(2026, 11, 25, 8, 0, 0, 0).toISOString(),
+    '23:45',
+    '08:00',
+    nightOwlTs
+  )!;
+  assert.equal(new Date(crossMidnightBack.startMs).getDate(), 24);
+  assert.equal(new Date(crossMidnightBack.startMs).getHours(), 23);
+  assert.equal(new Date(crossMidnightBack.endMs!).getDate(), 25);
+  assert.equal(new Date(crossMidnightBack.endMs!).getHours(), 8);
+
+  // Moving a morning daytime block 09:00–10:00 to 22:00–23:00 stays on Dec 25
+  const sameDayEvening = resolveEditedBlockTimeRange(
+    new Date(2026, 11, 25, 9, 0, 0, 0).toISOString(),
+    new Date(2026, 11, 25, 10, 0, 0, 0).toISOString(),
+    '22:00',
+    '23:00',
+    nightOwlTs
+  )!;
+  assert.equal(new Date(sameDayEvening.startMs).getDate(), 25);
+  assert.equal(new Date(sameDayEvening.startMs).getHours(), 22);
+  assert.equal(new Date(sameDayEvening.endMs!).getDate(), 25);
+  assert.equal(new Date(sameDayEvening.endMs!).getHours(), 23);
+});
+
+test('updateCalendarEntryRange keeps closed sleep blocks on their wake-up settlementDate', () => {
+  const nightOwlTs = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+  const sleepBlock = makeEntry({
+    id: 'slp_cal',
+    settlementDate: '2026-12-25',
+    startedAt: new Date(2026, 11, 25, 3, 38, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 25, 9, 17, 0, 0).toISOString(),
+    event: 'Sleep',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point',
+  });
+  const resized = updateCalendarEntryRange(
+    [sleepBlock],
+    'slp_cal',
+    new Date(2026, 11, 25, 3, 15, 0, 0).getTime(),
+    new Date(2026, 11, 25, 9, 30, 0, 0).getTime(),
+    nightOwlTs,
+    DEFAULT_LEDGER_CATEGORIES
+  );
+  assert.equal(resized[0].settlementDate, '2026-12-25');
+});
+
+
 
 

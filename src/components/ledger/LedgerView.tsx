@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { format, addDays, subDays, parseISO } from 'date-fns';
 import {
   Plus,
-  Play,
   Scissors,
   Trash2,
   Upload,
@@ -24,6 +23,7 @@ import {
   GitMerge,
   Coffee,
   Target,
+  AlertTriangle,
 } from 'lucide-react';
 import { TimelineIcon } from '../icons/TimelineIcon';
 import type {
@@ -47,24 +47,34 @@ import { computeTagUsage, createTagRegistryMigrator } from '../../lib/tagRegistr
 import { useTimerStore } from '../../hooks/useTimerStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import {
+  applyRematchUnclassifiedLedgerEntries,
+  buildListPointIso,
   buildLiveTimerLedgerEntries,
   buildPointIso,
   computeDayLedgerStats,
+  detectLedgerDayAnomalies,
   formatIsoToHHMM,
   formatMinutesCompact,
   getActiveLedgerCategories,
   getEntryDurationMinutes,
+  getLedgerEntrySettlementDate,
   getOpenLedgerEntryCutoffMs,
   getSettlementDayStartHour,
+  getTrailingEndAnchor,
   inferCategoryAndTagFromEvent,
   insertPointEntry,
   isLiveTimerLedgerEntry,
   isOpenLedgerEntryLive,
+  isSleepCategoryId,
   parseClockInput,
   resolveCategoryFromTag,
+  resolveSleepStartIsoBeforeEnd,
   sortLedgerEntries,
   splitLedgerEntryIntoParts,
+  updateEntryEndTime,
   updatePointStartTime,
+  type LedgerChainAnomaly,
+  type LedgerNavigationRequest,
 } from '../../lib/ledgerUtils';
 import { cn, getSettlementDay, getSessionUnitMinutes } from '../../lib/utils';
 import {
@@ -85,11 +95,14 @@ import {
   updateCalendarEntryRange,
   type CalendarRangeMode,
 } from '../../lib/ledgerCalendar';
-import { LedgerCalendarView } from './LedgerCalendarView';
 import { LiveTimerControlPopover } from './LiveTimerControlPopover';
+import { LedgerListRow, type LedgerListRowActions } from './LedgerListRow';
 import type { AnalyticsRangeKey } from './LedgerAnalyticsPanel';
 import { createPreloadedComponent } from '../../lib/preloaded';
 
+const LedgerCalendarView = createPreloadedComponent<any>(() =>
+  import('./LedgerCalendarView').then((m) => ({ default: m.LedgerCalendarView }))
+);
 const TagRegistryModal = createPreloadedComponent<any>(() =>
   import('../common/TagRegistryModal').then((m) => ({ default: m.TagRegistryModal }))
 );
@@ -198,6 +211,7 @@ interface LedgerViewProps {
   }) => void;
   onImportLedgerEntries?: (nextEntries: LedgerEntry[]) => void;
   onRestoreUndoSnapshot?: (prevEntries: LedgerEntry[], prevHistory?: StudySession[]) => void;
+  navigationRequest?: LedgerNavigationRequest | null;
 }
 
 interface SplitDraftSegment {
@@ -241,13 +255,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   onResumeEntry,
   onImportLedgerEntries,
   onRestoreUndoSnapshot,
+  navigationRequest,
 }) => {
 
-  useEffect(() => {
-    LedgerAnalyticsPanel.preload();
-    LedgerImportModal.preload();
-    TagRegistryModal.preload();
-  }, []);
   const todayStr = useMemo(
     () => getSettlementDay(new Date(), state.timeSettings),
     [state.timeSettings]
@@ -311,7 +321,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   // Quick-add point state
   const [newTimeInput, setNewTimeInput] = useState<string>(() => format(new Date(), 'HH:mm'));
   const [newEventInput, setNewEventInput] = useState<string>('');
+  const newTimeInputRef = useRef<HTMLInputElement | null>(null);
   const newEventInputRef = useRef<HTMLInputElement | null>(null);
+  const trailingEventInputRef = useRef<HTMLInputElement | null>(null);
   const [newCatId, setNewCatId] = useState<string | null>(null);
   const [newTagId, setNewTagId] = useState<string | undefined>(undefined);
   const [newOutputInput, setNewOutputInput] = useState<string>('');
@@ -332,6 +344,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [editingNoteVal, setEditingNoteVal] = useState<string>('');
   const [editingOutputRowId, setEditingOutputRowId] = useState<string | null>(null);
   const [editingOutputVal, setEditingOutputVal] = useState<string>('');
+  const [editingTrailingCell, setEditingTrailingCell] = useState<'time' | 'event' | null>(null);
+  const [editingTrailingTimeVal, setEditingTrailingTimeVal] = useState<string>('');
+  const [editingTrailingEventVal, setEditingTrailingEventVal] = useState<string>('');
+  const [fillingGapAfterId, setFillingGapAfterId] = useState<string | null>(null);
+  const [fillingGapVal, setFillingGapVal] = useState<string>('');
+  const pendingFillGapAfterIdRef = useRef<string | null>(null);
+  const lastHandledNavNonceRef = useRef<number | null>(null);
   const skipInlineBlurRef = useRef(false);
   const [rowPicker, setRowPicker] = useState<{ entryId: string; anchor: HTMLElement } | null>(null);
   const [rowKindPicker, setRowKindPicker] = useState<{ entryId: string; anchor: HTMLElement } | null>(null);
@@ -459,15 +478,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
   const tagRegistryUsage = useMemo(
-    () => computeTagUsage({
+    () =>
+      showCatManager
+        ? computeTagUsage({
+            majorDungeons,
+            dungeons,
+            todayTodos: state.todayTodos,
+            history: state.history,
+            ledgerEntries: state.ledgerEntries,
+            ledgerFavorites: state.ledgerFavorites,
+          })
+        : {},
+    [
+      showCatManager,
       majorDungeons,
       dungeons,
-      todayTodos: state.todayTodos,
-      history: state.history,
-      ledgerEntries: state.ledgerEntries,
-      ledgerFavorites: state.ledgerFavorites,
-    }),
-    [majorDungeons, dungeons, state.todayTodos, state.history, state.ledgerEntries, state.ledgerFavorites]
+      state.todayTodos,
+      state.history,
+      state.ledgerEntries,
+      state.ledgerFavorites,
+    ]
   );
   const dungeonNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -477,11 +507,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   }, [dungeons, majorDungeons]);
   const resolvedAnalyticsEntries = useMemo(
     () =>
-      entries.map((e) => {
-        const boundName = e.dungeonId ? dungeonNameMap.get(e.dungeonId) : undefined;
-        return boundName ? { ...e, event: boundName } : e;
-      }),
-    [entries, dungeonNameMap]
+      subView === 'analytics'
+        ? entries.map((e) => {
+            const boundName = e.dungeonId ? dungeonNameMap.get(e.dungeonId) : undefined;
+            return boundName ? { ...e, event: boundName } : e;
+          })
+        : [],
+    [subView, entries, dungeonNameMap]
   );
 
   const dayEntries = useMemo(
@@ -497,12 +529,49 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     [displayEntries, selectedDate, state.timeSettings]
   );
 
-  // Clear row selection when switching days or leaving list view
+  // Apply external jump requests (e.g. from End of the Day gap audit or Stats)
+  useEffect(() => {
+    if (!navigationRequest || navigationRequest.nonce === lastHandledNavNonceRef.current) return;
+    lastHandledNavNonceRef.current = navigationRequest.nonce;
+    if (isValidDateStr(navigationRequest.dateStr)) {
+      setSelectedDate(navigationRequest.dateStr);
+    }
+    const targetSubView: LedgerSubView = navigationRequest.subView || 'entries';
+    setSubView(targetSubView);
+    if (navigationRequest.highlightEntryId || navigationRequest.openFillGapForEntryId) {
+      setListFilterCat('all');
+      setListSearch('');
+      setListOnlyMissingOutput(false);
+      setListOnlyUnbound(false);
+    }
+    if (navigationRequest.openFillGapForEntryId && targetSubView === 'entries') {
+      pendingFillGapAfterIdRef.current = navigationRequest.openFillGapForEntryId;
+      setFillingGapAfterId(navigationRequest.openFillGapForEntryId);
+      setFillingGapVal('');
+    }
+    if (navigationRequest.highlightEntryId && targetSubView === 'entries') {
+      const targetId = navigationRequest.highlightEntryId;
+      setHighlightedEntryId(targetId);
+      window.setTimeout(() => {
+        setHighlightedEntryId((cur) => (cur === targetId ? null : cur));
+      }, 2800);
+    }
+  }, [navigationRequest]);
+
+  // Clear row selection and inline editors when switching days or leaving list view
   useEffect(() => {
     setSelectedRowIds(new Set());
     lastSelectedRowIdRef.current = null;
     setBulkCatAnchor(null);
     setRowKindPicker(null);
+    setEditingTrailingCell(null);
+    if (pendingFillGapAfterIdRef.current && subView === 'entries') {
+      setFillingGapAfterId(pendingFillGapAfterIdRef.current);
+      setFillingGapVal('');
+      pendingFillGapAfterIdRef.current = null;
+    } else {
+      setFillingGapAfterId(null);
+    }
   }, [selectedDate, subView]);
 
   const normalizedListSearch = listSearch.trim().toLowerCase();
@@ -562,6 +631,63 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const effectiveNowMs = hasActiveTimer ? liveNowMs : Date.now();
 
+  const nextDayFirstStartMs = useMemo(() => {
+    const parsed = parseISO(selectedDate);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const nextDayStr = format(addDays(parsed, 1), 'yyyy-MM-dd');
+    let earliest: number | null = null;
+    for (const e of displayEntries) {
+      const effectiveDay =
+        e.settlementDate ||
+        (e.startedAt ? getSettlementDay(new Date(e.startedAt), state.timeSettings) : '');
+      if (effectiveDay !== nextDayStr) continue;
+      const ms = new Date(e.startedAt).getTime();
+      if (Number.isFinite(ms) && (earliest === null || ms < earliest)) {
+        earliest = ms;
+      }
+    }
+    return earliest;
+  }, [displayEntries, selectedDate, state.timeSettings]);
+
+  const trailingEndAnchor = useMemo(
+    () =>
+      getTrailingEndAnchor(dayEntries, selectedDate, {
+        timeSettings: state.timeSettings,
+        categories,
+        nextDayFirstStartMs,
+      }),
+    [dayEntries, selectedDate, state.timeSettings, categories, nextDayFirstStartMs]
+  );
+
+  const showTrailingEndAnchor = Boolean(
+    trailingEndAnchor &&
+      filteredDayEntries.length > 0 &&
+      filteredDayEntries[filteredDayEntries.length - 1].id === trailingEndAnchor.sourceEntryId
+  );
+
+  const dayAnomalies = useMemo(
+    () => detectLedgerDayAnomalies(dayEntries, effectiveNowMs, state.timeSettings),
+    [dayEntries, effectiveNowMs, state.timeSettings]
+  );
+
+  const dayGapSummary = useMemo(() => {
+    let gapCount = 0;
+    let totalGapMinutes = 0;
+    let overlapCount = 0;
+    let firstGapEntryId: string | null = null;
+    for (const anomaly of dayAnomalies.values()) {
+      if (anomaly.kind === 'gap') {
+        gapCount += 1;
+        totalGapMinutes += anomaly.diffMinutes;
+        if (!firstGapEntryId) firstGapEntryId = anomaly.afterEntryId;
+      } else {
+        overlapCount += 1;
+        if (!firstGapEntryId) firstGapEntryId = anomaly.afterEntryId;
+      }
+    }
+    return { gapCount, totalGapMinutes, overlapCount, firstGapEntryId };
+  }, [dayAnomalies]);
+
   const dayStats = useMemo(
     () =>
       computeDayLedgerStats(
@@ -592,34 +718,66 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     const [y, m, d] = selectedDate.split('-').map(Number);
     const midnightMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
 
-    return dayEntries
-      .map((e) => {
-        const sMs = new Date(e.startedAt).getTime();
-        const mins = getEntryDurationMinutes(e, effectiveNowMs, state.timeSettings);
-        if (mins <= 0) return null;
-        let offsetMin = (sMs - midnightMs) / 60_000;
-        while (offsetMin < 0) offsetMin += 1440;
-        if (offsetMin >= 1440) offsetMin = offsetMin % 1440;
-        const clamped = Math.min(mins, 1440 - offsetMin);
-        const cat = e.categoryId ? catMap.get(e.categoryId) : undefined;
-        const hex = getCalendarTone(cat?.color).bar;
-        const dimmed =
-          listFilterCat !== 'all' &&
-          (listFilterCat === 'untagged' ? Boolean(e.categoryId) : e.categoryId !== listFilterCat);
-        const boundName = e.dungeonId ? dungeonNameMap.get(e.dungeonId) : undefined;
-        return {
-          id: e.id,
-          leftPct: (offsetMin / 1440) * 100,
-          widthPct: Math.max(0.45, (clamped / 1440) * 100),
+    const segments: Array<{
+      id: string;
+      leftPct: number;
+      widthPct: number;
+      hex: string;
+      dimmed: boolean;
+      span: string;
+      event: string;
+      mins: number;
+      catName: string;
+    }> = [];
+
+    for (const e of dayEntries) {
+      const sMs = new Date(e.startedAt).getTime();
+      const mins = getEntryDurationMinutes(e, effectiveNowMs, state.timeSettings);
+      if (mins <= 0) continue;
+      let offsetMin = (sMs - midnightMs) / 60_000;
+      while (offsetMin < 0) offsetMin += 1440;
+      if (offsetMin >= 1440) offsetMin = offsetMin % 1440;
+
+      const cat = e.categoryId ? catMap.get(e.categoryId) : undefined;
+      const hex = getCalendarTone(cat?.color).bar;
+      const dimmed =
+        listFilterCat !== 'all' &&
+        (listFilterCat === 'untagged' ? Boolean(e.categoryId) : e.categoryId !== listFilterCat);
+      const boundName = e.dungeonId ? dungeonNameMap.get(e.dungeonId) : undefined;
+      const span = `${formatIsoToHHMM(e.startedAt)}–${formatIsoToHHMM(e.endedAt)}`;
+      const eventName = boundName || e.event;
+      const catName = cat ? cat.name : 'Uncategorized';
+
+      const firstPart = Math.min(mins, 1440 - offsetMin);
+      segments.push({
+        id: e.id,
+        leftPct: (offsetMin / 1440) * 100,
+        widthPct: Math.max(0.45, (firstPart / 1440) * 100),
+        hex,
+        dimmed,
+        span,
+        event: eventName,
+        mins,
+        catName,
+      });
+
+      const overflow = Math.min(mins - firstPart, 1440);
+      if (overflow > 0.5) {
+        segments.push({
+          id: `${e.id}__wrap`,
+          leftPct: 0,
+          widthPct: Math.max(0.45, (overflow / 1440) * 100),
           hex,
           dimmed,
-          span: `${formatIsoToHHMM(e.startedAt)}–${formatIsoToHHMM(e.endedAt)}`,
-          event: boundName || e.event,
+          span,
+          event: eventName,
           mins,
-          catName: cat ? cat.name : 'Uncategorized',
-        };
-      })
-      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+          catName,
+        });
+      }
+    }
+
+    return segments;
   }, [dayEntries, selectedDate, catMap, dungeonNameMap, listFilterCat, state.timeSettings, effectiveNowMs]);
 
   const showToast = (msg: string) => {
@@ -796,14 +954,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     range?: { startMs: number; endMs: number | undefined }
   ) => {
     commitEntriesWithUndo('Edited time block', (prev) => {
-      const patched = prev.map((e) => (e.id === entryId ? { ...e, ...patch } : e));
+      const patched = prev.map((e) => {
+        if (e.id !== entryId) return e;
+        const nextEntry: LedgerEntry = { ...e, ...patch };
+        if ('categoryId' in patch && nextEntry.endedAt) {
+          nextEntry.settlementDate = getLedgerEntrySettlementDate(
+            nextEntry,
+            categories,
+            state.timeSettings
+          );
+        }
+        return nextEntry;
+      });
       if (!range) return patched;
       return updateCalendarEntryRange(
         patched,
         entryId,
         range.startMs,
         range.endMs,
-        state.timeSettings
+        state.timeSettings,
+        categories
       );
     });
   };
@@ -814,13 +984,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     newEndMs: number | undefined
   ) => {
     commitEntriesWithUndo('Resized time block', (prev) =>
-      updateCalendarEntryRange(prev, entryId, newStartMs, newEndMs, state.timeSettings)
+      updateCalendarEntryRange(prev, entryId, newStartMs, newEndMs, state.timeSettings, categories)
     );
   };
 
   const handleMoveCalendarEntry = (entryId: string, newStartMs: number) => {
     commitEntriesWithUndo('Moved time block', (prev) =>
-      moveCalendarEntry(prev, entryId, newStartMs, state.timeSettings)
+      moveCalendarEntry(prev, entryId, newStartMs, state.timeSettings, categories)
     );
   };
 
@@ -839,13 +1009,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       createCalendarIntervalEntry(prev, {
         ...draft,
         timeSettings: state.timeSettings,
+        categories,
       }).entries
     );
   };
 
   const handleDuplicateEntry = (entryId: string) => {
     commitEntriesWithUndo('Duplicated time block', (prev) => {
-      const res = duplicateCalendarEntry(prev, entryId, Date.now(), state.timeSettings);
+      const res = duplicateCalendarEntry(prev, entryId, Date.now(), state.timeSettings, categories);
       return res.created ? res.entries : prev;
     });
   };
@@ -854,7 +1025,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     if (targetIds.length < 2) return;
     const count = targetIds.length;
     commitEntriesWithUndo(`Merged ${count} blocks`, (prev) => {
-      const res = mergeLedgerEntries(prev, targetIds, state.timeSettings);
+      const res = mergeLedgerEntries(prev, targetIds, state.timeSettings, categories);
       return res.merged ? res.entries : prev;
     });
     setSelectedRowIds(new Set());
@@ -878,9 +1049,18 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     commitEntriesWithUndo(
       `Classified ${count} ${count === 1 ? 'entry' : 'entries'}`,
       (prev) =>
-        prev.map((e) =>
-          ids.has(e.id) ? { ...e, categoryId: next.categoryId, tagId: next.tagId } : e
-        )
+        prev.map((e) => {
+          if (!ids.has(e.id)) return e;
+          const updated: LedgerEntry = { ...e, categoryId: next.categoryId, tagId: next.tagId };
+          if (updated.endedAt) {
+            updated.settlementDate = getLedgerEntrySettlementDate(
+              updated,
+              categories,
+              state.timeSettings
+            );
+          }
+          return updated;
+        })
     );
     setBulkCatAnchor(null);
   };
@@ -957,6 +1137,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       return;
     }
     skipInlineBlurRef.current = false;
+    setEditingTrailingCell(null);
     setEditingTimeRowId(cell === 'time' ? entry.id : null);
     if (cell === 'time') setEditingTimeVal(formatIsoToHHMM(entry.startedAt));
     setEditingEventRowId(cell === 'event' ? entry.id : null);
@@ -972,6 +1153,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setEditingEventRowId(null);
     setEditingNoteRowId(null);
     setEditingOutputRowId(null);
+    setEditingTrailingCell(null);
   };
 
   const commitInlineTextEdit = (
@@ -1038,6 +1220,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         continue;
       }
       focusListCell(targetEntry, targetCell);
+      return;
+    }
+    if (dir > 0 && showTrailingEndAnchor && trailingEndAnchor) {
+      clearListCellEditing();
+      skipInlineBlurRef.current = false;
+      setEditingTrailingCell('time');
+      setEditingTrailingTimeVal(formatIsoToHHMM(trailingEndAnchor.endedAtIso));
       return;
     }
     clearListCellEditing();
@@ -1108,10 +1297,33 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     return single ? { kind: 'point', start: single } : null;
   };
 
-  const handleAddPoint = () => {
+  const focusNewTimeInput = () => {
+    window.requestAnimationFrame(() => {
+      const el = newTimeInputRef.current;
+      if (!el) return;
+      el.focus();
+      el.select();
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+
+  const focusTrailingEventInput = () => {
+    skipInlineBlurRef.current = false;
+    setEditingTrailingCell('event');
+    setEditingTrailingEventVal('');
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const el = trailingEventInputRef.current;
+        if (!el) return;
+        el.focus();
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+  };
+
+  const handleAddPoint = (options?: { continueKeyboardFlow?: boolean }) => {
     const selectedExpeditionName = newExpeditionId ? dungeonNameMap.get(newExpeditionId) || '' : '';
     const eventText = newEventInput.trim() || selectedExpeditionName;
-    if (!eventText) return;
 
     const rawTime = newTimeInput.trim();
     const parsedInput = rawTime
@@ -1121,7 +1333,40 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       showToast('Invalid time format. Use HH:mm or HH:mm–HH:mm.');
       return;
     }
-    const lastOnDay = [...dayEntries].reverse().find((e) => !e.isPause);
+
+    // Blank task name + valid single time closes an open non-live trailing entry
+    if (!eventText) {
+      if (parsedInput.kind === 'point' && dayEntries.length > 0) {
+        const lastOnDay = dayEntries[dayEntries.length - 1];
+        if (!lastOnDay.endedAt && !isLiveTimerLedgerEntry(lastOnDay)) {
+          let closeIso = buildListPointIso(selectedDate, parsedInput.start, {
+            timeSettings: state.timeSettings,
+            existingDayEntries: dayEntries,
+            referenceStartedAtIso: lastOnDay.startedAt,
+          });
+          const lastStartMs = new Date(lastOnDay.startedAt).getTime();
+          if (new Date(closeIso).getTime() <= lastStartMs) {
+            closeIso = buildPointIso(selectedDate, parsedInput.start, lastOnDay.startedAt, dayStartHour);
+          }
+          if (new Date(closeIso).getTime() <= lastStartMs) {
+            showToast('End time must be after the previous entry start time.');
+            return;
+          }
+          commitEntriesWithUndo('Closed open entry', (prev) =>
+            updateEntryEndTime(prev, lastOnDay.id, closeIso, {
+              categories,
+              timeSettings: state.timeSettings,
+            })
+          );
+          setNewTimeInput(format(new Date(), 'HH:mm'));
+          if (options?.continueKeyboardFlow) {
+            focusTrailingEventInput();
+          }
+          return;
+        }
+      }
+      return;
+    }
 
     let resolvedCatId: string | null = newCatId;
     let resolvedTagId: string | undefined = newTagId;
@@ -1135,7 +1380,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     }
 
     if (parsedInput.kind === 'range') {
-      const startIso = buildPointIso(selectedDate, parsedInput.start, lastOnDay?.startedAt, dayStartHour);
+      const startIso = buildListPointIso(selectedDate, parsedInput.start, {
+        timeSettings: state.timeSettings,
+        existingDayEntries: dayEntries,
+      });
       const endIso = buildPointIso(selectedDate, parsedInput.end, startIso, dayStartHour);
       const startMs = new Date(startIso).getTime();
       let endMs = new Date(endIso).getTime();
@@ -1161,28 +1409,31 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         return;
       }
 
-      updateEntries(
-        (prev) =>
-          createCalendarIntervalEntry(prev, {
-            startMs,
-            endMs,
-            event: eventText,
-            categoryId: resolvedCatId,
-            tagId: resolvedTagId,
-            dungeonId: newEntryKind === 'focus' ? newExpeditionId || undefined : undefined,
-            output: newOutputInput.trim() || undefined,
-            entryKind: newEntryKind,
-            timeSettings: state.timeSettings,
-          }).entries
+      commitEntriesWithUndo('Added time interval', (prev) =>
+        createCalendarIntervalEntry(prev, {
+          startMs,
+          endMs,
+          event: eventText,
+          categoryId: resolvedCatId,
+          tagId: resolvedTagId,
+          dungeonId: newEntryKind === 'focus' ? newExpeditionId || undefined : undefined,
+          output: newOutputInput.trim() || undefined,
+          entryKind: newEntryKind,
+          timeSettings: state.timeSettings,
+          categories,
+        }).entries
       );
       showToast(`Added interval ${parsedInput.start}–${parsedInput.end}`);
     } else {
-      const startedAt = buildPointIso(selectedDate, parsedInput.start, lastOnDay?.startedAt, dayStartHour);
+      const startedAt = buildListPointIso(selectedDate, parsedInput.start, {
+        timeSettings: state.timeSettings,
+        existingDayEntries: dayEntries,
+      });
       const kindPatch = buildLedgerEntryKindPatch(
         { source: 'point', isPause: undefined, dungeonId: newExpeditionId || undefined },
         newEntryKind
       );
-      updateEntries((prev) =>
+      commitEntriesWithUndo('Added time point', (prev) =>
         insertPointEntry(
           prev,
           {
@@ -1196,7 +1447,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             source: 'point',
             ...kindPatch,
           },
-          state.timeSettings
+          state.timeSettings,
+          categories
         ).entries
       );
     }
@@ -1210,21 +1462,165 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setNewCatId(null);
     setNewTagId(undefined);
     setShowNewCatPicker(false);
-    setNewTimeInput(format(new Date(), 'HH:mm'));
+    setNewTimeInput(
+      parsedInput.kind === 'range' ? parsedInput.end : format(new Date(), 'HH:mm')
+    );
+
+    if (options?.continueKeyboardFlow) {
+      if (parsedInput.kind === 'range') {
+        focusTrailingEventInput();
+      } else {
+        focusNewTimeInput();
+      }
+    }
   };
 
   const handleCommitTimeEdit = (entry: LedgerEntry) => {
     const parsed = parseClockInput(editingTimeVal);
     setEditingTimeRowId(null);
     if (!parsed) return;
-    const idx = dayEntries.findIndex((e) => e.id === entry.id);
-    const prevIso = idx > 0 ? dayEntries[idx - 1].startedAt : undefined;
-    const nextIso = buildPointIso(entry.settlementDate, parsed, prevIso, dayStartHour);
-    updateEntries((prev) => updatePointStartTime(prev, entry.id, nextIso, state.timeSettings));
+    const isClosedSleep = Boolean(entry.endedAt && isSleepCategoryId(entry.categoryId, categories));
+    const nextIso =
+      (isClosedSleep && entry.endedAt
+        ? resolveSleepStartIsoBeforeEnd(parsed, entry.endedAt)
+        : null) ||
+      buildListPointIso(entry.settlementDate, parsed, {
+        timeSettings: state.timeSettings,
+        existingDayEntries: dayEntries,
+        referenceStartedAtIso: entry.startedAt,
+      });
+    if (nextIso === entry.startedAt) return;
+    commitEntriesWithUndo('Edited start time', (prev) =>
+      updatePointStartTime(prev, entry.id, nextIso, state.timeSettings, {
+        preserveSettlementDate: true,
+        categories,
+      })
+    );
+  };
+
+  const handleCommitTrailingTimeEdit = () => {
+    const anchor = trailingEndAnchor;
+    setEditingTrailingCell((cur) => (cur === 'time' ? null : cur));
+    if (!anchor) return;
+    const parsed = parseClockInput(editingTrailingTimeVal);
+    if (!parsed) return;
+    const sourceEntry = entries.find((e) => e.id === anchor.sourceEntryId);
+    if (!sourceEntry) return;
+    const sourceStartMs = new Date(sourceEntry.startedAt).getTime();
+    let nextEndIso = buildListPointIso(selectedDate, parsed, {
+      timeSettings: state.timeSettings,
+      existingDayEntries: dayEntries,
+      referenceStartedAtIso: anchor.endedAtIso,
+    });
+    if (new Date(nextEndIso).getTime() <= sourceStartMs) {
+      nextEndIso = buildPointIso(selectedDate, parsed, sourceEntry.startedAt, dayStartHour);
+    }
+    if (new Date(nextEndIso).getTime() <= sourceStartMs) {
+      showToast('End time must be after the previous entry start time.');
+      return;
+    }
+    if (nextEndIso === sourceEntry.endedAt) return;
+    commitEntriesWithUndo('Edited end time', (prev) =>
+      updateEntryEndTime(prev, sourceEntry.id, nextEndIso, {
+        categories,
+        timeSettings: state.timeSettings,
+      })
+    );
+  };
+
+  const handleCommitTrailingEvent = (
+    rawVal: string,
+    options?: { continueKeyboardFlow?: boolean }
+  ) => {
+    const anchor = trailingEndAnchor;
+    setEditingTrailingCell((cur) => (cur === 'event' ? null : cur));
+    setEditingTrailingEventVal('');
+    const eventText = rawVal.trim();
+    if (!anchor || !eventText) return;
+    const guessed = inferCategoryAndTagFromEvent(eventText, activeCategories, tags);
+    commitEntriesWithUndo('Added entry', (prev) =>
+      insertPointEntry(
+        prev,
+        {
+          settlementDate: selectedDate,
+          startedAt: anchor.endedAtIso,
+          event: eventText,
+          categoryId: guessed.categoryId,
+          tagId: guessed.tagId,
+          source: 'point',
+        },
+        state.timeSettings,
+        categories
+      ).entries
+    );
+    if (options?.continueKeyboardFlow) {
+      focusNewTimeInput();
+    }
+  };
+
+  const handleFillGap = (anomaly: LedgerChainAnomaly, rawEvent: string) => {
+    const eventText = rawEvent.trim();
+    setFillingGapAfterId(null);
+    setFillingGapVal('');
+    if (!eventText) return;
+    const startMs = new Date(anomaly.gapStartIso).getTime();
+    const endMs = new Date(anomaly.gapEndIso).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
+    const guessed = inferCategoryAndTagFromEvent(eventText, activeCategories, tags);
+    commitEntriesWithUndo('Filled unlogged gap', (prev) =>
+      createCalendarIntervalEntry(prev, {
+        startMs,
+        endMs,
+        event: eventText,
+        categoryId: guessed.categoryId,
+        tagId: guessed.tagId,
+        entryKind: 'focus',
+        timeSettings: state.timeSettings,
+        categories,
+      }).entries
+    );
+    showToast(
+      `Filled ${formatMinutesCompact(anomaly.diffMinutes)} gap (${formatIsoToHHMM(anomaly.gapStartIso)}–${formatIsoToHHMM(anomaly.gapEndIso)}).`
+    );
+  };
+
+  const handleExtendPrevAcrossGap = (anomaly: LedgerChainAnomaly) => {
+    if (isLiveTimerLedgerEntry(anomaly.afterEntryId)) return;
+    commitEntriesWithUndo('Extended previous entry to close gap', (prev) =>
+      updateEntryEndTime(prev, anomaly.afterEntryId, anomaly.gapEndIso, {
+        categories,
+        timeSettings: state.timeSettings,
+      })
+    );
+    showToast(`Extended previous entry to ${formatIsoToHHMM(anomaly.gapEndIso)}.`);
+  };
+
+  const handleTrimOverlap = (anomaly: LedgerChainAnomaly) => {
+    if (isLiveTimerLedgerEntry(anomaly.afterEntryId)) return;
+    commitEntriesWithUndo('Trimmed overlapping entry', (prev) =>
+      updateEntryEndTime(prev, anomaly.afterEntryId, anomaly.gapStartIso, {
+        categories,
+        timeSettings: state.timeSettings,
+      })
+    );
+    showToast(`Trimmed entry end to ${formatIsoToHHMM(anomaly.gapStartIso)}.`);
   };
 
   const handlePatchEntry = (entryId: string, patch: Partial<LedgerEntry>) => {
-    updateEntries((prev) => prev.map((e) => (e.id === entryId ? { ...e, ...patch } : e)));
+    updateEntries((prev) =>
+      prev.map((e) => {
+        if (e.id !== entryId) return e;
+        const nextEntry: LedgerEntry = { ...e, ...patch };
+        if ('categoryId' in patch && nextEntry.endedAt) {
+          nextEntry.settlementDate = getLedgerEntrySettlementDate(
+            nextEntry,
+            categories,
+            state.timeSettings
+          );
+        }
+        return nextEntry;
+      })
+    );
   };
 
   const handleBindEntryExpedition = (
@@ -1524,6 +1920,44 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     selectableFilteredEntries.length > 0 &&
     selectableFilteredEntries.every((e) => selectedRowIds.has(e.id));
 
+  const sessionUnitMinutes = getSessionUnitMinutes(state);
+  const listRowActionsRef = useRef<LedgerListRowActions>({} as LedgerListRowActions);
+  listRowActionsRef.current = {
+    toggleRowSelection,
+    setEditingTimeVal,
+    setEditingTimeRowId,
+    handleCommitTimeEdit,
+    stepListCell,
+    stepListRowSameCell,
+    focusListCell,
+    openLiveEntryControl,
+    toggleKindPicker: (entryId, anchor) =>
+      setRowKindPicker((cur) => (cur?.entryId === entryId ? null : { entryId, anchor })),
+    toggleCategoryPicker: (entryId, anchor) =>
+      setRowPicker((cur) => (cur?.entryId === entryId ? null : { entryId, anchor })),
+    handleBindEntryExpedition,
+    setEditingEventVal,
+    setEditingEventRowId,
+    setEditingNoteVal,
+    setEditingNoteRowId,
+    setEditingOutputVal,
+    setEditingOutputRowId,
+    commitInlineTextEdit,
+    markSkipInlineBlur: () => {
+      skipInlineBlurRef.current = true;
+    },
+    consumeSkipInlineBlur: () => {
+      if (skipInlineBlurRef.current) {
+        skipInlineBlurRef.current = false;
+        return true;
+      }
+      return false;
+    },
+    onResumeEntry,
+    openSplitModal,
+    handleDeleteEntry,
+  };
+
   return (
     <div className="w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-28 md:pb-12 space-y-4">
       <PageHeader
@@ -1755,40 +2189,42 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       </div>
 
       {subView === 'calendar' ? (
-        <LedgerCalendarView
-          timePerRoom={getSessionUnitMinutes(state)}
-          entries={displayEntries}
-          categories={categories}
-          tags={tags}
-          dungeons={dungeons}
-          majorDungeons={majorDungeons}
-          days={calendarDays}
-          rangeMode={calendarRange}
-          todayStr={todayStr}
-          timeSettings={state.timeSettings}
-          quickCreateNonce={calendarQuickCreateNonce}
-          onSelectDayForList={(dayStr) => {
-            setSelectedDate(dayStr);
-            setSubView('entries');
-          }}
-          onViewReport={() => setSubView('analytics')}
-          onPatchEntry={handlePatchEntry}
-          onSaveBlockEdit={handleSaveCalendarBlockEdit}
-          onSetEntryKind={handleSetEntryKind}
-          onResizeEntry={handleResizeCalendarEntry}
-          onMoveEntry={handleMoveCalendarEntry}
-          onCreateInterval={handleCreateCalendarInterval}
-          onDeleteEntry={handleDeleteEntry}
-          onDuplicateEntry={handleDuplicateEntry}
-          onMergeEntries={handleMergeEntries}
-          onCreateTag={handleCreateTagInline}
-          onSplitEntry={openSplitModal}
-          onResumeEntry={onResumeEntry}
-          onClickLiveEntry={(anchor) => openLiveEntryControl(anchor)}
-          onLocateEntryInList={(dayStr, entryId) => jumpToListEntry(dayStr, entryId)}
-          onNavigateDate={(dir) => handleShiftDate(dir)}
-          onJumpToday={() => setSelectedDate(todayStr)}
-        />
+        <Suspense fallback={<div className="rounded-xl bg-slate-900 border border-slate-800 min-h-[420px]" aria-hidden="true" />}>
+          <LedgerCalendarView
+            timePerRoom={getSessionUnitMinutes(state)}
+            entries={displayEntries}
+            categories={categories}
+            tags={tags}
+            dungeons={dungeons}
+            majorDungeons={majorDungeons}
+            days={calendarDays}
+            rangeMode={calendarRange}
+            todayStr={todayStr}
+            timeSettings={state.timeSettings}
+            quickCreateNonce={calendarQuickCreateNonce}
+            onSelectDayForList={(dayStr) => {
+              setSelectedDate(dayStr);
+              setSubView('entries');
+            }}
+            onViewReport={() => setSubView('analytics')}
+            onPatchEntry={handlePatchEntry}
+            onSaveBlockEdit={handleSaveCalendarBlockEdit}
+            onSetEntryKind={handleSetEntryKind}
+            onResizeEntry={handleResizeCalendarEntry}
+            onMoveEntry={handleMoveCalendarEntry}
+            onCreateInterval={handleCreateCalendarInterval}
+            onDeleteEntry={handleDeleteEntry}
+            onDuplicateEntry={handleDuplicateEntry}
+            onMergeEntries={handleMergeEntries}
+            onCreateTag={handleCreateTagInline}
+            onSplitEntry={openSplitModal}
+            onResumeEntry={onResumeEntry}
+            onClickLiveEntry={(anchor) => openLiveEntryControl(anchor)}
+            onLocateEntryInList={(dayStr, entryId) => jumpToListEntry(dayStr, entryId)}
+            onNavigateDate={(dir) => handleShiftDate(dir)}
+            onJumpToday={() => setSelectedDate(todayStr)}
+          />
+        </Suspense>
       ) : subView === 'analytics' ? (
         <Suspense fallback={<div className="rounded-xl bg-slate-900 border border-slate-800 min-h-[260px]" aria-hidden="true" />}>
           <LedgerAnalyticsPanel
@@ -1829,12 +2265,30 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </div>
             <div className="px-4 py-2.5 flex items-baseline justify-between sm:block">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Points</div>
-              <div className="text-base sm:text-lg font-black text-slate-100 tabular-nums sm:mt-0.5 flex items-baseline gap-1.5">
+              <div className="text-base sm:text-lg font-black text-slate-100 tabular-nums sm:mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span>{dayStats.entryCount}</span>
                 {dayStats.unclassifiedCount > 0 && (
                   <span className="text-[11px] font-bold ld-amber">
                     {dayStats.unclassifiedCount} untagged
                   </span>
+                )}
+                {dayGapSummary.gapCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (dayGapSummary.firstGapEntryId) {
+                        jumpToListEntry(selectedDate, dayGapSummary.firstGapEntryId);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold ld-amber hover:underline cursor-pointer"
+                    title="Unlogged time gaps detected between entries — click to review"
+                  >
+                    <AlertTriangle size={11} className="shrink-0" />
+                    <span>
+                      {dayGapSummary.gapCount} {dayGapSummary.gapCount === 1 ? 'gap' : 'gaps'} ·{' '}
+                      {formatMinutesCompact(dayGapSummary.totalGapMinutes)}
+                    </span>
+                  </button>
                 )}
               </div>
             </div>
@@ -2214,11 +2668,16 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   {filteredDayEntries.map((entry, idx) => {
                     const isFirst = idx === 0;
                     const isLast = idx === filteredDayEntries.length - 1;
+                    const rowAnomaly = dayAnomalies.get(entry.id);
+                    const nextVisibleEntry = filteredDayEntries[idx + 1];
+                    const showInlineAnomalyRow = Boolean(
+                      rowAnomaly && nextVisibleEntry && nextVisibleEntry.id === rowAnomaly.beforeEntryId
+                    );
+                    const hasRowBelow = !isLast || showTrailingEndAnchor;
                     const isLiveTimer = isLiveTimerLedgerEntry(entry);
                     const mins = getEntryDurationMinutes(entry, effectiveNowMs, state.timeSettings);
                     const cat = entry.categoryId ? catMap.get(entry.categoryId) : undefined;
                     const tag = entry.tagId ? tagMap.get(entry.tagId) : undefined;
-                    const catTone = getCalendarTone(cat?.color);
                     const isEditingTime = editingTimeRowId === entry.id;
                     const isEditingEvent = editingEventRowId === entry.id;
                     const isEditingNote = editingNoteRowId === entry.id;
@@ -2229,582 +2688,340 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     const dungeonName = entry.dungeonId
                       ? dungeonNameMap.get(entry.dungeonId)
                       : undefined;
-                    const entryKind = getLedgerEntryKind(entry);
-                    const displayEvent = dungeonName || entry.event;
                     const canBindExpedition = isLedgerEntryBindingAllowed(entry, categories);
 
                     return (
-                      <div
-                        key={entry.id}
-                        data-ledger-entry-id={entry.id}
-                        className={cn(
-                          'group/row transition-colors px-4 sm:px-6 flex items-stretch gap-2.5 lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3',
-                          isLiveTimer
-                            ? 'bg-indigo-500/[0.06]'
-                            : isHighlighted
-                              ? 'bg-indigo-500/15 ring-1 ring-inset ring-indigo-500/45'
-                              : isSelected
-                                ? 'bg-indigo-500/[0.06]'
-                                : 'hover:bg-slate-800/20'
-                        )}
-                      >
-                        {/* Col 0: Multi-select checkbox (or live indicator) */}
-                        <div className="w-5 lg:w-auto shrink-0 py-2.5 flex items-start justify-center pt-[13px]">
-                          {isLiveTimer ? (
-                            <span
-                              className={cn(
-                                'w-2 h-2 rounded-full bg-indigo-500 mt-0.5',
-                                isLive && 'animate-pulse'
-                              )}
-                              title="Active timer entry"
-                            />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => toggleRowSelection(entry.id, e.shiftKey)}
-                              className={cn(
-                                'w-3.5 h-3.5 rounded border flex items-center justify-center transition-all cursor-pointer',
-                                isSelected
-                                  ? 'bg-indigo-600 border-indigo-600 text-white'
-                                  : 'border-slate-700/80 hover:border-slate-500 opacity-50 group-hover/row:opacity-100'
-                              )}
-                              title="Select row (Shift+Click for range)"
-                              aria-label={`Select ${displayEvent}`}
-                            >
-                              {isSelected && <Check size={10} strokeWidth={3} />}
-                            </button>
-                          )}
-                        </div>
+                      <React.Fragment key={entry.id}>
+                        <LedgerListRow
+                          entry={entry}
+                          isFirst={isFirst}
+                          hasRowBelow={hasRowBelow}
+                          isLiveTimer={isLiveTimer}
+                          isLive={isLive}
+                          mins={mins}
+                          cat={cat}
+                          tag={tag}
+                          dungeonName={dungeonName}
+                          canBindExpedition={canBindExpedition}
+                          dungeons={dungeons}
+                          majorDungeons={majorDungeons}
+                          timePerRoom={sessionUnitMinutes}
+                          rowAnomaly={rowAnomaly}
+                          isSelected={isSelected}
+                          isHighlighted={isHighlighted}
+                          isKindPickerOpen={rowKindPicker?.entryId === entry.id}
+                          isEditingTime={isEditingTime}
+                          isEditingEvent={isEditingEvent}
+                          isEditingNote={isEditingNote}
+                          isEditingOutput={isEditingOutput}
+                          editingTimeVal={isEditingTime ? editingTimeVal : ''}
+                          editingEventVal={isEditingEvent ? editingEventVal : ''}
+                          editingNoteVal={isEditingNote ? editingNoteVal : ''}
+                          editingOutputVal={isEditingOutput ? editingOutputVal : ''}
+                          hasResumeHandler={Boolean(onResumeEntry)}
+                          actionsRef={listRowActionsRef}
+                        />
 
-                        {/* Col 1: Single Start Time Point (No Endtime) */}
-                        <div className="w-11 lg:w-auto shrink-0 py-2.5 flex items-start justify-end">
-                          {isEditingTime ? (
-                            <input
-                              type="text"
-                              autoFocus
-                              value={editingTimeVal}
-                              onChange={(e) => setEditingTimeVal(e.target.value)}
-                              onBlur={() => handleCommitTimeEdit(entry)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Tab') {
-                                  e.preventDefault();
-                                  handleCommitTimeEdit(entry);
-                                  stepListCell(entry.id, 'time', e.shiftKey ? -1 : 1);
-                                  return;
-                                }
-                                if (e.key === 'Enter') handleCommitTimeEdit(entry);
-                                if (e.key === 'Escape') setEditingTimeRowId(null);
-                              }}
-                              className="w-12 bg-slate-950 border border-indigo-500 rounded-md px-1 py-0.5 text-[11px] font-mono font-bold text-slate-100 text-right focus:outline-none theme-caret"
-                            />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => focusListCell(entry, 'time', e.currentTarget)}
-                              className="font-mono text-xs font-semibold text-slate-400 hover:text-indigo-500 tabular-nums leading-5 cursor-pointer transition-colors"
-                              title={isLiveTimer ? 'Click to control active timer & live notes' : 'Click to edit start time (Tab to move across columns)'}
-                            >
-                              {formatIsoToHHMM(entry.startedAt)}
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Col 2: Continuous Vertical Timeline Line + Colored Node */}
-                        <div className="relative w-4 shrink-0 flex justify-center">
-                          {!isFirst && (
-                            <span className="absolute top-0 h-[20px] left-1/2 -translate-x-1/2 w-[1.5px] bg-slate-800" />
-                          )}
-                          {!isLast && (
-                            <span className="absolute top-[20px] bottom-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-slate-800" />
-                          )}
-                          <span
-                            style={{ backgroundColor: catTone.bar }}
-                            className={cn(
-                              'relative z-10 mt-[15px] w-2.5 h-2.5 rounded-full ring-[3px] ring-slate-900 shrink-0',
-                              isLive && 'animate-pulse'
-                            )}
-                          />
-                        </div>
-
-                        {/* Mobile/Tablet Wrapper (< lg) vs Desktop Flat Grid Cells (lg:contents) */}
+                      {showInlineAnomalyRow && rowAnomaly && (
                         <div
                           className={cn(
-                            'flex-1 min-w-0 py-2.5 flex flex-col gap-1.5 lg:contents',
-                            !isLast && 'border-b border-slate-800/45 lg:border-b-0'
+                            'px-4 sm:px-6 flex items-stretch gap-2.5 lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3',
+                            rowAnomaly.kind === 'gap'
+                              ? 'bg-amber-500/[0.06]'
+                              : 'bg-rose-500/[0.06]'
                           )}
                         >
-                          {/* Col 3: Task Name */}
-                          <div
-                            className={cn(
-                              'min-w-0 lg:py-2.5 lg:flex lg:items-center',
-                              !isLast && 'lg:border-b lg:border-slate-800/45'
-                            )}
-                          >
-                            <div className="flex items-center gap-1.5 min-w-0 w-full">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (isLiveTimer) {
-                                    openLiveEntryControl(e.currentTarget);
-                                    return;
-                                  }
-                                  setRowKindPicker((cur) =>
-                                    cur?.entryId === entry.id
-                                      ? null
-                                      : { entryId: entry.id, anchor: e.currentTarget }
-                                  );
-                                }}
-                                className={cn(
-                                  'inline-flex items-center gap-1 rounded-md shrink-0 transition-colors cursor-pointer',
-                                  entryKind === 'pause'
-                                    ? 'px-1.5 py-0.5 text-[10px] font-semibold bg-amber-500/12 text-amber-500 border border-amber-500/25 hover:bg-amber-500/20'
-                                    : entryKind === 'rest'
-                                      ? 'px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/12 ld-emerald border border-emerald-500/25 hover:bg-emerald-500/20'
-                                      : rowKindPicker?.entryId === entry.id
-                                        ? 'p-1 bg-slate-800 ld-indigo'
-                                        : 'p-1 text-slate-500 hover:text-indigo-500 hover:bg-slate-800/70'
-                                )}
-                                title={
-                                  isLiveTimer
-                                    ? 'Active timer entry — controlled from the top timer bar'
-                                    : `Mode: ${entryKind === 'focus' ? 'Focus' : entryKind === 'rest' ? 'Rest' : 'Pause'} — click to change`
-                                }
-                                aria-label={`Entry mode ${entryKind}`}
-                              >
-                                {entryKind === 'pause' ? (
-                                  <>
-                                    <Pause size={10} className="shrink-0" />
-                                    <span>Pause</span>
-                                  </>
-                                ) : entryKind === 'rest' ? (
-                                  <>
-                                    <Coffee size={10} className="shrink-0" />
-                                    <span>Rest</span>
-                                  </>
-                                ) : (
-                                  <Target size={11} className="shrink-0" />
-                                )}
-                              </button>
-                              {isLiveTimer && dungeonName && (
-                                <span
-                                  className="inline-flex items-center px-1 py-0.5 rounded-md shrink-0 text-indigo-500/85 ld-indigo"
-                                  title={`Expedition: ${dungeonName}`}
-                                >
-                                  <Sword size={11} className="shrink-0" />
-                                </span>
-                              )}
-                              {canBindExpedition && !isLiveTimer && (
-                                <ExpeditionSelect
-                                  dungeons={dungeons}
-                                  majorDungeons={majorDungeons}
-                                  includeCompleted
-                                  selectedId={entry.dungeonId}
-                                  clearOptionLabel="Misc / No Expedition"
-                                  timePerRoom={getSessionUnitMinutes(state)}
-                                  panelWidth={360}
-                                  onSelect={(selection) => handleBindEntryExpedition(entry, selection)}
-                                  renderTrigger={({ open, toggle, triggerRef }) => (
-                                    <button
-                                      ref={triggerRef}
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        toggle();
-                                      }}
-                                      className={cn(
-                                        'inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md shrink-0 transition-colors cursor-pointer',
-                                        dungeonName
-                                          ? open
-                                            ? 'bg-indigo-500/15 ld-indigo'
-                                            : 'text-indigo-500/85 hover:bg-indigo-500/10 ld-indigo'
-                                          : open
-                                            ? 'bg-slate-800 text-slate-200'
-                                            : 'text-slate-500 hover:bg-slate-800/70 hover:text-slate-200'
-                                      )}
-                                      title={
-                                        dungeonName
-                                          ? `Expedition: ${dungeonName}`
-                                          : 'Bind Expedition'
-                                      }
-                                      aria-label={
-                                        dungeonName
-                                          ? `Expedition ${dungeonName}`
-                                          : 'Bind Expedition'
-                                      }
-                                    >
-                                      <Sword size={11} className="shrink-0" />
-                                      {!dungeonName && (
-                                        <span className="hidden xl:inline text-[10px] font-semibold">
-                                          Bind
-                                        </span>
-                                      )}
-                                    </button>
-                                  )}
-                                />
-                              )}
-                              {isEditingEvent && !dungeonName ? (
-                                <input
-                                  type="text"
-                                  autoFocus
-                                  value={editingEventVal}
-                                  onChange={(e) => setEditingEventVal(e.target.value)}
-                                  onBlur={() => {
-                                    if (skipInlineBlurRef.current) {
-                                      skipInlineBlurRef.current = false;
-                                      return;
-                                    }
-                                    commitInlineTextEdit(entry, 'event', editingEventVal);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.nativeEvent.isComposing) return;
-                                    if (e.key === 'Tab') {
-                                      e.preventDefault();
-                                      skipInlineBlurRef.current = true;
-                                      commitInlineTextEdit(entry, 'event', editingEventVal);
-                                      stepListCell(entry.id, 'event', e.shiftKey ? -1 : 1);
-                                      return;
-                                    }
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      skipInlineBlurRef.current = true;
-                                      commitInlineTextEdit(entry, 'event', editingEventVal);
-                                      return;
-                                    }
-                                    if (e.key === 'Escape') {
-                                      skipInlineBlurRef.current = true;
-                                      setEditingEventRowId(null);
-                                    }
-                                  }}
-                                  className="w-full bg-slate-950/80 border border-indigo-500 rounded-md px-2 py-0.5 text-sm font-semibold text-slate-100 focus:outline-none theme-caret"
-                                />
-                              ) : dungeonName ? (
-                                <span
-                                  className="text-left text-sm font-semibold leading-5 text-slate-100 truncate"
-                                  title={dungeonName}
-                                >
-                                  {displayEvent}
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={(e) => focusListCell(entry, 'event', e.currentTarget)}
-                                  className={cn(
-                                    'text-left text-sm font-semibold leading-5 hover:text-indigo-500 truncate transition-colors cursor-text',
-                                    entry.isPause ? 'text-slate-400 italic pr-1' : 'text-slate-100'
-                                  )}
-                                  title={isLiveTimer ? 'Click to control active timer & live notes' : 'Click to rename task'}
-                                >
-                                  {displayEvent}
-                                </button>
-                              )}
-                            </div>
-                          </div>
+                          {/* Col 0 */}
+                          <div className="w-5 lg:w-auto shrink-0" />
 
-                          {/* Col 4: Category (& optional #Tag) */}
-                          <div
-                            className={cn(
-                              'min-w-0 flex items-center lg:py-2.5',
-                              !isLast && 'lg:border-b lg:border-slate-800/45'
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                if (isLiveTimer) {
-                                  openLiveEntryControl(e.currentTarget);
-                                  return;
-                                }
-                                setRowPicker(
-                                  rowPicker?.entryId === entry.id
-                                    ? null
-                                    : { entryId: entry.id, anchor: e.currentTarget }
-                                );
-                              }}
+                          {/* Col 1: Gap start time */}
+                          <div className="w-11 lg:w-auto shrink-0 py-1.5 flex items-center justify-end">
+                            <span
                               className={cn(
-                                'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer max-w-full',
-                                cat || tag
-                                  ? 'text-slate-300 hover:text-slate-100 bg-slate-950/45 hover:bg-slate-800/70 border border-slate-800/80'
-                                  : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800/50'
+                                'font-mono text-[11px] font-semibold tabular-nums',
+                                rowAnomaly.kind === 'gap' ? 'ld-amber' : 'ld-rose'
                               )}
-                              title="Click to assign Category & Tag"
                             >
-                              {cat && (
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: catTone.bar }}
-                                />
-                              )}
-                              <span className="truncate">
-                                {cat ? cat.name : 'Classify'}
-                                {tag ? ` · #${tag.name}` : ''}
-                              </span>
-                            </button>
+                              {formatIsoToHHMM(rowAnomaly.gapStartIso)}
+                            </span>
                           </div>
 
-                          {/* Col 5: Note (Goal / Think) — Inline Editable */}
-                          <div
-                            className={cn(
-                              'min-w-0 flex items-center lg:py-2.5',
-                              !isLast && 'lg:border-b lg:border-slate-800/45'
-                            )}
-                          >
-                            {isEditingNote ? (
-                              <input
-                                type="text"
-                                autoFocus
-                                value={editingNoteVal}
-                                onChange={(e) => setEditingNoteVal(e.target.value)}
-                                onBlur={() => {
-                                  if (skipInlineBlurRef.current) {
-                                    skipInlineBlurRef.current = false;
-                                    return;
-                                  }
-                                  commitInlineTextEdit(entry, 'note', editingNoteVal);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.nativeEvent.isComposing) return;
-                                  if (e.key === 'Tab') {
-                                    e.preventDefault();
-                                    skipInlineBlurRef.current = true;
-                                    commitInlineTextEdit(entry, 'note', editingNoteVal);
-                                    stepListCell(entry.id, 'note', e.shiftKey ? -1 : 1);
-                                    return;
-                                  }
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    skipInlineBlurRef.current = true;
-                                    commitInlineTextEdit(entry, 'note', editingNoteVal);
-                                    stepListRowSameCell(entry.id, 'note');
-                                    return;
-                                  }
-                                  if (e.key === 'Escape') {
-                                    skipInlineBlurRef.current = true;
-                                    setEditingNoteRowId(null);
-                                  }
-                                }}
-                                placeholder="Goal or thoughts..."
-                                className="w-full bg-slate-950/80 border border-indigo-500 rounded-md px-2 py-0.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none theme-caret"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => focusListCell(entry, 'note', e.currentTarget)}
-                                className={cn(
-                                  'w-full text-left text-xs leading-5 truncate rounded px-1.5 py-0.5 -mx-1.5 hover:bg-slate-800/60 transition-colors cursor-text flex items-center gap-1.5',
-                                  entry.note ? 'text-slate-300' : 'text-slate-600 hover:text-slate-400'
-                                )}
-                                title={
-                                  isLiveTimer
-                                    ? 'Click to edit live Goal / Think / Output or control timer'
-                                    : entry.note || 'Click to add Goal / Think note (Enter for next row, Tab for Output)'
-                                }
-                              >
-                                <span className="lg:hidden text-[10px] font-bold uppercase text-slate-500 shrink-0">
-                                  Note:
-                                </span>
-                                <span className="truncate">
-                                  {entry.note || '—'}
-                                </span>
-                              </button>
-                            )}
+                          {/* Col 2: Dashed-style anomaly timeline node */}
+                          <div className="relative w-4 shrink-0 flex items-center justify-center">
+                            <span className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-slate-800" />
+                            <span
+                              className={cn(
+                                'relative z-10 w-2 h-2 rounded-full border-[1.5px] bg-slate-900 shrink-0',
+                                rowAnomaly.kind === 'gap'
+                                  ? 'border-amber-500'
+                                  : 'border-rose-500'
+                              )}
+                            />
                           </div>
 
-                          {/* Col 6: Output (Deliverable) — Inline Editable */}
-                          <div
-                            className={cn(
-                              'min-w-0 flex items-center lg:py-2.5',
-                              !isLast && 'lg:border-b lg:border-slate-800/45'
-                            )}
-                          >
-                            {isEditingOutput ? (
-                              <input
-                                type="text"
-                                autoFocus
-                                value={editingOutputVal}
-                                onChange={(e) => setEditingOutputVal(e.target.value)}
-                                onBlur={() => {
-                                  if (skipInlineBlurRef.current) {
-                                    skipInlineBlurRef.current = false;
-                                    return;
-                                  }
-                                  commitInlineTextEdit(entry, 'output', editingOutputVal);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.nativeEvent.isComposing) return;
-                                  if (e.key === 'Tab') {
+                          {/* Col 3-6: Gap / Overlap Prompt & Inline Fill */}
+                          <div className="flex-1 min-w-0 py-1.5 lg:col-span-4 flex flex-wrap items-center gap-2 border-b border-slate-800/45">
+                            {rowAnomaly.kind === 'gap' ? (
+                              fillingGapAfterId === entry.id ? (
+                                <form
+                                  onSubmit={(e) => {
                                     e.preventDefault();
-                                    skipInlineBlurRef.current = true;
-                                    commitInlineTextEdit(entry, 'output', editingOutputVal);
-                                    stepListCell(entry.id, 'output', e.shiftKey ? -1 : 1);
-                                    return;
-                                  }
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    skipInlineBlurRef.current = true;
-                                    commitInlineTextEdit(entry, 'output', editingOutputVal);
-                                    stepListRowSameCell(entry.id, 'output');
-                                    return;
-                                  }
-                                  if (e.key === 'Escape') {
-                                    skipInlineBlurRef.current = true;
-                                    setEditingOutputRowId(null);
-                                  }
-                                }}
-                                placeholder="Deliverable / output..."
-                                className="w-full bg-slate-950/80 border border-indigo-500 rounded-md px-2 py-0.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none theme-caret"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => focusListCell(entry, 'output', e.currentTarget)}
-                                className={cn(
-                                  'w-full text-left text-xs leading-5 truncate rounded px-1.5 py-0.5 -mx-1.5 hover:bg-slate-800/60 transition-colors cursor-text flex items-center gap-1',
-                                  entry.output
-                                    ? 'ld-indigo font-medium'
-                                    : 'text-slate-600 hover:text-slate-400'
-                                )}
-                                title={
-                                  isLiveTimer
-                                    ? 'Click to edit live Output or control timer'
-                                    : entry.output || 'Click to add Output (Enter for next row)'
-                                }
-                              >
-                                <span className="lg:hidden text-[10px] font-bold uppercase text-slate-500 shrink-0">
-                                  Out:
-                                </span>
-                                {entry.output && <BookOpenCheck size={11} className="shrink-0 opacity-85" />}
-                                <span className="truncate">
-                                  {entry.output || '—'}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Col 7: Duration */}
-                          <div
-                            className={cn(
-                              'flex items-center justify-between lg:justify-end lg:py-2.5 font-mono text-xs font-semibold tabular-nums',
-                              !isLast && 'lg:border-b lg:border-slate-800/45'
-                            )}
-                          >
-                            <div className="flex items-center gap-1">
-                              <span className={isLive ? 'ld-indigo font-bold' : 'text-slate-300'}>
-                                <DurationText minutes={mins} />
-                              </span>
-                              {entry.estimated && (
-                                <span className="text-[10px] font-sans text-slate-500">split</span>
-                              )}
-                              {isLive && (
-                                <span className="text-[10px] font-sans ld-indigo">live</span>
-                              )}
-                            </div>
-
-                            {/* Mobile Actions */}
-                            <div className="flex lg:hidden items-center gap-0.5">
-                              {isLiveTimer ? (
-                                <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 ld-indigo text-[10px] font-sans font-bold uppercase tracking-wider">
-                                  {isLive ? 'Live' : 'Pending'}
-                                </span>
+                                    handleFillGap(rowAnomaly, fillingGapVal);
+                                  }}
+                                  className="flex flex-1 min-w-0 items-center gap-1.5"
+                                >
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={fillingGapVal}
+                                    onChange={(e) => setFillingGapVal(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.nativeEvent.isComposing) return;
+                                      if (e.key === 'Escape') {
+                                        setFillingGapAfterId(null);
+                                        setFillingGapVal('');
+                                      }
+                                    }}
+                                    placeholder={`What happened ${formatIsoToHHMM(rowAnomaly.gapStartIso)}–${formatIsoToHHMM(rowAnomaly.gapEndIso)}?`}
+                                    className="flex-1 min-w-[160px] bg-slate-950/85 border border-amber-500/70 rounded-md px-2 py-0.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none theme-caret"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={!fillingGapVal.trim()}
+                                    className="px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFillingGapAfterId(null);
+                                      setFillingGapVal('');
+                                    }}
+                                    className="px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+                                  >
+                                    Cancel
+                                  </button>
+                                </form>
                               ) : (
                                 <>
-                                  {onResumeEntry && (
+                                  <div className="flex items-center gap-1.5 text-xs min-w-0">
+                                    <AlertTriangle size={12} className="ld-amber shrink-0" />
+                                    <span className="font-semibold ld-amber">
+                                      Unlogged gap
+                                    </span>
+                                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                      {formatIsoToHHMM(rowAnomaly.gapStartIso)}–{formatIsoToHHMM(rowAnomaly.gapEndIso)}
+                                    </span>
+                                    <span className="hidden sm:inline text-[11px] text-slate-500">
+                                      · prev {formatMinutesCompact(rowAnomaly.recordedDurationMin)} vs {formatMinutesCompact(rowAnomaly.spanToNextMin)} span
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        onResumeEntry({
-                                          event: displayEvent,
-                                          categoryId: entry.categoryId,
-                                          tagId: entry.tagId,
-                                          dungeonId: entry.dungeonId,
-                                        })
-                                      }
-                                      className="p-1.5 rounded-md text-slate-500 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                                      title="Continue in Stopwatch"
-                                      aria-label="Continue activity"
+                                      onClick={() => {
+                                        clearListCellEditing();
+                                        setFillingGapAfterId(entry.id);
+                                        setFillingGapVal('');
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 ld-amber text-[11px] font-bold transition-colors cursor-pointer"
                                     >
-                                      <Play size={13} />
+                                      <Plus size={11} />
+                                      <span>Fill gap</span>
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => openSplitModal(entry)}
-                                    className="p-1.5 rounded-md text-slate-500 hover:text-amber-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                                    title="Split mixed block"
-                                    aria-label="Split block"
-                                  >
-                                    <Scissors size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteEntry(entry.id)}
-                                    className="p-1.5 rounded-md text-slate-500 hover:text-rose-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                                    title="Delete entry"
-                                    aria-label="Delete entry"
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
+                                    {!isLiveTimer && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleExtendPrevAcrossGap(rowAnomaly)}
+                                        className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-slate-100 text-[11px] font-semibold transition-colors cursor-pointer"
+                                        title={`Extend previous entry end time to ${formatIsoToHHMM(rowAnomaly.gapEndIso)}`}
+                                      >
+                                        Extend prev
+                                      </button>
+                                    )}
+                                  </div>
                                 </>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Col 8: Desktop Actions */}
-                          <div
-                            className={cn(
-                              'hidden lg:flex items-center justify-end gap-0.5 py-2.5',
-                              !isLast && 'border-b border-slate-800/45'
-                            )}
-                          >
-                            {isLiveTimer ? (
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 ld-indigo text-[10px] font-bold uppercase tracking-wider">
-                                {isLive ? 'Live' : 'Pending'}
-                              </span>
+                              )
                             ) : (
                               <>
-                                {onResumeEntry && (
+                                <div className="flex items-center gap-1.5 text-xs min-w-0">
+                                  <AlertTriangle size={12} className="ld-rose shrink-0" />
+                                  <span className="font-semibold ld-rose">
+                                    Overlaps next by {formatMinutesCompact(rowAnomaly.diffMinutes)}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                    (ends {formatIsoToHHMM(rowAnomaly.gapEndIso)}, next starts {formatIsoToHHMM(rowAnomaly.gapStartIso)})
+                                  </span>
+                                </div>
+                                {!isLiveTimer && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      onResumeEntry({
-                                        event: displayEvent,
-                                        categoryId: entry.categoryId,
-                                        tagId: entry.tagId,
-                                        dungeonId: entry.dungeonId,
-                                      })
-                                    }
-                                    className="p-1 rounded-md text-slate-500 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                                    title="Continue in Stopwatch"
-                                    aria-label="Continue activity"
+                                    onClick={() => handleTrimOverlap(rowAnomaly)}
+                                    className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 ld-rose text-[11px] font-bold transition-colors cursor-pointer shrink-0"
                                   >
-                                    <Play size={13} />
+                                    Trim to {formatIsoToHHMM(rowAnomaly.gapStartIso)}
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => openSplitModal(entry)}
-                                  className="p-1 rounded-md text-slate-500 hover:text-amber-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                                  title="Split mixed block"
-                                  aria-label="Split block"
-                                >
-                                  <Scissors size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteEntry(entry.id)}
-                                  className="p-1 rounded-md text-slate-500 hover:text-rose-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                                  title="Delete entry"
-                                  aria-label="Delete entry"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
                               </>
                             )}
                           </div>
+
+                          {/* Col 7: Missing / Overlap Minutes */}
+                          <div className="hidden lg:flex items-center justify-end py-1.5 font-mono text-[11px] font-bold tabular-nums border-b border-slate-800/45">
+                            <span className={rowAnomaly.kind === 'gap' ? 'ld-amber' : 'ld-rose'}>
+                              {rowAnomaly.kind === 'gap' ? '+' : '-'}
+                              {formatMinutesCompact(rowAnomaly.diffMinutes)}
+                            </span>
+                          </div>
+
+                          {/* Col 8 */}
+                          <div className="hidden lg:block py-1.5 border-b border-slate-800/45" />
                         </div>
-                      </div>
+                      )}
+                      </React.Fragment>
                     );
                   })}
+
+                  {/* Trailing End-Time Anchor Row (always shows previous entry's end time unless cross-day) */}
+                  {showTrailingEndAnchor && trailingEndAnchor && (
+                    <div
+                      data-ledger-trailing-anchor="true"
+                      className="group/row transition-colors px-4 sm:px-6 flex items-stretch gap-2.5 lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3 hover:bg-slate-800/15"
+                    >
+                      {/* Col 0 */}
+                      <div className="w-5 lg:w-auto shrink-0 py-2.5" />
+
+                      {/* Col 1: Previous Entry End Time (Inline Editable) */}
+                      <div className="w-11 lg:w-auto shrink-0 py-2.5 flex items-start justify-end">
+                        {editingTrailingCell === 'time' ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingTrailingTimeVal}
+                            onChange={(e) => setEditingTrailingTimeVal(e.target.value)}
+                            onBlur={() => {
+                              if (skipInlineBlurRef.current) {
+                                skipInlineBlurRef.current = false;
+                                return;
+                              }
+                              handleCommitTrailingTimeEdit();
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === 'Tab') {
+                                e.preventDefault();
+                                skipInlineBlurRef.current = true;
+                                handleCommitTrailingTimeEdit();
+                                if (!e.shiftKey) {
+                                  setEditingTrailingCell('event');
+                                  setEditingTrailingEventVal('');
+                                }
+                                return;
+                              }
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                skipInlineBlurRef.current = true;
+                                handleCommitTrailingTimeEdit();
+                                return;
+                              }
+                              if (e.key === 'Escape') {
+                                skipInlineBlurRef.current = true;
+                                setEditingTrailingCell(null);
+                              }
+                            }}
+                            className="w-12 bg-slate-950 border border-indigo-500 rounded-md px-1 py-0.5 text-[11px] font-mono font-bold text-slate-100 text-right focus:outline-none theme-caret"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearListCellEditing();
+                              skipInlineBlurRef.current = false;
+                              setEditingTrailingCell('time');
+                              setEditingTrailingTimeVal(formatIsoToHHMM(trailingEndAnchor.endedAtIso));
+                            }}
+                            className="font-mono text-xs font-semibold text-slate-400 hover:text-indigo-500 tabular-nums leading-5 cursor-pointer transition-colors inline-flex items-baseline gap-0.5"
+                            title="End time of previous entry — click to edit end time"
+                          >
+                            <span>{formatIsoToHHMM(trailingEndAnchor.endedAtIso)}</span>
+                            {trailingEndAnchor.isPostMidnight && (
+                              <span className="text-[9px] font-sans text-slate-500">+1</span>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Col 2: Timeline End-Cap Node */}
+                      <div className="relative w-4 shrink-0 flex justify-center">
+                        <span className="absolute top-0 h-[20px] left-1/2 -translate-x-1/2 w-[1.5px] bg-slate-800" />
+                        <span className="relative z-10 mt-[15px] w-2.5 h-2.5 rounded-full border-2 border-slate-600 bg-slate-900 shrink-0" />
+                      </div>
+
+                      {/* Col 3: Empty Task Anchor (Click to Start Next Entry from This Time) */}
+                      <div className="flex-1 min-w-0 py-2.5 flex items-center lg:col-span-1">
+                        {editingTrailingCell === 'event' ? (
+                          <input
+                            ref={trailingEventInputRef}
+                            type="text"
+                            autoFocus
+                            value={editingTrailingEventVal}
+                            onChange={(e) => setEditingTrailingEventVal(e.target.value)}
+                            onBlur={() => {
+                              if (skipInlineBlurRef.current) {
+                                skipInlineBlurRef.current = false;
+                                return;
+                              }
+                              handleCommitTrailingEvent(editingTrailingEventVal);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                skipInlineBlurRef.current = true;
+                                handleCommitTrailingEvent(editingTrailingEventVal, {
+                                  continueKeyboardFlow: true,
+                                });
+                                return;
+                              }
+                              if (e.key === 'Escape') {
+                                skipInlineBlurRef.current = true;
+                                setEditingTrailingCell(null);
+                                setEditingTrailingEventVal('');
+                              }
+                            }}
+                            placeholder={`Add activity from ${formatIsoToHHMM(trailingEndAnchor.endedAtIso)}... (Enter to continue)`}
+                            className="w-full bg-slate-950/80 border border-indigo-500 rounded-md px-2 py-0.5 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none theme-caret"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearListCellEditing();
+                              skipInlineBlurRef.current = false;
+                              setEditingTrailingCell('event');
+                              setEditingTrailingEventVal('');
+                            }}
+                            className="text-left text-xs text-slate-500/80 hover:text-slate-200 transition-colors cursor-text truncate"
+                            title={`Click to log an activity starting at ${formatIsoToHHMM(trailingEndAnchor.endedAtIso)}`}
+                          >
+                            Add activity...
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Col 4-6: Empty */}
+                      <div className="hidden lg:block py-2.5" />
+                      <div className="hidden lg:block py-2.5" />
+                      <div className="hidden lg:block py-2.5" />
+
+                      {/* Col 7: No Duration */}
+                      <div className="hidden lg:block py-2.5" />
+
+                      {/* Col 8: Empty */}
+                      <div className="hidden lg:block py-2.5" />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -2813,6 +3030,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             <div className="p-3.5 sm:px-6 bg-slate-950/40 border-t border-slate-800 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <input
+                  ref={newTimeInputRef}
                   type="text"
                   value={newTimeInput}
                   onChange={(e) => setNewTimeInput(e.target.value)}
@@ -2824,17 +3042,41 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       setNewTimeInput(parsed.start);
                     }
                   }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseTimeOrRangeInput(newTimeInput);
+                      if (parsed?.kind === 'range') {
+                        setNewTimeInput(`${parsed.start}-${parsed.end}`);
+                      } else if (parsed?.kind === 'point') {
+                        setNewTimeInput(parsed.start);
+                      }
+                      if (newEventInput.trim() || newExpeditionId) {
+                        handleAddPoint({ continueKeyboardFlow: true });
+                      } else {
+                        newEventInputRef.current?.focus();
+                        newEventInputRef.current?.select();
+                      }
+                    }
+                  }}
                   placeholder="HH:mm"
                   className="w-24 bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-2 text-xs font-mono font-bold text-slate-100 text-center focus:outline-none focus:border-indigo-500"
-                  title="Start time point (e.g. 14:20 or 1420) or interval (14:20-15:10)"
+                  title="Start time point (e.g. 14:20 or 1420) or interval (14:20-15:10). Press Enter to jump to activity."
                 />
                 <input
                   ref={newEventInputRef}
                   type="text"
                   value={newEventInput}
                   onChange={(e) => setNewEventInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAddPoint()}
-                  placeholder="Log next time point... (Press N)"
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddPoint({ continueKeyboardFlow: true });
+                    }
+                  }}
+                  placeholder="Log next time point... (Enter to add & continue, N to focus)"
                   className="flex-1 min-w-[180px] bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-2 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                 />
 
@@ -2943,15 +3185,29 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   <span className="hidden sm:inline">Output</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleAddPoint}
-                  disabled={!newEventInput.trim() && !newExpeditionId}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
-                >
-                  <Plus size={14} />
-                  <span>Add</span>
-                </button>
+                {(() => {
+                  const hasOpenTrailingPoint =
+                    dayEntries.length > 0 &&
+                    !dayEntries[dayEntries.length - 1].endedAt &&
+                    !isLiveTimerLedgerEntry(dayEntries[dayEntries.length - 1]);
+                  const canCloseOnly =
+                    !newEventInput.trim() &&
+                    !newExpeditionId &&
+                    hasOpenTrailingPoint &&
+                    parseTimeOrRangeInput(newTimeInput)?.kind === 'point';
+                  return (
+                      <button
+                        type="button"
+                        onClick={() => handleAddPoint()}
+                        disabled={!newEventInput.trim() && !newExpeditionId && !canCloseOnly}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+                      title={canCloseOnly ? 'Set end time for the last open entry' : 'Add time point'}
+                    >
+                      <Plus size={14} />
+                      <span>{canCloseOnly ? 'End' : 'Add'}</span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {showNewOutputInput && (
@@ -3191,7 +3447,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       {/* Split Mixed Block Modal */}
       {splitTarget &&
         createPortal(
-          <div className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4">
+          <div className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/65 p-4">
             <div className="fixed inset-0" onClick={closeSplitModal} />
             <div
               role="dialog"
@@ -3536,6 +3792,24 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             tags={state.tags || []}
             usage={tagRegistryUsage}
             onSave={handleSaveTagRegistry}
+            ledgerEntries={entries}
+            timeSettings={state.timeSettings}
+            onRematchEntries={(matches, nextCats) => {
+              commitEntriesWithUndo(
+                `Re-matched ${matches.length} unclassified entr${matches.length === 1 ? 'y' : 'ies'}`,
+                (prev) =>
+                  applyRematchUnclassifiedLedgerEntries(prev, matches, nextCats, state.timeSettings)
+              );
+            }}
+            onRestoreEntries={(prevEntries) => {
+              entriesRef.current = prevEntries;
+              setState((prev) => ({
+                ...prev,
+                ledgerEntries: prevEntries,
+                lastUpdated: new Date().toISOString(),
+              }));
+              showToast('Undid unclassified re-match');
+            }}
           />
         )}
 

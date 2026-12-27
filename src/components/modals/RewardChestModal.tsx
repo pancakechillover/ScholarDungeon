@@ -54,7 +54,7 @@ export const RewardChestModal: React.FC<RewardChestModalProps> = ({ chest, onSel
     
     return createPortal(
       <AnimatePresence>
-        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-sm px-4 overflow-y-auto overflow-x-hidden border-0 m-0 p-0">
+        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950/70 px-4 overflow-y-auto overflow-x-hidden border-0 m-0 p-0">
           <motion.div
              initial={{ scale: 0.95, opacity: 0 }}
              animate={{ scale: 1, opacity: 1 }}
@@ -114,7 +114,7 @@ export const RewardChestModal: React.FC<RewardChestModalProps> = ({ chest, onSel
 
   const modalContent = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-sm px-4 overflow-y-auto overflow-x-hidden border-0 m-0 p-0">
+      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950/70 px-4 overflow-y-auto overflow-x-hidden border-0 m-0 p-0">
         <motion.div
            initial={{ scale: 0.95, opacity: 0 }}
            animate={{ scale: 1, opacity: 1 }}

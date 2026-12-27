@@ -285,7 +285,7 @@ export const ChartLayerFilterDropdown: React.FC<ChartLayerFilterDropdownProps> =
                 left: `${popoverPos.left}px`,
                 zIndex: 99999,
               }}
-              className="w-[260px] sm:w-[280px] max-w-[calc(100vw-24px)] bg-slate-900/95 backdrop-blur-md border border-slate-700/70 shadow-2xl shadow-indigo-950/50 rounded-xl p-3 flex flex-col gap-2.5 box-border"
+              className="w-[260px] sm:w-[280px] max-w-[calc(100vw-24px)] bg-slate-900 border border-slate-700/70 shadow-2xl shadow-indigo-950/50 rounded-xl p-3 flex flex-col gap-2.5 box-border"
             >
               {/* Optional Week Mode Section */}
               {weekMode && onWeekModeChange && (

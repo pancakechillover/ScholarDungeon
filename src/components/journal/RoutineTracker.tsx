@@ -382,7 +382,7 @@ export const RoutineTracker: React.FC<RoutineTrackerProps> = ({
       )}
 
       {isEditingVisibility && createPortal(
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4">
           <div className="bg-slate-900 rounded-3xl border border-slate-800 w-full max-w-sm overflow-hidden flex flex-col max-h-[80vh]">
             <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900">
               <h3 className="font-bold text-slate-100 flex items-center gap-2">

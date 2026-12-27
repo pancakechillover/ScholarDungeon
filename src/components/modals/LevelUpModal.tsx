@@ -30,7 +30,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
   const modalContent = (
     <AnimatePresence mode="wait">
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm border-0 m-0">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 border-0 m-0">
         <motion.div
           key={currentLevelUp}
           initial={{ scale: 0.9, opacity: 0, y: 20 }}

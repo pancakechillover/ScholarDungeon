@@ -18,16 +18,15 @@ import { AppIcon } from './components/icons/AppIcon';
 import { TimelineIcon } from './components/icons/TimelineIcon';
 import { HeaderTimerBar } from './components/ledger/HeaderTimerBar';
 import {
-  applyStartOfDaySleepEntry,
-  closeOpenEntriesBeforeWake,
+  applySleepRecordToLedgerAndLogs,
   formatMinutesCompact,
   generateLedgerId,
   getActiveLedgerCategories,
   getLeisureCategoryId,
-  getSettlementDayStartHour,
-  getSleepCategoryId,
   resolveTagAndCategoryFromDungeon,
   sortLedgerEntries,
+  type LedgerNavigationRequest,
+  type LedgerNavigationTarget,
 } from './lib/ledgerUtils';
 import { CoinRain } from './components/dashboard/CoinRain';
 import { WorkstationStatusChip } from './components/workstation/WorkstationStatusChip';
@@ -72,7 +71,6 @@ import {
 import { resolveAutoSyncMode } from './utils/syncMode';
 import { renderAvatar } from './components/guild/avatarUtils';
 import type { WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
-import { LongTimerPauseModal } from './components/modals/LongTimerPauseModal';
 
 // Lazy-loaded route views & heavy modals to prevent Vite dev-mode burst HTTP
 // requests from triggering preview rate limits and to speed up initial boot.
@@ -113,6 +111,7 @@ const GachaResultModal = createPreloadedComponent<any>(() => import('./component
 const CloudSyncModal = createPreloadedComponent<any>(() => import('./components/settings/CloudSyncModal').then(m => ({ default: m.CloudSyncModal })));
 const ScholarPassportModal = createPreloadedComponent<any>(() => import('./components/settings/ScholarPassportModal').then(m => ({ default: m.ScholarPassportModal })));
 const WorkstationTimeoutModal = createPreloadedComponent<any>(() => import('./components/modals/WorkstationTimeoutModal').then(m => ({ default: m.WorkstationTimeoutModal })));
+const LongTimerPauseModal = createPreloadedComponent<any>(() => import('./components/modals/LongTimerPauseModal').then(m => ({ default: m.LongTimerPauseModal })));
 const CompactTimer = createPreloadedComponent<any>(() => import('./components/dashboard/CompactTimer').then(m => ({ default: m.CompactTimer })));
 const PipDutyRail = createPreloadedComponent<any>(() => import('./components/workstation/PipDutyRail').then(m => ({ default: m.PipDutyRail })));
 import {
@@ -524,6 +523,15 @@ function App() {
   const closeEndOfDayPage = useCallback(() => {
     setActiveTab(endOfDayReturnRef.current || 'dashboard');
   }, [setActiveTab]);
+
+  const [ledgerNavRequest, setLedgerNavRequest] = useState<LedgerNavigationRequest | null>(null);
+  const openLedgerAt = useCallback((target: LedgerNavigationTarget) => {
+    setLedgerNavRequest({
+      ...target,
+      nonce: Date.now() + Math.random(),
+    });
+    setActiveTab('ledger');
+  }, [setActiveTab]);
   const [showCloudSync, setShowCloudSync] = useState(false);
   const [passportInitialTab, setPassportInitialTab] = useState<'login' | 'register'>('login');
   const [passportPromptMessage, setPassportPromptMessage] = useState<string | null>(null);
@@ -903,7 +911,7 @@ function App() {
     };
 
     checkWorkstationTimeout();
-    const interval = setInterval(checkWorkstationTimeout, 5000);
+    const interval = setInterval(checkWorkstationTimeout, 15_000);
     return () => clearInterval(interval);
   }, [
     state.activeWorkstationSession,
@@ -3228,7 +3236,7 @@ function App() {
     };
 
     checkLongTimer();
-    const interval = window.setInterval(checkLongTimer, 500);
+    const interval = window.setInterval(checkLongTimer, 5000);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.clearInterval(interval);
@@ -3658,7 +3666,7 @@ function App() {
         hideSidebar ? "m-0 p-0" : (isSidebarCollapsed ? "md:ml-20" : "md:ml-64")
       )}>
         {!isFullscreenExplore && !hideHeader && (
-          <header className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/90 pl-2 sm:pl-3 lg:pl-4 pr-3 sm:pr-6 lg:pr-8 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
+          <header className="sticky top-0 z-40 bg-slate-950 border-b border-slate-800/90 pl-2 sm:pl-3 lg:pl-4 pr-3 sm:pr-6 lg:pr-8 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
           {/* Left Group: Workstation Check-In + Global Toggl-Style Timer Bar */}
           <div className="flex items-center gap-1 sm:gap-2 flex-1 min-w-0">
             <div className="shrink-0">
@@ -3755,7 +3763,14 @@ function App() {
             )}
           </div>
 
-          <div className="shrink-0 flex items-center justify-end gap-2 sm:gap-2.5 xl:gap-3.5">
+          <div
+            className={cn(
+              'shrink-0 flex items-center justify-end gap-2 sm:gap-2.5 xl:gap-3 transition-opacity duration-200',
+              (isTimerActive || (isStopwatchRunning && !isStopwatchPaused) || isResting)
+                ? 'opacity-75 hover:opacity-100'
+                : 'opacity-100'
+            )}
+          >
 
             {/* XP Bar */}
             <div 
@@ -3785,7 +3800,7 @@ function App() {
 
               {/* Tooltip on Click */}
               <div className={cn(
-                "absolute top-full left-1/2 -translate-x-1/2 mt-2 px-3 py-2 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.5)] transition-all duration-200 z-50 whitespace-nowrap origin-top",
+"absolute top-full left-1/2 -translate-x-1/2 mt-2 px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.5)] transition-all duration-200 z-50 whitespace-nowrap origin-top",
                 showXpTooltip ? "opacity-100 scale-100" : "opacity-0 scale-95 pointer-events-none"
               )}>
                 <div className="flex flex-col gap-1">
@@ -4100,6 +4115,7 @@ function App() {
                 onToggleCountdown={toggleTimerPip}
                 onImportLedgerEntries={replaceLedgerEntriesWithoutSessionSync}
                 onRestoreUndoSnapshot={restoreLedgerUndoSnapshot}
+                navigationRequest={ledgerNavRequest}
                 onResumeEntry={(entry) => {
                   handleSwitchStopwatch({
                     event: entry.event,
@@ -4178,6 +4194,7 @@ function App() {
                 majorDungeons={majorDungeons}
                 setShowStartOfDayModal={openStartOfDayPage}
                 onOpenJournalPage={handleOpenJournalPage}
+                onOpenLedger={openLedgerAt}
               />
             )}
 
@@ -4204,49 +4221,26 @@ function App() {
                 onClose={closeStartOfDayPage}
                 onOpenJournal={(dateStr) => handleOpenJournalPage(dateStr, startOfDayReturnRef.current)}
                 onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus) => {
-                  const logs = state.dailyLogs || {};
-                  const current = logs[dateStr] || { rating: 0, reflection: '' };
-                  const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
                   setState(s => {
-                    let nextLedger = s.ledgerEntries || [];
-                    const dayStartHr = getSettlementDayStartHour(s.timeSettings);
-                    const sleepCategoryId = getSleepCategoryId(getActiveLedgerCategories(s));
-                    if (wakeTime) {
-                      const effectiveSleepMin = isNoSleep ? 0 : sleepDurationMin;
-                      nextLedger = closeOpenEntriesBeforeWake(nextLedger, {
-                        dateStr,
-                        wakeTime,
-                        sleepTime: isNoSleep ? undefined : sleepTime,
-                        sleepDurationMin: effectiveSleepMin,
-                        dayStartHour: dayStartHr,
-                        sleepCategoryId,
-                      });
-                      nextLedger = applyStartOfDaySleepEntry(nextLedger, {
-                        dateStr,
-                        wakeTime,
-                        sleepTime: isNoSleep ? undefined : sleepTime,
-                        sleepDurationMin: effectiveSleepMin,
-                        dayStartHour: dayStartHr,
-                        sleepCategoryId,
-                      });
-                    }
+                    const current = (s.dailyLogs || {})[dateStr] || { rating: 0, reflection: '' };
+                    const synced = applySleepRecordToLedgerAndLogs(s, {
+                      dateStr,
+                      sleepTime,
+                      wakeTime,
+                      sleepDurationMin,
+                      sleepStatus,
+                      closeOpenBeforeWake: true,
+                      extraDailyLogPatch: {
+                        reflection,
+                        mood: mood || current.mood,
+                        ...(title !== undefined ? { title: title.trim() || undefined } : {}),
+                      },
+                    });
                     return {
                       ...s,
                       lastStartOfDayPrompt: dateStr,
-                      ledgerEntries: nextLedger,
-                      dailyLogs: {
-                        ...logs,
-                        [dateStr]: {
-                          ...current,
-                          sleepTime: isNoSleep ? undefined : sleepTime,
-                          wakeTime: isNoSleep ? undefined : wakeTime,
-                          sleepDurationMin: isNoSleep ? 0 : sleepDurationMin,
-                          sleepStatus: sleepStatus || 'slept',
-                          reflection,
-                          mood: mood || current.mood,
-                          ...(title !== undefined ? { title: title.trim() || undefined } : {})
-                        }
-                      }
+                      ledgerEntries: synced.ledgerEntries,
+                      dailyLogs: synced.dailyLogs,
                     };
                   });
                 }}
@@ -4258,8 +4252,10 @@ function App() {
                 state={state}
                 dungeons={dungeons}
                 majorDungeons={majorDungeons}
+                isTimerActive={isTimerActive}
                 onClose={closeEndOfDayPage}
                 onNavigateToStats={() => setActiveTab('stats')}
+                onOpenLedger={openLedgerAt}
                 onOpenJournal={(dateStr) => handleOpenJournalPage(dateStr, endOfDayReturnRef.current)}
                 onSave={saveDailyLog}
                 onUpdateState={(update) => setState(s => ({ ...s, ...update }))}
@@ -4382,7 +4378,7 @@ function App() {
       {/* Modern Floating Bottom Navigation for Mobile (6 tabs) */}
       {!isFullscreenExplore && !isFullPageTab && (
         <div className="md:hidden fixed bottom-6 left-2.5 right-2.5 z-[90] pb-[env(safe-area-inset-bottom)]">
-          <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-[2rem] px-1.5 py-2 flex justify-between items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] shadow-indigo-500/10 mx-auto max-w-md">
+          <div className="bg-slate-900 border border-slate-700/80 rounded-[2rem] px-1.5 py-2 flex justify-between items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] shadow-indigo-500/10 mx-auto max-w-md">
             {navItems.filter(i => i.id !== 'settings').map(item => (
               <MobileNavItem 
                 key={item.id}
@@ -4552,18 +4548,20 @@ function App() {
       )}
 
       {longTimerPausePrompt && (
-        <LongTimerPauseModal
-          mode={longTimerPausePrompt.mode}
-          activityLabel={longTimerPausePrompt.activityLabel}
-          limitMinutes={longTimerPausePrompt.limitMinutes}
-          segmentStartMs={longTimerPausePrompt.segmentStartMs}
-          pausedAtMs={longTimerPausePrompt.pausedAtMs}
-          elapsedMs={longTimerPausePrompt.elapsedMs}
-          onContinue={handleLongTimerContinue}
-          onKeepPaused={handleLongTimerKeepPaused}
-          onTrimAndFinish={handleLongTimerTrimAndFinish}
-          onDiscard={handleLongTimerDiscard}
-        />
+        <Suspense fallback={null}>
+          <LongTimerPauseModal
+            mode={longTimerPausePrompt.mode}
+            activityLabel={longTimerPausePrompt.activityLabel}
+            limitMinutes={longTimerPausePrompt.limitMinutes}
+            segmentStartMs={longTimerPausePrompt.segmentStartMs}
+            pausedAtMs={longTimerPausePrompt.pausedAtMs}
+            elapsedMs={longTimerPausePrompt.elapsedMs}
+            onContinue={handleLongTimerContinue}
+            onKeepPaused={handleLongTimerKeepPaused}
+            onTrimAndFinish={handleLongTimerTrimAndFinish}
+            onDiscard={handleLongTimerDiscard}
+          />
+        </Suspense>
       )}
 
       {drawResult && createPortal(

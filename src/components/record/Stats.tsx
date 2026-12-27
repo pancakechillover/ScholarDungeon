@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback, Suspense } from 'react';
 import { 
   format, subDays, 
   startOfWeek, endOfWeek,
@@ -11,13 +11,25 @@ import {
   BarChart2, Share2, LayoutTemplate
 } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
-import { DailySessionsModal, SessionSubsetFilter } from './DailySessionsModal';
+import type { SessionSubsetFilter } from './DailySessionsModal';
 import { RoutineTracker } from '../journal/RoutineTracker';
 import { RoutineCellEditor } from '../journal/RoutineCellEditor';
-import { ShareRecordModal } from './ShareRecordModal';
-import { ViewSettingsModal } from '../settings/ViewSettingsModal';
-import { BulkSleepModal } from '../modals/BulkSleepModal';
-import { EditSessionModal } from '../modals/EditSessionModal';
+
+const DailySessionsModal = React.lazy(() =>
+  import('./DailySessionsModal').then((m) => ({ default: m.DailySessionsModal }))
+);
+const ShareRecordModal = React.lazy(() =>
+  import('./ShareRecordModal').then((m) => ({ default: m.ShareRecordModal }))
+);
+const ViewSettingsModal = React.lazy(() =>
+  import('../settings/ViewSettingsModal').then((m) => ({ default: m.ViewSettingsModal }))
+);
+const BulkSleepModal = React.lazy(() =>
+  import('../modals/BulkSleepModal').then((m) => ({ default: m.BulkSleepModal }))
+);
+const EditSessionModal = React.lazy(() =>
+  import('../modals/EditSessionModal').then((m) => ({ default: m.EditSessionModal }))
+);
 import { StatsActivityHeatmap } from './stats/StatsActivityHeatmap';
 import { StatsDailySection } from './stats/StatsDailySection';
 import { StatsWeeklySection } from './stats/StatsWeeklySection';
@@ -30,6 +42,14 @@ import { buildTagNodes, getSessionEffectiveTagIds } from '../../lib/tags';
 import { getWorkstationLocations } from '../../lib/workstationUtils';
 import { getEffectiveTimerLocation } from '../../lib/timeBreakdownUtils';
 import { buildRecordFocusHistory } from '../../lib/recordFocus';
+import {
+  applySleepRecordToLedgerAndLogs,
+  getActiveLedgerCategories,
+  getDaySleepSummaryFromLedger,
+  getLedgerEntrySettlementDate,
+  isSleepCategoryId,
+  type LedgerNavigationTarget,
+} from '../../lib/ledgerUtils';
 
 export interface ShareConfig {
   showDaily: boolean;
@@ -55,6 +75,7 @@ interface StatsProps {
   majorDungeons?: MajorDungeon[];
   _setShowStartOfDayModal?: (val: string | boolean) => void;
   onOpenJournal?: (dateStr?: string) => void;
+  onOpenLedger?: (target: LedgerNavigationTarget) => void;
 }
 
 const formatDuration = (val: number) => {
@@ -125,7 +146,9 @@ const computeTimeYAxis = (maxMinutes: number, isFixed: boolean, defaultFixedMax:
 };
 
 
-export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, saveDailyLog, onUpdateState, updateSession, deleteSession, completeSession, onLogBackfilledSessionToLedger, dungeons = [], majorDungeons = [], _setShowStartOfDayModal: __setShowStartOfDayModal, onOpenJournal }) => {
+export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, saveDailyLog, onUpdateState, updateSession, deleteSession, completeSession, onLogBackfilledSessionToLedger, dungeons = [], majorDungeons = [], _setShowStartOfDayModal: __setShowStartOfDayModal, onOpenJournal, onOpenLedger }) => {
+  const onOpenLedgerRef = useRef(onOpenLedger);
+  onOpenLedgerRef.current = onOpenLedger;
   const focusHistory = useMemo(
     () =>
       buildRecordFocusHistory({
@@ -361,8 +384,20 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
         }
       }
     }
+    if (state.ledgerEntries?.length) {
+      const ledgerCats = getActiveLedgerCategories(state);
+      for (const entry of state.ledgerEntries) {
+        if (!entry.endedAt || entry.isPause || !isSleepCategoryId(entry.categoryId, ledgerCats)) {
+          continue;
+        }
+        const d = getLedgerEntrySettlementDate(entry, ledgerCats, state.timeSettings);
+        if (!d) continue;
+        if (!res[d]) res[d] = {};
+        res[d].highlight = true;
+      }
+    }
     return res;
-  }, [history, state.dailyLogs, state.timeSettings]);
+  }, [history, state.dailyLogs, state.ledgerEntries, state.ledgerCategories, state.timeSettings]);
 
   const handleChartClick = (chartState: any, chart: 'daily' | 'weeklyBar' | 'weeklyLine' | 'sleepTimes' | 'sleepDuration') => {
     const hasTarget = chartState && (
@@ -455,8 +490,28 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
       setShowDailySessionsPeriod(period);
     };
 
+    const handleOpenInLedger = (e: any) => {
+      const detail = e?.detail || {};
+      const dateStr =
+        typeof detail.dateStr === 'string' && detail.dateStr
+          ? detail.dateStr
+          : detail.timestamp !== undefined
+          ? format(new Date(detail.timestamp), 'yyyy-MM-dd')
+          : null;
+      if (!dateStr) return;
+      setHeatmapPopoverAnchor(null);
+      setShowDailySessionsDate(null);
+      setShowDailySessionsPeriod(undefined);
+      setSessionSubsetFilter(null);
+      onOpenLedgerRef.current?.({
+        dateStr,
+        subView: detail.subView === 'entries' ? 'entries' : 'calendar',
+      });
+    };
+
     window.addEventListener('statsNavJump', handleJump);
     window.addEventListener('statsShowDailySessionsModal', handleShowSessions);
+    window.addEventListener('statsOpenInLedger', handleOpenInLedger);
 
     return () => {
       if (dismissalTimeout) clearTimeout(dismissalTimeout);
@@ -466,6 +521,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('statsNavJump', handleJump);
       window.removeEventListener('statsShowDailySessionsModal', handleShowSessions);
+      window.removeEventListener('statsOpenInLedger', handleOpenInLedger);
     };
   }, []);
 
@@ -873,20 +929,66 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
   const sleepDays = eachDayOfInterval({ start: sleepStart, end: sleepEnd });
 
+  const ledgerCategories = useMemo(
+    () => getActiveLedgerCategories(state),
+    [state.ledgerCategories]
+  );
+
   const sleepData = useMemo(() => {
+    const ledgerEntries = state.ledgerEntries || [];
     return sleepDays.map(date => {
       const dateStr = format(date, 'yyyy-MM-dd');
       const log = dailyLogs[dateStr] || ({} as any);
-      const sleepStatus: 'slept' | 'allnighter' | 'insomnia' = log.sleepStatus || 'slept';
+      const ledgerSummary = getDaySleepSummaryFromLedger(
+        ledgerEntries,
+        dateStr,
+        ledgerCategories,
+        state.timeSettings
+      );
+      const sleepStatus: 'slept' | 'allnighter' | 'insomnia' = ledgerSummary.primaryEntry
+        ? 'slept'
+        : (log.sleepStatus || 'slept');
       const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
-      const durationHours = isNoSleep ? 0 : (log.sleepDurationMin || 0) / 60;
-      const hasRecord = !!log.sleepDurationMin || isNoSleep;
+      const effectiveSleepTime = isNoSleep ? undefined : (ledgerSummary.sleepTime || log.sleepTime);
+      const effectiveWakeTime = isNoSleep ? undefined : (ledgerSummary.wakeTime || log.wakeTime);
+
+      let totalDurationMin = 0;
+      if (ledgerSummary.primaryEntry) {
+        totalDurationMin = ledgerSummary.totalSleepMin;
+      } else if (isNoSleep) {
+        totalDurationMin = ledgerSummary.napDurationMin;
+      } else if (log.sleepTime && log.wakeTime && ledgerSummary.napDurationMin > 0) {
+        const [sH, sM] = String(log.sleepTime).split(':').map(Number);
+        const [wH, wM] = String(log.wakeTime).split(':').map(Number);
+        if (Number.isFinite(sH) && Number.isFinite(sM) && Number.isFinite(wH) && Number.isFinite(wM)) {
+          let s = sH * 60 + sM;
+          let w = wH * 60 + wM;
+          if (s <= w) {
+            if (s <= 12 * 60) {
+              s += 1440;
+              w += 1440;
+            }
+          } else {
+            w += 1440;
+          }
+          totalDurationMin = Math.max(0, w - s) + ledgerSummary.napDurationMin;
+        } else {
+          totalDurationMin = Math.max(log.sleepDurationMin || 0, ledgerSummary.totalSleepMin);
+        }
+      } else if (ledgerSummary.totalSleepMin > 0) {
+        totalDurationMin = ledgerSummary.totalSleepMin;
+      } else {
+        totalDurationMin = log.sleepDurationMin || 0;
+      }
+
+      const durationHours = totalDurationMin / 60;
+      const hasRecord = totalDurationMin > 0 || isNoSleep;
       
       let sleepTimeNum: number | null = null;
       let wakeTimeNum: number | null = null;
-      if (!isNoSleep && log.sleepTime && log.wakeTime) {
-         const [sh, sm] = log.sleepTime.split(':').map(Number);
-         const [wh, wm] = log.wakeTime.split(':').map(Number);
+      if (!isNoSleep && effectiveSleepTime && effectiveWakeTime) {
+         const [sh, sm] = effectiveSleepTime.split(':').map(Number);
+         const [wh, wm] = effectiveWakeTime.split(':').map(Number);
          
          let s = sh + sm/60;
          let w = wh + wm/60;
@@ -901,11 +1003,11 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
          }
          sleepTimeNum = s;
          wakeTimeNum = w;
-      } else if (!isNoSleep && log.sleepTime) {
-         const [h, m] = log.sleepTime.split(':').map(Number);
+      } else if (!isNoSleep && effectiveSleepTime) {
+         const [h, m] = effectiveSleepTime.split(':').map(Number);
          sleepTimeNum = h < 12 ? h + 24 + m/60 : h + m/60;
-      } else if (!isNoSleep && log.wakeTime) {
-         const [h, m] = log.wakeTime.split(':').map(Number);
+      } else if (!isNoSleep && effectiveWakeTime) {
+         const [h, m] = effectiveWakeTime.split(':').map(Number);
          wakeTimeNum = h + 24 + m/60;
       }
 
@@ -917,16 +1019,17 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
         duration: roundedDuration,
         durationLabel: !hasRecord
           ? ''
-          : isNoSleep
+          : totalDurationMin === 0 && isNoSleep
             ? '0h'
             : `${Number.isInteger(roundedDuration) ? roundedDuration : roundedDuration.toFixed(1)}h`,
         sleepTime: sleepTimeNum !== null ? Number(sleepTimeNum.toFixed(2)) : null,
         wakeTime: wakeTimeNum !== null ? Number(wakeTimeNum.toFixed(2)) : null,
+        napMinutes: ledgerSummary.napDurationMin,
         sleepStatus,
         hasRecord
       };
     });
-  }, [sleepDays, dailyLogs]);
+  }, [sleepDays, dailyLogs, state.ledgerEntries, ledgerCategories, state.timeSettings]);
 
   const weeklyData = useMemo(() => {
     return weeklyDays.map(date => {
@@ -1244,103 +1347,123 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
       )}
 
       {showBulkSleepModal && (
-        <BulkSleepModal
-          state={state}
-          initialDate={bulkSleepInitialDate}
-          onClose={() => setShowBulkSleepModal(false)}
-          onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin, sleepStatus) => {
-             const existing = state.dailyLogs?.[dateStr] || {};
-             const isNoSleep = sleepStatus === 'allnighter' || sleepStatus === 'insomnia';
-             if (onUpdateState) {
-               onUpdateState({
-                 dailyLogs: {
-                   ...(state.dailyLogs || {}),
-                   [dateStr]: {
-                     rating: 0,
-                     reflection: '',
-                     ...existing,
-                     sleepTime: isNoSleep ? undefined : sleepTime,
-                     wakeTime: isNoSleep ? undefined : wakeTime,
-                     sleepDurationMin: isNoSleep ? 0 : sleepDurationMin,
-                     sleepStatus: sleepStatus || 'slept'
-                   }
-                 }
-               });
-             }
-          }}
-        />
+        <Suspense fallback={null}>
+          <BulkSleepModal
+            state={state}
+            initialDate={bulkSleepInitialDate}
+            onClose={() => setShowBulkSleepModal(false)}
+            onSave={(dateStr, sleepTime, wakeTime, sleepDurationMin, sleepStatus) => {
+               if (setState) {
+                 setState((s) => {
+                   const synced = applySleepRecordToLedgerAndLogs(s, {
+                     dateStr,
+                     sleepTime,
+                     wakeTime,
+                     sleepDurationMin,
+                     sleepStatus,
+                   });
+                   return {
+                     ...s,
+                     ...synced,
+                     lastUpdated: new Date().toISOString(),
+                   };
+                 });
+               } else if (onUpdateState) {
+                 const synced = applySleepRecordToLedgerAndLogs(state, {
+                   dateStr,
+                   sleepTime,
+                   wakeTime,
+                   sleepDurationMin,
+                   sleepStatus,
+                 });
+                 onUpdateState(synced);
+               }
+            }}
+          />
+        </Suspense>
       )}
 
       {showShareModal && (
-        <ShareRecordModal 
-          onClose={() => {
-            setShowShareModal(false);
-            setShareConfig({
-              showDaily: true,
-              showWeekly: true,
-              showRoutine: true,
-              showHeatmap: true,
-              showReflection: true,
-              showSleep: true,
-              aspectRatio: 'auto'
-            });
-          }} 
-          containerRef={statsContainerRef} 
-          config={shareConfig}
-          setConfig={setShareConfig}
-          dailyLogs={state.dailyLogs || {}}
-          indicators={dateIndicators}
-        />
+        <Suspense fallback={null}>
+          <ShareRecordModal 
+            onClose={() => {
+              setShowShareModal(false);
+              setShareConfig({
+                showDaily: true,
+                showWeekly: true,
+                showRoutine: true,
+                showHeatmap: true,
+                showReflection: true,
+                showSleep: true,
+                aspectRatio: 'auto'
+              });
+            }} 
+            containerRef={statsContainerRef} 
+            config={shareConfig}
+            setConfig={setShareConfig}
+            dailyLogs={state.dailyLogs || {}}
+            indicators={dateIndicators}
+          />
+        </Suspense>
       )}
 
-      <ViewSettingsModal 
-        isOpen={showViewSettings}
-        onClose={() => setShowViewSettings(false)}
-        opts={viewOpts}
-        onUpdate={(updates) => onUpdateState?.({ statsViewOpts: { ...viewOpts, ...updates } })}
-        heatmapScaleMax={state.heatmapScaleMax}
-        onHeatmapScaleChange={(value) => onUpdateState?.({ heatmapScaleMax: value })}
-      />
+      {showViewSettings && (
+        <Suspense fallback={null}>
+          <ViewSettingsModal 
+            isOpen={showViewSettings}
+            onClose={() => setShowViewSettings(false)}
+            opts={viewOpts}
+            onUpdate={(updates) => onUpdateState?.({ statsViewOpts: { ...viewOpts, ...updates } })}
+            heatmapScaleMax={state.heatmapScaleMax}
+            onHeatmapScaleChange={(value) => onUpdateState?.({ heatmapScaleMax: value })}
+          />
+        </Suspense>
+      )}
 
       {(showDailySessionsDate || sessionSubsetFilter) && (
-        <DailySessionsModal 
-          isOpen={Boolean(showDailySessionsDate || sessionSubsetFilter)}
-          onClose={() => {
-            setShowDailySessionsDate(null);
-            setShowDailySessionsPeriod(undefined);
-            setSessionSubsetFilter(null);
-          }}
-          date={showDailySessionsDate}
-          sessionFilter={sessionSubsetFilter}
-          history={processedHistory}
-          dungeons={dungeons}
-          majorDungeons={majorDungeons}
-          updateSession={updateSession || (() => {})}
-          deleteSession={deleteSession || (() => {})}
-          rewardPool={state.rewardPool || []}
-          timeSettings={state.timeSettings}
-          period={showDailySessionsPeriod}
-          tags={tagNodes}
-          onUpdateTags={(tags) => onUpdateState?.({ tags })}
-          locations={getWorkstationLocations(state)}
-          locationIcons={state.workstationLocationIcons}
-        />
+        <Suspense fallback={null}>
+          <DailySessionsModal 
+            isOpen={Boolean(showDailySessionsDate || sessionSubsetFilter)}
+            onClose={() => {
+              setShowDailySessionsDate(null);
+              setShowDailySessionsPeriod(undefined);
+              setSessionSubsetFilter(null);
+            }}
+            date={showDailySessionsDate}
+            sessionFilter={sessionSubsetFilter}
+            history={processedHistory}
+            dungeons={dungeons}
+            majorDungeons={majorDungeons}
+            updateSession={updateSession || (() => {})}
+            deleteSession={deleteSession || (() => {})}
+            rewardPool={state.rewardPool || []}
+            timeSettings={state.timeSettings}
+            period={showDailySessionsPeriod}
+            tags={tagNodes}
+            onUpdateTags={(tags) => onUpdateState?.({ tags })}
+            locations={getWorkstationLocations(state)}
+            locationIcons={state.workstationLocationIcons}
+            onOpenLedger={onOpenLedger}
+          />
+        </Suspense>
       )}
 
       {editingRoutineSession && updateSession && (
-        <EditSessionModal
-          session={editingRoutineSession}
-          isOpen={!!editingRoutineSession}
-          onClose={() => setEditingRoutineSession(null)}
-          onSave={(id, updates) => {
-            updateSession(id, updates);
-            setEditingRoutineSession(null);
-          }}
-          dungeons={dungeons}
-          majorDungeons={majorDungeons}
-          locations={getWorkstationLocations(state)}
-          locationIcons={state.workstationLocationIcons}
-        />
+        <Suspense fallback={null}>
+          <EditSessionModal
+            session={editingRoutineSession}
+            isOpen={!!editingRoutineSession}
+            onClose={() => setEditingRoutineSession(null)}
+            onSave={(id, updates) => {
+              updateSession(id, updates);
+              setEditingRoutineSession(null);
+            }}
+            dungeons={dungeons}
+            majorDungeons={majorDungeons}
+            locations={getWorkstationLocations(state)}
+            locationIcons={state.workstationLocationIcons}
+          />
+        </Suspense>
       )}
     </div>
   );

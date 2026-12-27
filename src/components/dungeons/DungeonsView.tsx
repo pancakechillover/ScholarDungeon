@@ -18,7 +18,10 @@ import { exportExpeditionsToMarkdown, importExpeditionsFromMarkdown } from '../.
 import { ImportExportModal } from './ImportExportModal';
 import { TagRegistryModal } from '../common/TagRegistryModal';
 import { computeTagUsage, createTagRegistryMigrator } from '../../lib/tagRegistry';
-import { getActiveLedgerCategories } from '../../lib/ledgerUtils';
+import {
+  applyRematchUnclassifiedLedgerEntries,
+  getActiveLedgerCategories,
+} from '../../lib/ledgerUtils';
 import { getWorkstationLocations } from '../../lib/workstationUtils';
 import { setExpeditionViewPrefs, useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
 import { useTimerStore } from '../../hooks/useTimerStore';
@@ -204,7 +207,7 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
         description="Manage your study goals"
         icon={Sword}
       >
-        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 mt-1 -mx-2 px-2 py-2 bg-slate-950/95 backdrop-blur-sm">
+        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 mt-1 -mx-2 px-2 py-2 bg-slate-950">
           <div className="flex items-center gap-2">
             {(
               <button
@@ -401,6 +404,27 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
         categories={ledgerCategories}
         usage={tagUsage}
         onSave={handleSaveTagRegistry}
+        ledgerEntries={state.ledgerEntries || []}
+        timeSettings={state.timeSettings}
+        onRematchEntries={(matches, nextCats) => {
+          setState((prev) => ({
+            ...prev,
+            ledgerEntries: applyRematchUnclassifiedLedgerEntries(
+              prev.ledgerEntries || [],
+              matches,
+              nextCats,
+              prev.timeSettings
+            ),
+            lastUpdated: new Date().toISOString(),
+          }));
+        }}
+        onRestoreEntries={(prevEntries) => {
+          setState((prev) => ({
+            ...prev,
+            ledgerEntries: prevEntries,
+            lastUpdated: new Date().toISOString(),
+          }));
+        }}
       />
     </motion.div>
   );

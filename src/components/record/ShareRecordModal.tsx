@@ -481,7 +481,7 @@ export const ShareRecordModal: React.FC<ShareRecordModalProps> = ({ onClose, con
   return createPortal(
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
       <div 
-        className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm transition-opacity" 
+        className="absolute inset-0 bg-slate-950/80 transition-opacity"
         onClick={onClose}
       />
       

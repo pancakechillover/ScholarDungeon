@@ -1,7 +1,13 @@
 import { addDays, format, parseISO, startOfWeek, subDays } from 'date-fns';
 import type { LedgerCategory, LedgerEntry, TagColor, TimeSettings } from '../types';
 import { getSettlementDay } from './utils';
-import { generateLedgerId, getOpenLedgerEntryCutoffMs, LEDGER_CAT_IDS, sortLedgerEntries } from './ledgerUtils';
+import {
+  generateLedgerId,
+  getLedgerEntrySettlementDate,
+  getOpenLedgerEntryCutoffMs,
+  LEDGER_CAT_IDS,
+  sortLedgerEntries,
+} from './ledgerUtils';
 import {
   buildLedgerEntryKindPatch,
   getLedgerEntryKind,
@@ -11,6 +17,7 @@ import {
 export type CalendarRangeMode = '1d' | '3d' | '7d';
 
 export interface CalendarBlockTone {
+  key: TagColor | 'slate';
   bg: string;
   border: string;
   bar: string;
@@ -18,20 +25,21 @@ export interface CalendarBlockTone {
 }
 
 /**
- * Rich saturated tones inspired by Toggl Track so pure white (#ffffff) text
- * inside calendar blocks maintains WCAG AA+ contrast across all 6 themes
- * (dark: indigo/night/forest/ocean, light: daylight/warm/candy).
+ * Refined, low-saturation tones shared across Ledger Calendar, List timeline
+ * dots, distribution bars, and Analytics charts. Calendar blocks pair these
+ * with theme-adaptive soft tinted surfaces (.cal-block / .cal-tone-*) in
+ * src/index.css so both dark and light themes stay calm and airy.
  */
 export const CALENDAR_BLOCK_TONES: Record<TagColor | 'slate', CalendarBlockTone> = {
-  teal: { bg: '#15803d', border: '#166534', bar: '#16a34a', accent: '#4ade80' },
-  sky: { bg: '#2563eb', border: '#1d4ed8', bar: '#3b82f6', accent: '#93c5fd' },
-  rose: { bg: '#be123c', border: '#9f1239', bar: '#e11d48', accent: '#fda4af' },
-  amber: { bg: '#b45309', border: '#92400e', bar: '#d97706', accent: '#fcd34d' },
-  cyan: { bg: '#c2410c', border: '#9a3412', bar: '#ea580c', accent: '#fdba74' },
-  violet: { bg: '#7c3aed', border: '#6d28d9', bar: '#8b5cf6', accent: '#c4b5fd' },
-  fuchsia: { bg: '#a21caf', border: '#86198f', bar: '#c026d3', accent: '#f0abfc' },
-  indigo: { bg: '#4d7c0f', border: '#3f6212', bar: '#65a30d', accent: '#bef264' },
-  slate: { bg: '#475569', border: '#334155', bar: '#64748b', accent: '#cbd5e1' },
+  teal: { key: 'teal', bg: '#182e28', border: '#26473d', bar: '#4fa385', accent: '#7bc2a8' },
+  sky: { key: 'sky', bg: '#1a2a3e', border: '#2a4361', bar: '#5e8fc7', accent: '#8cb3de' },
+  rose: { key: 'rose', bg: '#331e25', border: '#52303b', bar: '#c96f82', accent: '#de99a8' },
+  amber: { key: 'amber', bg: '#312619', border: '#4f3e28', bar: '#c7964a', accent: '#deb87a' },
+  cyan: { key: 'cyan', bg: '#33221a', border: '#52372a', bar: '#c97e55', accent: '#dfa382' },
+  violet: { key: 'violet', bg: '#252038', border: '#3c3459', bar: '#8c7bc4', accent: '#b0a3db' },
+  fuchsia: { key: 'fuchsia', bg: '#2f1f2f', border: '#4d324d', bar: '#b370ac', accent: '#cf9bc9' },
+  indigo: { key: 'indigo', bg: '#222d1c', border: '#37482d', bar: '#7ea356', accent: '#a4c282' },
+  slate: { key: 'slate', bg: '#232b36', border: '#384454', bar: '#7d8da1', accent: '#a3b1c2' },
 };
 
 export function getCalendarTone(color?: TagColor | null): CalendarBlockTone {
@@ -451,32 +459,270 @@ export function buildCalendarColumnsAndSummary(
   };
 }
 
+export interface CalendarResizeSnapResult {
+  snappedMs: number;
+  snappedToNeighbor: boolean;
+  neighborEdgeMs: number | null;
+}
+
+/**
+ * Computes the resized top/bottom edge timestamp while dragging a calendar block.
+ * Prioritizes magnetic snapping to adjacent blocks' edges (within ~14px on screen,
+ * clamped to 2–15 minutes) over the default ±5m / ±1m grid step so blocks snap
+ * flush against non-multiple-of-5 timer entries.
+ */
+export function snapCalendarResizeEdge(params: {
+  entries: LedgerEntry[];
+  entryId: string;
+  edge: 'top' | 'bottom';
+  origStartMs: number;
+  origEndMs: number;
+  deltaY: number;
+  pxPerHour: number;
+  snapStepMin: number;
+  nowMs?: number;
+  timeSettings?: TimeSettings;
+}): CalendarResizeSnapResult {
+  const {
+    entries,
+    entryId,
+    edge,
+    origStartMs,
+    origEndMs,
+    deltaY,
+    pxPerHour,
+    snapStepMin,
+    nowMs = Date.now(),
+    timeSettings,
+  } = params;
+
+  const safePxPerHour = Math.max(16, pxPerHour);
+  const rawDeltaMs = (deltaY / safePxPerHour) * 3_600_000;
+  const rawTargetMs = edge === 'top' ? origStartMs + rawDeltaMs : origEndMs + rawDeltaMs;
+
+  const minDurationMs = 60_000;
+  const minValidMs = edge === 'bottom' ? origStartMs + minDurationMs : -Infinity;
+  const maxValidMs = edge === 'top' ? origEndMs - minDurationMs : Infinity;
+
+  const thresholdMin = Math.max(2, Math.min(15, (14 / safePxPerHour) * 60));
+  const thresholdMs = thresholdMin * 60_000;
+
+  let bestEdgeMs: number | null = null;
+  let bestDistMs = Infinity;
+  let bestIsPrimary = false;
+
+  const considerCandidate = (candidateMs: number, isPrimary: boolean) => {
+    if (!Number.isFinite(candidateMs)) return;
+    if (candidateMs < minValidMs || candidateMs > maxValidMs) return;
+    const dist = Math.abs(candidateMs - rawTargetMs);
+    if (dist > thresholdMs) return;
+    if (
+      dist < bestDistMs - 1 ||
+      (Math.abs(dist - bestDistMs) <= 1 && isPrimary && !bestIsPrimary)
+    ) {
+      bestDistMs = dist;
+      bestEdgeMs = candidateMs;
+      bestIsPrimary = isPrimary;
+    }
+  };
+
+  for (const other of entries) {
+    if (other.id === entryId) continue;
+    const otherStartMs = new Date(other.startedAt).getTime();
+    if (Number.isFinite(otherStartMs)) {
+      considerCandidate(otherStartMs, edge === 'bottom');
+    }
+    const otherEndMs = other.endedAt
+      ? new Date(other.endedAt).getTime()
+      : getOpenLedgerEntryCutoffMs(other, nowMs, timeSettings);
+    if (Number.isFinite(otherEndMs) && (!Number.isFinite(otherStartMs) || otherEndMs > otherStartMs)) {
+      considerCandidate(otherEndMs, edge === 'top');
+    }
+  }
+
+  if (bestEdgeMs !== null) {
+    return {
+      snappedMs: bestEdgeMs,
+      snappedToNeighbor: true,
+      neighborEdgeMs: bestEdgeMs,
+    };
+  }
+
+  const gridStepMs = Math.max(1, snapStepMin) * 60_000;
+  const gridSnappedMs = Math.round(rawTargetMs / gridStepMs) * gridStepMs;
+  const clampedGridMs =
+    edge === 'top'
+      ? Math.min(origEndMs - gridStepMs, gridSnappedMs)
+      : Math.max(origStartMs + gridStepMs, gridSnappedMs);
+
+  return {
+    snappedMs: clampedGridMs,
+    snappedToNeighbor: false,
+    neighborEdgeMs: null,
+  };
+}
+
+function toLocalCalDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate()
+  ).padStart(2, '0')}`;
+}
+
+/**
+ * Resolves edited start/end `HH:mm` clock values in Calendar block editing against
+ * the original block timestamps without wrapping around `axisStartHour` (which
+ * previously caused +/- 1 day jumps when crossing e.g. 04:00).
+ */
+export function resolveEditedBlockTimeRange(
+  origStartIso: string,
+  origEndIso: string | undefined,
+  startHHMM: string,
+  endHHMM?: string | null,
+  timeSettings?: TimeSettings
+): { startMs: number; endMs: number | undefined } | null {
+  const origStart = new Date(origStartIso);
+  if (Number.isNaN(origStart.getTime())) return null;
+
+  const [sh, sm] = startHHMM.split(':').map(Number);
+  if (!Number.isFinite(sh) || !Number.isFinite(sm)) return null;
+
+  const origStartMs = origStart.getTime();
+  const origStartCal = toLocalCalDate(origStart);
+  const origStartSettle = getSettlementDay(origStart, timeSettings);
+
+  const origEnd = origEndIso ? new Date(origEndIso) : null;
+  const origEndMs = origEnd && !Number.isNaN(origEnd.getTime()) ? origEnd.getTime() : undefined;
+  const origEndCal = origEnd && !Number.isNaN(origEnd.getTime()) ? toLocalCalDate(origEnd) : null;
+
+  if (endHHMM) {
+    const [eh, em] = endHHMM.split(':').map(Number);
+    if (!Number.isFinite(eh) || !Number.isFinite(em)) return null;
+
+    let best: { startMs: number; endMs: number; score: number } | null = null;
+    for (const dayOffset of [-1, 0, 1] as const) {
+      const startDate = new Date(
+        origStart.getFullYear(),
+        origStart.getMonth(),
+        origStart.getDate() + dayOffset,
+        sh,
+        sm,
+        0,
+        0
+      );
+      const startMs = startDate.getTime();
+      let endDate = new Date(
+        startDate.getFullYear(),
+        startDate.getMonth(),
+        startDate.getDate(),
+        eh,
+        em,
+        0,
+        0
+      );
+      if (endDate.getTime() <= startMs) {
+        endDate = new Date(
+          startDate.getFullYear(),
+          startDate.getMonth(),
+          startDate.getDate() + 1,
+          eh,
+          em,
+          0,
+          0
+        );
+      }
+      const endMs = endDate.getTime();
+
+      const sSettle = getSettlementDay(startDate, timeSettings);
+      const eCal = toLocalCalDate(endDate);
+      const keepsEndCal = origEndCal ? eCal === origEndCal : false;
+      const keepsStartSettle = sSettle === origStartSettle;
+      const dayShiftPenalty = !keepsEndCal && !keepsStartSettle ? 24 * 3_600_000 : 0;
+      const dist =
+        Math.abs(startMs - origStartMs) +
+        (origEndMs !== undefined ? Math.abs(endMs - origEndMs) : 0);
+      const score = dist + dayShiftPenalty + (dayOffset === 0 ? -1 : 0);
+
+      if (!best || score < best.score) {
+        best = { startMs, endMs, score };
+      }
+    }
+    return best ? { startMs: best.startMs, endMs: best.endMs } : null;
+  }
+
+  // Only start time provided (open entry or end omitted)
+  let bestStart: { startMs: number; score: number } | null = null;
+  for (const dayOffset of [-1, 0, 1] as const) {
+    const startDate = new Date(
+      origStart.getFullYear(),
+      origStart.getMonth(),
+      origStart.getDate() + dayOffset,
+      sh,
+      sm,
+      0,
+      0
+    );
+    const startMs = startDate.getTime();
+    const sCal = toLocalCalDate(startDate);
+    const sSettle = getSettlementDay(startDate, timeSettings);
+    const penalty = sCal !== origStartCal && sSettle !== origStartSettle ? 24 * 3_600_000 : 0;
+    const score = Math.abs(startMs - origStartMs) + penalty + (dayOffset === 0 ? -1 : 0);
+    if (!bestStart || score < bestStart.score) {
+      bestStart = { startMs, score };
+    }
+  }
+  if (!bestStart) return null;
+
+  let nextEndMs = origEndMs;
+  if (nextEndMs !== undefined && nextEndMs <= bestStart.startMs) {
+    nextEndMs = bestStart.startMs + 15 * 60_000;
+  }
+  return { startMs: bestStart.startMs, endMs: nextEndMs };
+}
+
 /**
  * Updates an entry's start and/or end timestamps directly from Calendar drag/edit
- * without breaking unrelated entries, keeping settlementDate synced.
+ * without breaking unrelated entries, keeping settlementDate synced (with wake-up
+ * day normalization for closed Sleep entries).
+ * Preserves exact timestamps when aligned to an adjacent entry's edge or unchanged.
  */
 export function updateCalendarEntryRange(
   entries: LedgerEntry[],
   entryId: string,
   newStartMs: number,
   newEndMs: number | undefined,
-  timeSettings?: TimeSettings
+  timeSettings?: TimeSettings,
+  categories?: LedgerCategory[]
 ): LedgerEntry[] {
-  const safeStart = Math.round(newStartMs / 60_000) * 60_000;
+  const isExactAligned = (candidateMs: number): boolean =>
+    entries.some((e) => {
+      const s = new Date(e.startedAt).getTime();
+      const en = e.endedAt ? new Date(e.endedAt).getTime() : NaN;
+      return s === candidateMs || en === candidateMs;
+    });
+
+  const safeStart = isExactAligned(newStartMs)
+    ? newStartMs
+    : Math.round(newStartMs / 60_000) * 60_000;
   const safeEnd =
     newEndMs !== undefined
-      ? Math.max(safeStart + 60_000, Math.round(newEndMs / 60_000) * 60_000)
+      ? isExactAligned(newEndMs)
+        ? Math.max(safeStart + 1000, newEndMs)
+        : Math.max(safeStart + 60_000, Math.round(newEndMs / 60_000) * 60_000)
       : undefined;
-  const nextSettlementDate = getSettlementDay(new Date(safeStart), timeSettings);
+  const nextStartedAt = new Date(safeStart).toISOString();
+  const nextEndedAt = safeEnd !== undefined ? new Date(safeEnd).toISOString() : undefined;
 
   return sortLedgerEntries(
     entries.map((entry) => {
       if (entry.id !== entryId) return entry;
-      return {
+      const updated: LedgerEntry = {
         ...entry,
-        settlementDate: nextSettlementDate,
-        startedAt: new Date(safeStart).toISOString(),
-        endedAt: safeEnd !== undefined ? new Date(safeEnd).toISOString() : undefined,
+        startedAt: nextStartedAt,
+        endedAt: nextEndedAt,
+      };
+      return {
+        ...updated,
+        settlementDate: getLedgerEntrySettlementDate(updated, categories, timeSettings),
       };
     })
   );
@@ -489,14 +735,22 @@ export function moveCalendarEntry(
   entries: LedgerEntry[],
   entryId: string,
   newStartMs: number,
-  timeSettings?: TimeSettings
+  timeSettings?: TimeSettings,
+  categories?: LedgerCategory[]
 ): LedgerEntry[] {
   const target = entries.find((e) => e.id === entryId);
   if (!target || !target.endedAt) return entries;
   const oldStart = new Date(target.startedAt).getTime();
   const oldEnd = new Date(target.endedAt).getTime();
   const durMs = Math.max(60_000, oldEnd - oldStart);
-  return updateCalendarEntryRange(entries, entryId, newStartMs, newStartMs + durMs, timeSettings);
+  return updateCalendarEntryRange(
+    entries,
+    entryId,
+    newStartMs,
+    newStartMs + durMs,
+    timeSettings,
+    categories
+  );
 }
 
 /**
@@ -515,6 +769,7 @@ export function createCalendarIntervalEntry(
     note?: string;
     entryKind?: LedgerEntryKind;
     timeSettings?: TimeSettings;
+    categories?: LedgerCategory[];
   }
 ): { entries: LedgerEntry[]; created: LedgerEntry } {
   const safeStart = Math.round(draft.startMs / 60_000) * 60_000;
@@ -524,11 +779,13 @@ export function createCalendarIntervalEntry(
     { source: 'point', isPause: undefined, dungeonId: draft.dungeonId },
     entryKind
   );
-  const created: LedgerEntry = {
+  const startedAt = new Date(safeStart).toISOString();
+  const endedAt = new Date(safeEnd).toISOString();
+  const baseCreated: LedgerEntry = {
     id: generateLedgerId('cal'),
     settlementDate: getSettlementDay(new Date(safeStart), draft.timeSettings),
-    startedAt: new Date(safeStart).toISOString(),
-    endedAt: new Date(safeEnd).toISOString(),
+    startedAt,
+    endedAt,
     event: draft.event.trim(),
     categoryId: draft.categoryId,
     tagId: draft.tagId,
@@ -537,6 +794,14 @@ export function createCalendarIntervalEntry(
     note: draft.note?.trim() || undefined,
     source: 'point',
     ...kindPatch,
+  };
+  const created: LedgerEntry = {
+    ...baseCreated,
+    settlementDate: getLedgerEntrySettlementDate(
+      baseCreated,
+      draft.categories,
+      draft.timeSettings
+    ),
   };
 
   return {
@@ -654,7 +919,8 @@ function joinUniqueText(values: Array<string | undefined>, separator: string): s
 export function mergeLedgerEntries(
   entries: LedgerEntry[],
   targetIds: string[],
-  timeSettings?: TimeSettings
+  timeSettings?: TimeSettings,
+  categories?: LedgerCategory[]
 ): { entries: LedgerEntry[]; merged: LedgerEntry | null } {
   const idSet = new Set(targetIds);
   if (idSet.size < 2) return { entries, merged: null };
@@ -700,13 +966,15 @@ export function mergeLedgerEntries(
       : getLedgerEntryKind(primary);
   const kindPatch = buildLedgerEntryKindPatch(primary, resolvedKind);
 
-  const merged: LedgerEntry = {
+  const mergedCategoryId =
+    primary.categoryId ?? targets.find((t) => t.categoryId)?.categoryId ?? null;
+  const baseMerged: LedgerEntry = {
     ...primary,
     settlementDate: getSettlementDay(new Date(startedAt), timeSettings),
     startedAt,
     endedAt,
     event: mergedEvent,
-    categoryId: primary.categoryId ?? targets.find((t) => t.categoryId)?.categoryId ?? null,
+    categoryId: mergedCategoryId,
     tagId: primary.tagId ?? targets.find((t) => t.tagId)?.tagId,
     dungeonId:
       resolvedKind === 'focus'
@@ -721,6 +989,10 @@ export function mergeLedgerEntries(
       '; '
     ),
     ...kindPatch,
+  };
+  const merged: LedgerEntry = {
+    ...baseMerged,
+    settlementDate: getLedgerEntrySettlementDate(baseMerged, categories, timeSettings),
   };
 
   const remaining = entries.filter((e) => !idSet.has(e.id));
@@ -737,7 +1009,8 @@ export function duplicateCalendarEntry(
   entries: LedgerEntry[],
   entryId: string,
   nowMs = Date.now(),
-  timeSettings?: TimeSettings
+  timeSettings?: TimeSettings,
+  categories?: LedgerCategory[]
 ): { entries: LedgerEntry[]; created: LedgerEntry | null } {
   const target = entries.find((e) => e.id === entryId);
   if (!target) return { entries, created: null };
@@ -759,6 +1032,7 @@ export function duplicateCalendarEntry(
     note: target.note,
     entryKind: getLedgerEntryKind(target),
     timeSettings,
+    categories,
   });
   return { entries: nextEntries, created };
 }

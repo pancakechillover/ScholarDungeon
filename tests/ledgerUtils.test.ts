@@ -1,25 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyRematchUnclassifiedLedgerEntries,
+  applySleepRecordToLedgerAndLogs,
   applyStartOfDaySleepEntry,
   buildInitialLedgerDefaults,
+  buildListPointIso,
   buildLiveTimerLedgerEntries,
   buildPointIso,
   closeOpenEntriesBeforeWake,
   computeCategoryTagBreakdown,
   computeDayLedgerStats,
+  DEFAULT_LEDGER_CATEGORIES,
+  detectLedgerDayAnomalies,
+  getDaySleepSummaryFromLedger,
   getEntryDurationMinutes,
+  getLedgerEntrySettlementDate,
   getLeisureCategoryId,
+  getTrailingEndAnchor,
   insertPointEntry,
   isLiveTimerLedgerEntry,
   LEDGER_CAT_IDS,
   matchTagByLabel,
   mergeImportedLedgerEntries,
+  normalizeSleepEntrySettlementDates,
   parseClockInput,
   parseShorthandLedgerText,
+  previewRematchUnclassifiedLedgerEntries,
   resolveCategoryFromTag,
+  resolveSleepStartIsoBeforeEnd,
   splitLedgerEntry,
   splitLedgerEntryIntoParts,
+  summarizeLedgerDayAudit,
+  syncDailyLogsFromLedgerSleepChange,
+  updateEntryEndTime,
   updatePointStartTime,
 } from '../src/lib/ledgerUtils';
 import JSZip from 'jszip';
@@ -369,7 +383,7 @@ test('applyStartOfDaySleepEntry closes an open Sleep entry at wake time', () => 
   assert.equal(out[0].startedAt, openSleep.startedAt);
 });
 
-test('applyStartOfDaySleepEntry does not duplicate an existing Sleep block for the day', () => {
+test('applyStartOfDaySleepEntry updates an existing primary Sleep block in place without duplicating', () => {
   const day = '2026-12-18';
   const existingSleep = {
     id: 'slp-1',
@@ -388,9 +402,13 @@ test('applyStartOfDaySleepEntry does not duplicate an existing Sleep block for t
     dayStartHour: 4,
     sleepCategoryId: 'cat_sleep',
   });
+  const expectedWakeIso = buildPointIso(day, '07:30', undefined, 4);
+  const expectedStartIso = new Date(new Date(expectedWakeIso).getTime() - 480 * 60_000).toISOString();
   assert.equal(out.length, 1);
   assert.equal(out[0].id, 'slp-1');
-  assert.equal(out[0].endedAt, existingSleep.endedAt);
+  assert.equal(out[0].startedAt, expectedStartIso);
+  assert.equal(out[0].endedAt, expectedWakeIso);
+  assert.equal(out[0].settlementDate, day);
 });
 
 test('applyStartOfDaySleepEntry leaves entries untouched without sleep data', () => {
@@ -813,3 +831,757 @@ test('buildLiveTimerLedgerEntries emits live virtual entries for Stopwatch, Coun
   assert.equal(rest[0].endedAt, undefined);
   assert.equal(isLiveTimerLedgerEntry('normal_id'), false);
 });
+
+test('buildListPointIso keeps earlier clock inputs on selectedDate so 09:00 sorts before 16:00', () => {
+  const day = '2026-12-26';
+  const defaultSettings = {
+    morning: { start: 8, end: 12 },
+    afternoon: { start: 14, end: 18 },
+    night: { start: 20, end: 24 },
+  };
+  const existing = [
+    {
+      id: 'e16',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 16, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 17, 0, 0, 0).toISOString(),
+      event: 'Afternoon Focus',
+      categoryId: LEDGER_CAT_IDS.work,
+      source: 'point' as const,
+    },
+  ];
+
+  // Entering 09:00 when last entry is 16:00 must stay on 2026-12-26 and sort FIRST
+  const nineIso = buildListPointIso(day, '09:00', {
+    timeSettings: defaultSettings,
+    existingDayEntries: existing,
+  });
+  assert.equal(new Date(nineIso).getDate(), 26);
+  assert.equal(new Date(nineIso).getHours(), 9);
+
+  const inserted = insertPointEntry(
+    existing,
+    {
+      settlementDate: day,
+      startedAt: nineIso,
+      endedAt: new Date(2026, 11, 26, 10, 0, 0, 0).toISOString(),
+      event: 'Morning Reading',
+      categoryId: LEDGER_CAT_IDS.study,
+      source: 'point',
+    },
+    defaultSettings
+  ).entries;
+
+  assert.deepEqual(
+    inserted.map((e) => e.event),
+    ['Morning Reading', 'Afternoon Focus']
+  );
+
+  // Inserting 12:00 does NOT silently stretch closed 09:00-10:00 across the gap
+  const noonIso = buildListPointIso(day, '12:00', {
+    timeSettings: defaultSettings,
+    existingDayEntries: inserted,
+  });
+  const withNoon = insertPointEntry(
+    inserted,
+    {
+      settlementDate: day,
+      startedAt: noonIso,
+      event: 'Lunch',
+      categoryId: LEDGER_CAT_IDS.life,
+      source: 'point',
+    },
+    defaultSettings
+  ).entries;
+  assert.deepEqual(
+    withNoon.map((e) => e.event),
+    ['Morning Reading', 'Lunch', 'Afternoon Focus']
+  );
+  assert.equal(getEntryDurationMinutes(withNoon[0]), 60);
+
+  // Night-owl settings: 01:00 after 23:30 advances to +1d, while 09:00 stays on same day
+  const nightOwl = {
+    morning: { start: 8, end: 12 },
+    afternoon: { start: 14, end: 18 },
+    night: { start: 20, end: 4 },
+  };
+  const lateList = [
+    {
+      id: 'e23',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 23, 30, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 23, 55, 0, 0).toISOString(),
+      event: 'Late Review',
+      categoryId: LEDGER_CAT_IDS.study,
+      source: 'point' as const,
+    },
+  ];
+  const postMidnightIso = buildListPointIso(day, '01:00', {
+    timeSettings: nightOwl,
+    existingDayEntries: lateList,
+  });
+  assert.equal(new Date(postMidnightIso).getDate(), 27);
+  assert.equal(new Date(postMidnightIso).getHours(), 1);
+
+  const morningBackfillIso = buildListPointIso(day, '09:00', {
+    timeSettings: nightOwl,
+    existingDayEntries: lateList,
+  });
+  assert.equal(new Date(morningBackfillIso).getDate(), 26);
+  assert.equal(new Date(morningBackfillIso).getHours(), 9);
+});
+
+test('updatePointStartTime with preserveSettlementDate reorders cleanly without teleporting or overlapping', () => {
+  const day = '2026-12-26';
+  const defaultSettings = {
+    morning: { start: 8, end: 12 },
+    afternoon: { start: 14, end: 18 },
+    night: { start: 20, end: 24 },
+  };
+  const entries = [
+    {
+      id: 'a',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 14, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 15, 0, 0, 0).toISOString(),
+      event: 'First',
+      categoryId: LEDGER_CAT_IDS.work,
+      source: 'point' as const,
+    },
+    {
+      id: 'b',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 16, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 17, 0, 0, 0).toISOString(),
+      event: 'Second',
+      categoryId: LEDGER_CAT_IDS.study,
+      source: 'point' as const,
+    },
+  ];
+  // Move 'b' to 07:30 (before morning.start=8): stays on day, sorts first, keeps 1h duration
+  const updated = updatePointStartTime(
+    entries,
+    'b',
+    new Date(2026, 11, 26, 7, 30, 0, 0).toISOString(),
+    defaultSettings,
+    { preserveSettlementDate: true }
+  );
+  assert.deepEqual(
+    updated.map((e) => e.id),
+    ['b', 'a']
+  );
+  assert.equal(updated[0].settlementDate, day);
+  assert.equal(getEntryDurationMinutes(updated[0]), 60);
+});
+
+test('getTrailingEndAnchor shows last entry end time unless open or cross-day', () => {
+  const day = '2026-12-26';
+  const { ledgerCategories } = buildInitialLedgerDefaults([]);
+  const defaultSettings = {
+    morning: { start: 8, end: 12 },
+    afternoon: { start: 14, end: 18 },
+    night: { start: 20, end: 24 },
+  };
+  const nightOwl = {
+    morning: { start: 8, end: 12 },
+    afternoon: { start: 14, end: 18 },
+    night: { start: 20, end: 4 },
+  };
+
+  // Same-day closed entry -> returns anchor
+  const closedDay = [
+    {
+      id: 'e1',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 6, 30, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 7, 30, 0, 0).toISOString(),
+      event: 'Early Walk',
+      categoryId: LEDGER_CAT_IDS.life,
+      source: 'point' as const,
+    },
+  ];
+  const anchorEarly = getTrailingEndAnchor(closedDay, day, {
+    timeSettings: defaultSettings,
+    categories: ledgerCategories,
+  });
+  assert.ok(anchorEarly);
+  assert.equal(anchorEarly.endedAtIso, closedDay[0].endedAt);
+  assert.equal(anchorEarly.isPostMidnight, false);
+
+  // Open last entry -> null
+  assert.equal(
+    getTrailingEndAnchor([{ ...closedDay[0], endedAt: undefined }], day, {
+      timeSettings: defaultSettings,
+      categories: ledgerCategories,
+    }),
+    null
+  );
+
+  // Cross-midnight end under default settings -> null
+  const crossMidnight = [
+    {
+      id: 'e2',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 23, 30, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 27, 0, 30, 0, 0).toISOString(),
+      event: 'Late Coding',
+      categoryId: LEDGER_CAT_IDS.work,
+      source: 'point' as const,
+    },
+  ];
+  assert.equal(
+    getTrailingEndAnchor(crossMidnight, day, {
+      timeSettings: defaultSettings,
+      categories: ledgerCategories,
+    }),
+    null
+  );
+
+  // Night-owl non-sleep post-midnight within night.end -> returns anchor with isPostMidnight
+  const anchorNightOwl = getTrailingEndAnchor(crossMidnight, day, {
+    timeSettings: nightOwl,
+    categories: ledgerCategories,
+  });
+  assert.ok(anchorNightOwl);
+  assert.equal(anchorNightOwl.isPostMidnight, true);
+
+  // Night-owl Sleep crossing midnight -> null
+  assert.equal(
+    getTrailingEndAnchor(
+      [{ ...crossMidnight[0], categoryId: LEDGER_CAT_IDS.sleep, event: 'Sleep' }],
+      day,
+      { timeSettings: nightOwl, categories: ledgerCategories }
+    ),
+    null
+  );
+
+  // Night-owl ending at/past night.end (04:00) -> null
+  assert.equal(
+    getTrailingEndAnchor(
+      [{ ...crossMidnight[0], endedAt: new Date(2026, 11, 27, 4, 0, 0, 0).toISOString() }],
+      day,
+      { timeSettings: nightOwl, categories: ledgerCategories }
+    ),
+    null
+  );
+});
+
+test('detectLedgerDayAnomalies flags unlogged gaps and overlaps while ignoring sub-minute transitions', () => {
+  const day = '2026-12-26';
+  const entries = [
+    {
+      id: 'e1',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 9, 0, 10, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 9, 45, 15, 0).toISOString(),
+      event: 'Focus',
+      categoryId: LEDGER_CAT_IDS.work,
+      source: 'stopwatch' as const,
+    },
+    {
+      id: 'e2',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 9, 45, 18, 0).toISOString(), // 3s later -> contiguous
+      endedAt: new Date(2026, 11, 26, 10, 0, 0, 0).toISOString(),
+      event: 'Rest',
+      categoryId: LEDGER_CAT_IDS.leisure,
+      source: 'rest' as const,
+    },
+    {
+      id: 'e3',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 10, 30, 0, 0).toISOString(), // 30m gap after e2!
+      endedAt: new Date(2026, 11, 26, 11, 45, 0, 0).toISOString(),
+      event: 'Coding',
+      categoryId: LEDGER_CAT_IDS.work,
+      source: 'point' as const,
+    },
+    {
+      id: 'e4',
+      settlementDate: day,
+      startedAt: new Date(2026, 11, 26, 11, 30, 0, 0).toISOString(), // 15m overlap with e3!
+      endedAt: new Date(2026, 11, 26, 12, 0, 0, 0).toISOString(),
+      event: 'Lunch',
+      categoryId: LEDGER_CAT_IDS.life,
+      source: 'point' as const,
+    },
+  ];
+
+  const anomalies = detectLedgerDayAnomalies(entries);
+  assert.equal(anomalies.has('e1'), false);
+
+  const gap = anomalies.get('e2');
+  assert.ok(gap);
+  assert.equal(gap.kind, 'gap');
+  assert.equal(gap.diffMinutes, 30);
+  assert.equal(gap.beforeEntryId, 'e3');
+
+  const overlap = anomalies.get('e3');
+  assert.ok(overlap);
+  assert.equal(overlap.kind, 'overlap');
+  assert.equal(overlap.diffMinutes, 15);
+  assert.equal(overlap.beforeEntryId, 'e4');
+
+  // updateEntryEndTime rejects end <= start and applies valid end
+  const invalidEnd = updateEntryEndTime(entries, 'e2', entries[1].startedAt);
+  assert.equal(invalidEnd, entries);
+  const extended = updateEntryEndTime(entries, 'e2', entries[2].startedAt);
+  assert.equal(detectLedgerDayAnomalies(extended).has('e2'), false);
+});
+
+test('getLedgerEntrySettlementDate & normalizeSleepEntrySettlementDates keep early-morning sleep on wake-up day under night-owl boundary', () => {
+  const nightOwlTs = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+  const dec25SleepMisfiled = {
+    id: 'slp_dec25',
+    settlementDate: '2026-12-24', // misfiled because 03:38 < 04:00
+    startedAt: new Date(2026, 11, 25, 3, 38, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 25, 9, 17, 0, 0).toISOString(),
+    event: 'Sleep',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point' as const,
+  };
+  const dec25Nap = {
+    id: 'nap_dec25',
+    settlementDate: '2026-12-25',
+    startedAt: new Date(2026, 11, 25, 16, 53, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 25, 18, 18, 0, 0).toISOString(),
+    event: '午睡',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point' as const,
+  };
+  const dec26SleepMisfiled = {
+    id: 'led_dec26',
+    settlementDate: '2026-12-25', // misfiled because 02:52 < 04:00
+    startedAt: new Date(2026, 11, 26, 2, 52, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 26, 11, 20, 0, 0).toISOString(),
+    event: '入睡',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point' as const,
+  };
+  const overnightCrossMidnight = {
+    id: 'slp_cross',
+    settlementDate: '2026-12-23',
+    startedAt: new Date(2026, 11, 23, 23, 30, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 24, 7, 30, 0, 0).toISOString(),
+    event: 'Sleep',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point' as const,
+  };
+
+  assert.equal(
+    getLedgerEntrySettlementDate(dec25SleepMisfiled, DEFAULT_LEDGER_CATEGORIES, nightOwlTs),
+    '2026-12-25'
+  );
+  assert.equal(
+    getLedgerEntrySettlementDate(dec25Nap, DEFAULT_LEDGER_CATEGORIES, nightOwlTs),
+    '2026-12-25'
+  );
+  assert.equal(
+    getLedgerEntrySettlementDate(dec26SleepMisfiled, DEFAULT_LEDGER_CATEGORIES, nightOwlTs),
+    '2026-12-26'
+  );
+  assert.equal(
+    getLedgerEntrySettlementDate(overnightCrossMidnight, DEFAULT_LEDGER_CATEGORIES, nightOwlTs),
+    '2026-12-24'
+  );
+
+  const normalized = normalizeSleepEntrySettlementDates(
+    [dec25SleepMisfiled, dec25Nap, dec26SleepMisfiled, overnightCrossMidnight],
+    DEFAULT_LEDGER_CATEGORIES,
+    nightOwlTs
+  );
+  assert.equal(normalized.find((e) => e.id === 'slp_dec25')?.settlementDate, '2026-12-25');
+  assert.equal(normalized.find((e) => e.id === 'nap_dec25')?.settlementDate, '2026-12-25');
+  assert.equal(normalized.find((e) => e.id === 'led_dec26')?.settlementDate, '2026-12-26');
+  assert.equal(normalized.find((e) => e.id === 'slp_cross')?.settlementDate, '2026-12-24');
+
+  // Re-running on already normalized array returns same reference
+  assert.equal(
+    normalizeSleepEntrySettlementDates(normalized, DEFAULT_LEDGER_CATEGORIES, nightOwlTs),
+    normalized
+  );
+
+  const dec25Summary = getDaySleepSummaryFromLedger(
+    normalized,
+    '2026-12-25',
+    DEFAULT_LEDGER_CATEGORIES,
+    nightOwlTs
+  );
+  assert.equal(dec25Summary.primaryEntry?.id, 'slp_dec25');
+  assert.equal(dec25Summary.primaryDurationMin, 339);
+  assert.equal(dec25Summary.napDurationMin, 85);
+  assert.equal(dec25Summary.totalSleepMin, 424);
+  assert.equal(dec25Summary.sleepTime, '03:38');
+  assert.equal(dec25Summary.wakeTime, '09:17');
+});
+
+test('applySleepRecordToLedgerAndLogs syncs Start of Day & Sleep Tracker updates while preserving daytime naps and handling all-nighter', () => {
+  const nightOwlTs = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+  const nap = {
+    id: 'nap_1',
+    settlementDate: '2026-12-25',
+    startedAt: new Date(2026, 11, 25, 16, 53, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 25, 18, 18, 0, 0).toISOString(),
+    event: '午睡',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point' as const,
+  };
+
+  // First save creates primary sleep and sums primary (339m) + nap (85m) = 424m
+  const first = applySleepRecordToLedgerAndLogs(
+    {
+      ledgerEntries: [nap],
+      dailyLogs: { '2026-12-25': { rating: 4, reflection: 'Good day' } },
+      ledgerCategories: DEFAULT_LEDGER_CATEGORIES,
+      timeSettings: nightOwlTs,
+    },
+    {
+      dateStr: '2026-12-25',
+      sleepTime: '03:38',
+      wakeTime: '09:17',
+      sleepDurationMin: 339,
+      sleepStatus: 'slept',
+    }
+  );
+  assert.equal(first.ledgerEntries.length, 2);
+  assert.equal(first.dailyLogs['2026-12-25'].sleepTime, '03:38');
+  assert.equal(first.dailyLogs['2026-12-25'].wakeTime, '09:17');
+  assert.equal(first.dailyLogs['2026-12-25'].sleepDurationMin, 424);
+  assert.equal(first.dailyLogs['2026-12-25'].reflection, 'Good day');
+
+  // Second save updates primary sleep in place (no duplicate!) and preserves nap
+  const second = applySleepRecordToLedgerAndLogs(
+    {
+      ledgerEntries: first.ledgerEntries,
+      dailyLogs: first.dailyLogs,
+      ledgerCategories: DEFAULT_LEDGER_CATEGORIES,
+      timeSettings: nightOwlTs,
+    },
+    {
+      dateStr: '2026-12-25',
+      sleepTime: '02:30',
+      wakeTime: '09:30',
+      sleepDurationMin: 420,
+      sleepStatus: 'slept',
+    }
+  );
+  assert.equal(second.ledgerEntries.length, 2);
+  assert.equal(second.dailyLogs['2026-12-25'].sleepTime, '02:30');
+  assert.equal(second.dailyLogs['2026-12-25'].wakeTime, '09:30');
+  assert.equal(second.dailyLogs['2026-12-25'].sleepDurationMin, 505); // 420 + 85
+
+  // Switching to allnighter removes only the primary sleep block and keeps the daytime nap
+  const noSleep = applySleepRecordToLedgerAndLogs(
+    {
+      ledgerEntries: second.ledgerEntries,
+      dailyLogs: second.dailyLogs,
+      ledgerCategories: DEFAULT_LEDGER_CATEGORIES,
+      timeSettings: nightOwlTs,
+    },
+    {
+      dateStr: '2026-12-25',
+      sleepDurationMin: 0,
+      sleepStatus: 'allnighter',
+    }
+  );
+  assert.equal(noSleep.ledgerEntries.length, 1);
+  assert.equal(noSleep.ledgerEntries[0].id, 'nap_1');
+  assert.equal(noSleep.dailyLogs['2026-12-25'].sleepStatus, 'allnighter');
+  assert.equal(noSleep.dailyLogs['2026-12-25'].sleepTime, undefined);
+  assert.equal(noSleep.dailyLogs['2026-12-25'].sleepDurationMin, 85);
+});
+
+test('syncDailyLogsFromLedgerSleepChange mirrors Ledger sleep edits and deletions back into dailyLogs', () => {
+  const nightOwlTs = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+  const sleepEntry = {
+    id: 'slp_1',
+    settlementDate: '2026-12-25',
+    startedAt: new Date(2026, 11, 25, 3, 38, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 25, 9, 17, 0, 0).toISOString(),
+    event: 'Sleep',
+    categoryId: LEDGER_CAT_IDS.sleep,
+    source: 'point' as const,
+  };
+  const initialLogs = {
+    '2026-12-25': {
+      rating: 5,
+      reflection: 'Keep me',
+      sleepTime: '03:38',
+      wakeTime: '09:17',
+      sleepDurationMin: 339,
+      sleepStatus: 'slept' as const,
+    },
+  };
+
+  // Resize sleep block in Ledger to 03:00 - 10:00 (420m)
+  const resized = [
+    {
+      ...sleepEntry,
+      startedAt: new Date(2026, 11, 25, 3, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 25, 10, 0, 0, 0).toISOString(),
+    },
+  ];
+  const afterResize = syncDailyLogsFromLedgerSleepChange(
+    [sleepEntry],
+    resized,
+    initialLogs,
+    DEFAULT_LEDGER_CATEGORIES,
+    nightOwlTs
+  );
+  assert.equal(afterResize?.['2026-12-25'].sleepTime, '03:00');
+  assert.equal(afterResize?.['2026-12-25'].wakeTime, '10:00');
+  assert.equal(afterResize?.['2026-12-25'].sleepDurationMin, 420);
+  assert.equal(afterResize?.['2026-12-25'].reflection, 'Keep me');
+
+  // Deleting sleep block in Ledger clears sleep stats while keeping reflection & rating
+  const afterDelete = syncDailyLogsFromLedgerSleepChange(
+    resized,
+    [],
+    afterResize,
+    DEFAULT_LEDGER_CATEGORIES,
+    nightOwlTs
+  );
+  assert.equal(afterDelete?.['2026-12-25'].sleepTime, undefined);
+  assert.equal(afterDelete?.['2026-12-25'].wakeTime, undefined);
+  assert.equal(afterDelete?.['2026-12-25'].sleepDurationMin, undefined);
+  assert.equal(afterDelete?.['2026-12-25'].reflection, 'Keep me');
+  assert.equal(afterDelete?.['2026-12-25'].rating, 5);
+});
+
+test('resolveSleepStartIsoBeforeEnd and buildListPointIso keep early-morning sleep edits on the right day', () => {
+  const nightOwlTs = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+  const endedAt = new Date(2026, 11, 25, 9, 17, 0, 0).toISOString();
+
+  // Editing 03:38 -> 03:15 stays on Dec 25 (before 09:17)
+  const sameDayEarly = resolveSleepStartIsoBeforeEnd('03:15', endedAt)!;
+  assert.equal(new Date(sameDayEarly).getDate(), 25);
+  assert.equal(new Date(sameDayEarly).getHours(), 3);
+  assert.equal(new Date(sameDayEarly).getMinutes(), 15);
+
+  // Editing 03:38 -> 23:30 moves to Dec 24 23:30 (strictly before Dec 25 09:17)
+  const prevNight = resolveSleepStartIsoBeforeEnd('23:30', endedAt)!;
+  assert.equal(new Date(prevNight).getDate(), 24);
+  assert.equal(new Date(prevNight).getHours(), 23);
+  assert.equal(new Date(prevNight).getMinutes(), 30);
+
+  // buildListPointIso does not push an early-morning same-day entry to +1d even when evening entries exist
+  const eveningEntry = {
+    id: 'eve',
+    settlementDate: '2026-12-25',
+    startedAt: new Date(2026, 11, 25, 22, 0, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 25, 23, 0, 0, 0).toISOString(),
+    event: 'Evening study',
+    categoryId: LEDGER_CAT_IDS.study,
+    source: 'point' as const,
+  };
+  const edited = buildListPointIso('2026-12-25', '03:15', {
+    timeSettings: nightOwlTs,
+    existingDayEntries: [eveningEntry],
+    referenceStartedAtIso: new Date(2026, 11, 25, 3, 38, 0, 0).toISOString(),
+  });
+  assert.equal(new Date(edited).getDate(), 25);
+  assert.equal(new Date(edited).getHours(), 3);
+});
+
+test('summarizeLedgerDayAudit reports gaps, overlaps, unclassified entries, trailing time, and open sleep accurately', () => {
+  const day = '2026-12-26';
+  const at = (h: number, m: number) => new Date(2026, 11, 26, h, m, 0, 0).toISOString();
+  const entries = [
+    {
+      id: 'e1',
+      settlementDate: day,
+      startedAt: at(9, 0),
+      endedAt: at(10, 0),
+      event: 'Morning Work',
+      categoryId: LEDGER_CAT_IDS.work,
+      source: 'point' as const,
+    },
+    // Pause bridges 10:00-10:15 so there is NO false gap here
+    {
+      id: 'p1',
+      settlementDate: day,
+      startedAt: at(10, 0),
+      endedAt: at(10, 15),
+      event: 'Break',
+      categoryId: null,
+      isPause: true,
+      source: 'point' as const,
+    },
+    // 45m unlogged gap between 10:15 and 11:00
+    {
+      id: 'e2',
+      settlementDate: day,
+      startedAt: at(11, 0),
+      endedAt: at(12, 15),
+      event: 'Reading',
+      categoryId: null, // unclassified
+      source: 'point' as const,
+    },
+    // 15m overlap with e2 (12:00 vs 12:15)
+    {
+      id: 'e3',
+      settlementDate: day,
+      startedAt: at(12, 0),
+      endedAt: at(13, 0),
+      event: 'Lunch',
+      categoryId: LEDGER_CAT_IDS.life,
+      source: 'point' as const,
+    },
+  ];
+
+  const nowMs = new Date(2026, 11, 26, 13, 30, 0, 0).getTime();
+  const audit = summarizeLedgerDayAudit(entries, DEFAULT_LEDGER_CATEGORIES, day, nowMs);
+
+  assert.equal(audit.gapCount, 1);
+  assert.equal(audit.totalGapMinutes, 45);
+  assert.equal(audit.gaps[0].afterEntryId, 'p1');
+  assert.equal(audit.overlapCount, 1);
+  assert.equal(audit.totalOverlapMinutes, 15);
+  assert.equal(audit.overlaps[0].afterEntryId, 'e2');
+  assert.equal(audit.unclassifiedEntries.length, 1);
+  assert.equal(audit.unclassifiedEntries[0].id, 'e2');
+  assert.equal(audit.trailingUnloggedMinutes, 30);
+  assert.equal(audit.hasOpenSleepEntry, false);
+  assert.equal(audit.needsAttention, true);
+
+  // Adding an open Sleep entry marks hasOpenSleepEntry and clears trailing unlogged warning
+  const withSleep = [
+    ...entries,
+    {
+      id: 's1',
+      settlementDate: day,
+      startedAt: at(13, 0),
+      event: 'Sleep',
+      categoryId: LEDGER_CAT_IDS.sleep,
+      source: 'point' as const,
+    },
+  ];
+  const sleepAudit = summarizeLedgerDayAudit(withSleep, DEFAULT_LEDGER_CATEGORIES, day, nowMs);
+  assert.equal(sleepAudit.hasOpenSleepEntry, true);
+  assert.equal(sleepAudit.trailingUnloggedMinutes, 0);
+});
+
+test('previewRematchUnclassifiedLedgerEntries & applyRematchUnclassifiedLedgerEntries respect scopes, skip classified/pause entries, and match L1/L2 keywords', () => {
+  const nowMs = new Date(2026, 11, 26, 15, 0, 0, 0).getTime();
+  const categories = DEFAULT_LEDGER_CATEGORIES.map((c) =>
+    c.id === LEDGER_CAT_IDS.study ? { ...c, keywords: ['anki', 'flashcard'] } : c
+  );
+  const tags = [
+    {
+      id: 'tag_paper',
+      name: 'Paper',
+      color: 'indigo' as const,
+      categoryId: LEDGER_CAT_IDS.work,
+      keywords: ['latex', 'manuscript'],
+    },
+  ];
+
+  const entries = [
+    {
+      id: 'u_recent_tag',
+      settlementDate: '2026-12-25',
+      startedAt: new Date(2026, 11, 25, 10, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 25, 11, 0, 0, 0).toISOString(),
+      event: 'Edit LaTeX figures',
+      categoryId: null,
+      source: 'point' as const,
+    },
+    {
+      id: 'u_15d_cat',
+      settlementDate: '2026-12-10',
+      startedAt: new Date(2026, 11, 10, 9, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 10, 9, 30, 0, 0).toISOString(),
+      event: 'Morning Anki review',
+      categoryId: null,
+      source: 'point' as const,
+    },
+    {
+      id: 'u_old',
+      settlementDate: '2026-10-01',
+      startedAt: new Date(2026, 9, 1, 14, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 9, 1, 15, 0, 0, 0).toISOString(),
+      event: 'Draft manuscript',
+      categoryId: null,
+      source: 'point' as const,
+    },
+    {
+      id: 'u_nomatch',
+      settlementDate: '2026-12-26',
+      startedAt: new Date(2026, 11, 26, 12, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 12, 30, 0, 0).toISOString(),
+      event: 'Mystery errand xyz',
+      categoryId: null,
+      source: 'point' as const,
+    },
+    {
+      id: 'classified_keep',
+      settlementDate: '2026-12-26',
+      startedAt: new Date(2026, 11, 26, 13, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 13, 30, 0, 0).toISOString(),
+      event: 'Anki deck cleanup',
+      categoryId: LEDGER_CAT_IDS.leisure,
+      source: 'point' as const,
+    },
+    {
+      id: 'pause_skip',
+      settlementDate: '2026-12-26',
+      startedAt: new Date(2026, 11, 26, 13, 30, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 26, 13, 40, 0, 0).toISOString(),
+      event: 'LaTeX break',
+      categoryId: null,
+      isPause: true,
+      source: 'pause' as const,
+    },
+  ];
+
+  const preview7d = previewRematchUnclassifiedLedgerEntries(entries, categories, tags, '7d', nowMs);
+  assert.equal(preview7d.totalUnclassifiedInScope, 2);
+  assert.deepEqual(
+    preview7d.matches.map((m) => m.entryId),
+    ['u_recent_tag']
+  );
+  assert.equal(preview7d.matches[0].nextCategoryId, LEDGER_CAT_IDS.work);
+  assert.equal(preview7d.matches[0].nextTagId, 'tag_paper');
+
+  const preview30d = previewRematchUnclassifiedLedgerEntries(entries, categories, tags, '30d', nowMs);
+  assert.equal(preview30d.totalUnclassifiedInScope, 3);
+  assert.deepEqual(
+    preview30d.matches.map((m) => m.entryId),
+    ['u_recent_tag', 'u_15d_cat']
+  );
+
+  const previewAll = previewRematchUnclassifiedLedgerEntries(entries, categories, tags, 'all', nowMs);
+  assert.equal(previewAll.totalUnclassifiedInScope, 4);
+  assert.deepEqual(
+    previewAll.matches.map((m) => m.entryId),
+    ['u_recent_tag', 'u_15d_cat', 'u_old']
+  );
+
+  const applied = applyRematchUnclassifiedLedgerEntries(entries, previewAll.matches, categories);
+  assert.equal(applied.find((e) => e.id === 'u_recent_tag')?.categoryId, LEDGER_CAT_IDS.work);
+  assert.equal(applied.find((e) => e.id === 'u_recent_tag')?.tagId, 'tag_paper');
+  assert.equal(applied.find((e) => e.id === 'u_15d_cat')?.categoryId, LEDGER_CAT_IDS.study);
+  assert.equal(applied.find((e) => e.id === 'u_old')?.categoryId, LEDGER_CAT_IDS.work);
+  assert.equal(applied.find((e) => e.id === 'u_nomatch')?.categoryId, null);
+  assert.equal(applied.find((e) => e.id === 'classified_keep')?.categoryId, LEDGER_CAT_IDS.leisure);
+  assert.equal(applied.find((e) => e.id === 'pause_skip')?.categoryId, null);
+});
+
+
+

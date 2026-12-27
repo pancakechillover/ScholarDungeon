@@ -1,12 +1,20 @@
 import React, { useCallback, useState } from 'react';
 import { AppState, Dungeon, MajorDungeon } from '../../types';
-import { Wrench, Package, Coins, Zap, Trophy, Flame, Bell, RefreshCw, Trash2, Key, Eye, Clock, CopyX } from 'lucide-react';
+import { Wrench, Package, Coins, Zap, Trophy, Flame, Bell, RefreshCw, Trash2, Key, Eye, Clock, CopyX, Sparkles, Download, RotateCcw } from 'lucide-react';
 import { DevResourceControl } from './DevResourceControl';
 import { cn, formatDateTime24 } from '../../lib/utils';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { DateTime24Picker } from '../common/DateTime24Picker';
 import { DuplicateSessionAudit } from './DuplicateSessionAudit';
 import { resolveDungeonName } from '../../lib/sessionJournalSync';
+import {
+  PRE_DEMO_BACKUP_KEY,
+  isDemoStateActive,
+  loadPreviewDemoDataIntoStorage,
+  regenerateTodayDemoData,
+  restorePreDemoBackupFromStorage,
+  downloadPreviewDemoJsonFile,
+} from '../../lib/previewDemoData';
 
 interface DeveloperSettingsProps {
   state: AppState;
@@ -820,6 +828,87 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
               />
             </div>
           )}
+
+          {/* Section 6: Preview Demo Dataset */}
+          <div id="setting-dev-demo-dataset" className="space-y-4 pt-6 border-t border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/50">
+              <div className="flex items-center gap-2.5 text-indigo-400">
+                <Sparkles size={20} />
+                <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Preview Demo Dataset</h4>
+              </div>
+              {isDemoStateActive(state) && (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  Demo Active
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Loads a simple 30-day showcase dataset with daily Focus, Ledger, Workstation, and Sleep logs. Demo mode auto-generates new simple entries each day.
+            </p>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalConfig({
+                    isOpen: true,
+                    title: 'Load Preview Demo Data?',
+                    message:
+                      'Loads a fresh 30-day simple dataset including Ledger entries. Your current save is backed up automatically so you can restore it anytime.',
+                    confirmText: 'Load Demo Data',
+                    type: 'info',
+                    isAlert: false,
+                    onConfirm: () => {
+                      loadPreviewDemoDataIntoStorage(Math.floor(Math.random() * 100000));
+                      window.location.reload();
+                    },
+                  });
+                }}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Sparkles size={14} />
+                Load Preview Demo
+              </button>
+
+              {isDemoStateActive(state) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (regenerateTodayDemoData(getNow())) {
+                      window.location.reload();
+                    }
+                  }}
+                  className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw size={14} />
+                  Regenerate Today
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => downloadPreviewDemoJsonFile()}
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Download size={14} className="text-indigo-400" />
+                Download Demo JSON
+              </button>
+
+              {typeof window !== 'undefined' && Boolean(localStorage.getItem(PRE_DEMO_BACKUP_KEY)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (restorePreDemoBackupFromStorage()) {
+                      window.location.reload();
+                    }
+                  }}
+                  className="px-4 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw size={14} />
+                  Restore Previous Save
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* Bottom Lock Button */}
           <div className="pt-10 flex justify-center">

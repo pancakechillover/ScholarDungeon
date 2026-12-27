@@ -134,7 +134,7 @@ export const LevelRewardsSettings = ({ state, setState }: { state: any, setState
 
       <div className="overflow-x-auto max-h-[600px] custom-scrollbar border border-slate-800 rounded-2xl bg-slate-900/50 p-2 sm:p-0">
         <table className="w-full text-left text-sm text-slate-400 border-collapse">
-          <thead className="text-[10px] text-slate-500 uppercase bg-slate-800/80 backdrop-blur sticky top-0 z-[5]">
+          <thead className="text-[10px] text-slate-500 uppercase bg-slate-800 sticky top-0 z-[5]">
             <tr>
               <th className="px-4 py-4 font-black tracking-widest">Level</th>
               <th className="px-4 py-4 font-black tracking-widest hidden sm:table-cell">XP Req.</th>
@@ -223,7 +223,7 @@ export const LevelRewardsSettings = ({ state, setState }: { state: any, setState
       {createPortal(
         <AnimatePresence>
           {isAddingNew && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -278,7 +278,7 @@ export const LevelRewardsSettings = ({ state, setState }: { state: any, setState
       {createPortal(
         <AnimatePresence>
           {editing && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}

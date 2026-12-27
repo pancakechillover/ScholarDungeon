@@ -13,6 +13,8 @@ import {
 import { format, parseISO, subDays, addDays } from 'date-fns';
 import { 
   Calendar, 
+  CalendarDays,
+  List,
   Brain, 
   Wind, 
   Zap, 
@@ -36,7 +38,7 @@ import { buildTagNodes } from '../../../lib/tags';
  * heatmap/weekly card (210/230); that difference predates this refactor.
  */
 export const DAILY_POPOVER_CARD_CLASS =
-  'shared-popover-content animate-popover-enter bg-slate-900/95 backdrop-blur-md border border-slate-700/50 shadow-xl shadow-indigo-500/10 rounded-xl p-3.5 sm:p-4 z-50 w-[200px] sm:w-[220px] max-w-[calc(100vw-24px)] box-border';
+  'shared-popover-content animate-popover-enter bg-slate-900 border border-slate-700/50 shadow-xl shadow-indigo-500/10 rounded-xl p-3.5 sm:p-4 z-50 w-[200px] sm:w-[220px] max-w-[calc(100vw-24px)] box-border';
 
 /** Title row of the daily-column hover card. */
 export const DAILY_POPOVER_TITLE_CLASS =
@@ -197,11 +199,45 @@ const CustomDailyTooltip = ({ active, payload, label, dateTimestamp, allData, ac
                     detail: { timestamp: dateTimestamp, period: data.periodKey } 
                   })); 
                 }}
-                className="w-full text-emerald-400 hover:text-emerald-300 font-medium text-xs text-center transition-colors hover:bg-slate-800/30 rounded py-1 flex items-center justify-center gap-1.5"
+                className="w-full text-emerald-400 hover:text-emerald-300 font-medium text-xs text-center transition-colors hover:bg-slate-800/30 rounded py-1 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <LayoutTemplate size={12} />
                 <span>Show Daily Sessions</span>
               </button>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  style={{ pointerEvents: 'auto' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.dispatchEvent(
+                      new CustomEvent('statsOpenInLedger', {
+                        detail: { timestamp: dateTimestamp, subView: 'calendar' },
+                      })
+                    );
+                  }}
+                  className="text-sky-400 hover:text-sky-300 font-medium text-xs text-center transition-colors hover:bg-slate-800/30 rounded px-2 py-1 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CalendarDays size={12} />
+                  <span>Ledger</span>
+                </button>
+                <button
+                  type="button"
+                  style={{ pointerEvents: 'auto' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.dispatchEvent(
+                      new CustomEvent('statsOpenInLedger', {
+                        detail: { timestamp: dateTimestamp, subView: 'entries' },
+                      })
+                    );
+                  }}
+                  className="text-sky-400 hover:text-sky-300 font-medium text-xs text-center transition-colors hover:bg-slate-800/30 rounded px-2 py-1 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <List size={12} />
+                  <span>List</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

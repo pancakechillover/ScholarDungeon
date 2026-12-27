@@ -34,6 +34,11 @@ import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { ReflectionHeaderControls } from '../common/ReflectionHeaderControls';
 import { useEditorTypography, getTitleFontSize } from '../../hooks/useEditorTypography';
 import { DurationText } from '../common/DurationText';
+import {
+  formatMinutesCompact,
+  getActiveLedgerCategories,
+  getDaySleepSummaryFromLedger,
+} from '../../lib/ledgerUtils';
 
 interface StartOfDayViewProps {
   state: AppState;
@@ -203,9 +208,25 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   const todayStr = today.dateString;
   
   const dailyLog = state.dailyLogs?.[todayStr];
-  const [sleepTime, setSleepTime] = useState(dailyLog?.sleepTime || '23:00');
-  const [wakeTime, setWakeTime] = useState(dailyLog?.wakeTime || '07:00');
-  const [sleepStatus, setSleepStatus] = useState<SleepStatus>(dailyLog?.sleepStatus || 'slept');
+  const ledgerSleepSummary = useMemo(
+    () =>
+      getDaySleepSummaryFromLedger(
+        state.ledgerEntries || [],
+        todayStr,
+        getActiveLedgerCategories(state),
+        state.timeSettings
+      ),
+    [state.ledgerEntries, state.ledgerCategories, todayStr, state.timeSettings]
+  );
+  const [sleepTime, setSleepTime] = useState(
+    dailyLog?.sleepTime || ledgerSleepSummary.sleepTime || '23:00'
+  );
+  const [wakeTime, setWakeTime] = useState(
+    dailyLog?.wakeTime || ledgerSleepSummary.wakeTime || '07:00'
+  );
+  const [sleepStatus, setSleepStatus] = useState<SleepStatus>(
+    dailyLog?.sleepStatus || 'slept'
+  );
   const isNoSleep = sleepStatus !== 'slept';
   const [reflection, setReflection] = useState(() => {
     if (dailyLog?.reflection?.trim()) return dailyLog.reflection;
@@ -320,7 +341,10 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   // closing the tab lost them.
   const { markDirty } = useAutosave(
     [reflection, title, sleepTime, wakeTime, sleepStatus],
-    () => onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus)
+    () => {
+      if (!isTimeValid) return;
+      onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus);
+    }
   );
 
   const [confirmRepairDate, setConfirmRepairDate] = useState<string | null>(null);
@@ -369,6 +393,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   const availableMedals = state.deathDefyingMedals || 0;
 
   const handleSave = () => {
+    if (!isTimeValid) return;
     onSave(todayStr, sleepTime, wakeTime, sleepDurationMin, reflection, mood, title, sleepStatus);
     onClose();
   };
@@ -482,11 +507,25 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                        </div>
                      </div>
 
-                     <div className="sm:w-32 w-full flex items-center justify-center gap-2 bg-emerald-500/10 text-emerald-400 rounded-xl p-2.5 border border-emerald-500/20 flex-shrink-0">
-                       <Clock size={18} />
-                       <span className="font-bold whitespace-nowrap">
-                         {durationHours}h {durationMins}min
-                       </span>
+                     <div
+                       className="sm:w-32 w-full flex flex-col items-center justify-center bg-emerald-500/10 text-emerald-400 rounded-xl p-2.5 border border-emerald-500/20 flex-shrink-0"
+                       title={
+                         ledgerSleepSummary.napDurationMin > 0
+                           ? `Includes +${formatMinutesCompact(ledgerSleepSummary.napDurationMin)} nap time logged in Ledger`
+                           : undefined
+                       }
+                     >
+                       <div className="flex items-center gap-2">
+                         <Clock size={18} />
+                         <span className="font-bold whitespace-nowrap">
+                           {durationHours}h {durationMins}min
+                         </span>
+                       </div>
+                       {ledgerSleepSummary.napDurationMin > 0 && (
+                         <span className="text-[10px] font-semibold text-emerald-500/80 whitespace-nowrap mt-0.5">
+                           +{formatMinutesCompact(ledgerSleepSummary.napDurationMin)} naps
+                         </span>
+                       )}
                      </div>
                   </div>
                 )}

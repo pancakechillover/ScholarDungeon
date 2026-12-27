@@ -174,7 +174,7 @@ export const TimeBreakdownFilterMenu: React.FC<TimeBreakdownFilterMenuProps> = (
                 transition={{ duration: 0.15, ease: 'easeOut' }}
                 onClick={(e) => e.stopPropagation()}
                 style={{ top: pos.top, left: pos.left, width: pos.width }}
-                className="fixed z-[9990] p-3 rounded-2xl border border-slate-700/80 bg-slate-900/95 backdrop-blur-xl text-slate-100 shadow-2xl shadow-black/50 flex flex-col gap-2.5 max-h-[calc(100vh-24px)] overflow-y-auto custom-scrollbar"
+                className="fixed z-[9990] p-3 rounded-2xl border border-slate-700/80 bg-slate-900 text-slate-100 shadow-2xl shadow-black/50 flex flex-col gap-2.5 max-h-[calc(100vh-24px)] overflow-y-auto custom-scrollbar"
               >
             {/* Ring Mode (Day / 7 Days) */}
             {range === 'day' && (

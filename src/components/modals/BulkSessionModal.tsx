@@ -829,7 +829,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
 
   return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-[9000] flex items-center justify-center bg-slate-950/90 backdrop-blur-md m-0 p-0">
+      <div className="fixed inset-0 z-[9000] flex items-center justify-center bg-slate-950/90 m-0 p-0">
         <motion.div
           initial={{ scale: 0.98, opacity: 0, y: 10 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -2502,7 +2502,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                     return (
                       <div key={group.dateKey} className="space-y-1.5">
                         {/* Day Group Header */}
-                        <div className="flex items-center justify-between px-2 py-1 sticky top-0 bg-slate-900/95 backdrop-blur-sm z-10">
+                        <div className="flex items-center justify-between px-2 py-1 sticky top-0 bg-slate-900 z-10">
                           <button
                             type="button"
                             onClick={() => toggleSelectDay(group.sessions)}

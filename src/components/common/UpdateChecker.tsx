@@ -94,7 +94,7 @@ export function UpdateChecker() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/60"
           />
           {/* The panel is capped to the viewport and splits into three rows:
               header and footer stay put, only the release notes scroll. A long

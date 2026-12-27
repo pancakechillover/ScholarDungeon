@@ -14,6 +14,7 @@ import {
   List,
   Minus,
   Moon,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -51,6 +52,8 @@ import {
   formatHourLabel,
   getCalendarTone,
   minutesToHHMM,
+  resolveEditedBlockTimeRange,
+  snapCalendarResizeEdge,
   type CalendarRangeMode,
   type PositionedCalendarBlock,
 } from '../../lib/ledgerCalendar';
@@ -131,6 +134,7 @@ interface ResizeDraft {
   startClientY: number;
   previewStartMs: number;
   previewEndMs: number;
+  snappedEdgeMs: number | null;
   moved: boolean;
 }
 
@@ -721,14 +725,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const pendingZoomAnchorRef = useRef<{
     timeHours: number;
     pointerOffsetY: number;
-    contentRatioX: number;
-    pointerOffsetX: number;
   } | null>(null);
   const gridHeight = pxPerHour * 24;
-  const horizontalScale = Math.max(
-    1,
-    Math.min(4, pxPerHour / BASE_PX_PER_HOUR)
-  );
   const snapStepMin = pxPerHour >= 180 ? 1 : 5;
   const axisTickStepMin = pxPerHour >= 240 ? 15 : pxPerHour >= 96 ? 30 : 60;
   const minorGridStepMin = pxPerHour >= 300 ? 5 : pxPerHour >= 150 ? 15 : null;
@@ -782,14 +780,43 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const columnsContainerRef = useRef<HTMLDivElement | null>(null);
   const columnElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const sectionRef = useRef<HTMLElement | null>(null);
-  const horizontalScrollRef = useRef<HTMLDivElement | null>(null);
-  const gridContentRef = useRef<HTMLDivElement | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
 
+  // Tablet / mobile touch-mode detection (desktop stays 100% unchanged)
+  const [isTouchOrCompact, setIsTouchOrCompact] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(pointer: coarse), (max-width: 1024px)').matches;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(pointer: coarse), (max-width: 1024px)');
+    const sync = () => setIsTouchOrCompact(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  const touchLongPressRef = useRef<{
+    timerId: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+
+  const cancelTouchLongPress = useCallback(() => {
+    const active = touchLongPressRef.current;
+    if (active) {
+      window.clearTimeout(active.timerId);
+      touchLongPressRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelTouchLongPress, [cancelTouchLongPress]);
+
   const requestTimelineZoom = useCallback(
-    (nextPxPerHour: number, anchorClientX?: number, anchorClientY?: number) => {
+    (nextPxPerHour: number, anchorClientY?: number) => {
       const currentPxPerHour = pxPerHourRef.current;
       const clamped = Math.max(
         MIN_PX_PER_HOUR,
@@ -811,31 +838,10 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         timeHours = (vEl.scrollTop + pointerOffsetY) / currentPxPerHour;
       }
 
-      const hEl = horizontalScrollRef.current;
-      const gridEl = gridContentRef.current;
-      let contentRatioX = 0.5;
-      let pointerOffsetX = 0;
-      if (hEl && gridEl) {
-        const hRect = hEl.getBoundingClientRect();
-        const overBody =
-          anchorClientX !== undefined &&
-          anchorClientX >= hRect.left &&
-          anchorClientX <= hRect.right;
-        const rawOffsetX = overBody ? (anchorClientX as number) - hRect.left : hRect.width / 2;
-        pointerOffsetX = Math.max(0, Math.min(hRect.width, rawOffsetX));
-        const contentWidth = Math.max(1, gridEl.offsetWidth);
-        contentRatioX = Math.max(
-          0,
-          Math.min(1, (hEl.scrollLeft + pointerOffsetX) / contentWidth)
-        );
-      }
-
       pxPerHourRef.current = clamped;
       pendingZoomAnchorRef.current = {
         timeHours,
         pointerOffsetY,
-        contentRatioX,
-        pointerOffsetX,
       };
       setPxPerHour(clamped);
     },
@@ -850,15 +856,9 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     if (vEl) {
       vEl.scrollTop = Math.max(0, anchor.timeHours * pxPerHour - anchor.pointerOffsetY);
     }
-    const hEl = horizontalScrollRef.current;
-    const gridEl = gridContentRef.current;
-    if (hEl && gridEl) {
-      const nextWidth = Math.max(1, gridEl.offsetWidth);
-      hEl.scrollLeft = Math.max(0, anchor.contentRatioX * nextWidth - anchor.pointerOffsetX);
-    }
   }, [pxPerHour]);
 
-  // Ctrl/Cmd + wheel zooms the timeline around the pointer instead of browser zoom.
+  // Ctrl/Cmd + wheel zooms the timeline vertically around the pointer instead of browser zoom.
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
@@ -869,7 +869,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
       const normalized = Math.max(-240, Math.min(240, ev.deltaY * unit));
       const factor = Math.exp(-normalized * 0.0018);
-      requestTimelineZoom(pxPerHourRef.current * factor, ev.clientX, ev.clientY);
+      requestTimelineZoom(pxPerHourRef.current * factor, ev.clientY);
     };
     section.addEventListener('wheel', onWheel, { passive: false });
     return () => section.removeEventListener('wheel', onWheel);
@@ -1060,32 +1060,47 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     });
   };
 
-  // Global pointer listeners for drag-resize
+  // Global pointer listeners for drag-resize (with magnetic neighbor edge snapping)
   useEffect(() => {
     if (!resizeDraft) return;
 
     const handleMove = (ev: PointerEvent) => {
       const deltaY = ev.clientY - resizeDraft.startClientY;
       if (Math.abs(deltaY) < 4 && !resizeDraft.moved) return;
-      const deltaMin =
-        Math.round((deltaY / pxPerHour) * 60 / snapStepMin) * snapStepMin;
-      const deltaMs = deltaMin * 60_000;
+      const snap = snapCalendarResizeEdge({
+        entries: windowEntries,
+        entryId: resizeDraft.entryId,
+        edge: resizeDraft.edge,
+        origStartMs: resizeDraft.origStartMs,
+        origEndMs: resizeDraft.origEndMs,
+        deltaY,
+        pxPerHour,
+        snapStepMin,
+        nowMs,
+        timeSettings,
+      });
 
       if (resizeDraft.edge === 'top') {
-        const nextStart = Math.min(
-          resizeDraft.origEndMs - snapStepMin * 60_000,
-          resizeDraft.origStartMs + deltaMs
-        );
         setResizeDraft((prev) =>
-          prev ? { ...prev, previewStartMs: nextStart, moved: true } : null
+          prev
+            ? {
+                ...prev,
+                previewStartMs: snap.snappedMs,
+                snappedEdgeMs: snap.neighborEdgeMs,
+                moved: true,
+              }
+            : null
         );
       } else {
-        const nextEnd = Math.max(
-          resizeDraft.origStartMs + snapStepMin * 60_000,
-          resizeDraft.origEndMs + deltaMs
-        );
         setResizeDraft((prev) =>
-          prev ? { ...prev, previewEndMs: nextEnd, moved: true } : null
+          prev
+            ? {
+                ...prev,
+                previewEndMs: snap.snappedMs,
+                snappedEdgeMs: snap.neighborEdgeMs,
+                moved: true,
+              }
+            : null
         );
       }
     };
@@ -1113,7 +1128,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [entries, onResizeEntry, pxPerHour, resizeDraft, snapStepMin]);
+  }, [entries, nowMs, onResizeEntry, pxPerHour, resizeDraft, snapStepMin, timeSettings, windowEntries]);
 
   // Global pointer listeners for drag-to-move entire block (vertical + cross-day)
   useEffect(() => {
@@ -1214,11 +1229,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     [axisStartHour]
   );
 
-  // Press 'N' in Calendar view to open New Time Block at current / nearest open slot
-  const prevQuickCreateNonceRef = useRef(quickCreateNonce);
-  useEffect(() => {
-    if (quickCreateNonce === prevQuickCreateNonceRef.current) return;
-    prevQuickCreateNonceRef.current = quickCreateNonce;
+  const triggerQuickCreateAtOpenSlot = useCallback(() => {
     if (columns.length === 0) return;
 
     const targetCol = columns.find((c) => c.isToday) || columns[columns.length - 1];
@@ -1246,7 +1257,15 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       scrollContainerRef.current.scrollTo({ top: targetTop, behavior: 'smooth' });
     }
     openCreateDraftForSpan(targetCol.dayStr, targetCol.dayStartMs, startMin, endMin, colEl);
-  }, [columns, nowMs, openCreateDraftForSpan, pxPerHour, quickCreateNonce, snapStepMin]);
+  }, [columns, nowMs, openCreateDraftForSpan, pxPerHour, snapStepMin]);
+
+  // Press 'N' in Calendar view to open New Time Block at current / nearest open slot
+  const prevQuickCreateNonceRef = useRef(quickCreateNonce);
+  useEffect(() => {
+    if (quickCreateNonce === prevQuickCreateNonceRef.current) return;
+    prevQuickCreateNonceRef.current = quickCreateNonce;
+    triggerQuickCreateAtOpenSlot();
+  }, [quickCreateNonce, triggerQuickCreateAtOpenSlot]);
 
   // Global pointer listeners for drag-create on empty column
   useEffect(() => {
@@ -1295,47 +1314,22 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     const parsedStart = parseClockInput(editForm.startHHMM);
     const parsedEnd = editForm.endHHMM.trim() ? parseClockInput(editForm.endHHMM) : null;
 
-    if (parsedStart) {
-      const origStart = new Date(activeEditEntry.startedAt);
-      const anchorDate = new Date(
-        origStart.getFullYear(),
-        origStart.getMonth(),
-        origStart.getDate(),
-        axisStartHour,
-        0,
-        0,
-        0
-      );
-      if (origStart.getHours() < axisStartHour) {
-        anchorDate.setDate(anchorDate.getDate() - 1);
-      }
-      const colDayStartMs = anchorDate.getTime();
+    const resolvedRange = parsedStart
+      ? resolveEditedBlockTimeRange(
+          activeEditEntry.startedAt,
+          activeEditEntry.endedAt,
+          parsedStart,
+          parsedEnd,
+          timeSettings
+        )
+      : null;
 
-      const [sh, sm] = parsedStart.split(':').map(Number);
-      const relStartMin = ((sh - axisStartHour + 24) % 24) * 60 + sm;
-      const nextStartMs = colDayStartMs + relStartMin * 60_000;
-
-      let nextEndMs: number | undefined = activeEditEntry.endedAt
-        ? new Date(activeEditEntry.endedAt).getTime()
-        : undefined;
-
-      if (parsedEnd) {
-        const [eh, em] = parsedEnd.split(':').map(Number);
-        const relEndMin = ((eh - axisStartHour + 24) % 24) * 60 + em;
-        let candidateEndMs = colDayStartMs + relEndMin * 60_000;
-        if (candidateEndMs <= nextStartMs) {
-          candidateEndMs += 24 * 60 * 60_000;
-        }
-        nextEndMs = candidateEndMs;
-      } else if (nextEndMs !== undefined && nextEndMs <= nextStartMs) {
-        nextEndMs = nextStartMs + 15 * 60_000;
-      }
-
+    if (resolvedRange) {
       if (onSaveBlockEdit) {
-        onSaveBlockEdit(activeEditEntry.id, patch, { startMs: nextStartMs, endMs: nextEndMs });
+        onSaveBlockEdit(activeEditEntry.id, patch, resolvedRange);
       } else {
         onPatchEntry(activeEditEntry.id, patch);
-        onResizeEntry(activeEditEntry.id, nextStartMs, nextEndMs);
+        onResizeEntry(activeEditEntry.id, resolvedRange.startMs, resolvedRange.endMs);
       }
     } else if (onSaveBlockEdit) {
       onSaveBlockEdit(activeEditEntry.id, patch);
@@ -1511,10 +1505,22 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <span className="text-xs font-extrabold text-slate-100 font-mono tabular-nums text-right">
               {formatMinutesCompact(summary.totalMinutes)}
             </span>
+
+            {isTouchOrCompact && (
+              <button
+                type="button"
+                onClick={triggerQuickCreateAtOpenSlot}
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                title="Add new time block"
+              >
+                <Plus size={12} />
+                <span>Add</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1589,15 +1595,11 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         ref={sectionRef}
         className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden select-none shadow-sm"
       >
-        <div
-          ref={horizontalScrollRef}
-          className="overflow-x-auto overflow-y-hidden custom-scrollbar"
-        >
+        <div className="overflow-x-auto overflow-y-hidden custom-scrollbar">
           <div
-            ref={gridContentRef}
+            className="w-full"
             style={{
-              width: `${horizontalScale * 100}%`,
-              minWidth: `${calendarBaseMinWidth * horizontalScale}px`,
+              minWidth: `${calendarBaseMinWidth}px`,
             }}
           >
             {/* Sticky Day Columns Header + Zoom & Night-Owl Controls */}
@@ -1734,6 +1736,17 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           else columnElMapRef.current.delete(col.dayStr);
                         }}
                         onPointerMove={(ev) => {
+                          if (ev.pointerType === 'touch') {
+                            const active = touchLongPressRef.current;
+                            if (
+                              active &&
+                              active.pointerId === ev.pointerId &&
+                              Math.hypot(ev.clientX - active.startX, ev.clientY - active.startY) > 8
+                            ) {
+                              cancelTouchLongPress();
+                            }
+                            return;
+                          }
                           if (isDraggingAny || selectedBlock || createDraft || contextMenu) {
                             if (hoveredGap) setHoveredGap(null);
                             return;
@@ -1774,7 +1787,10 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                             setHoveredGap(null);
                           }
                         }}
+                        onPointerUp={() => cancelTouchLongPress()}
+                        onPointerCancel={() => cancelTouchLongPress()}
                         onPointerLeave={() => {
+                          cancelTouchLongPress();
                           setHoveredGap((cur) => (cur?.dayStr === col.dayStr ? null : cur));
                         }}
                         onPointerDown={(ev) => {
@@ -1790,6 +1806,43 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           const rect = colEl.getBoundingClientRect();
                           const relY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
                           const snapped = snapMinutes((relY / pxPerHour) * 60, snapStepMin);
+
+                          // On touch devices, preserve smooth vertical scrolling and use a
+                          // stationary long-press to create a block or fill the tapped gap.
+                          if (ev.pointerType === 'touch') {
+                            cancelTouchLongPress();
+                            const startX = ev.clientX;
+                            const startY = ev.clientY;
+                            const pointerId = ev.pointerId;
+                            const colDayStr = col.dayStr;
+                            const colDayStartMs = col.dayStartMs;
+                            const colBlocks = col.blocks;
+                            const timerId = window.setTimeout(() => {
+                              touchLongPressRef.current = null;
+                              const gap = findCalendarGapAtMinute(colBlocks, snapped, {
+                                snapStepMin,
+                                fallbackDurationMin: 30,
+                              });
+                              const startMin =
+                                gap && gap.boundedBoth && gap.endMin - gap.startMin <= 240
+                                  ? gap.startMin
+                                  : Math.min(23 * 60 + 45, snapped);
+                              const endMin =
+                                gap && gap.boundedBoth && gap.endMin - gap.startMin <= 240
+                                  ? gap.endMin
+                                  : Math.min(24 * 60, startMin + 30);
+                              openCreateDraftForSpan(
+                                colDayStr,
+                                colDayStartMs,
+                                startMin,
+                                endMin,
+                                colEl
+                              );
+                            }, 380);
+                            touchLongPressRef.current = { timerId, pointerId, startX, startY };
+                            return;
+                          }
+
                           setContextMenu(null);
                           setSelectedBlock(null);
                           setCreateDraft(null);
@@ -1804,7 +1857,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           });
                         }}
                         className={cn(
-                          'flex-1 min-w-0 relative cursor-crosshair',
+                          'flex-1 min-w-0 relative',
+                          !isTouchOrCompact && 'cursor-crosshair',
                           colIdx > 0 && 'border-l border-slate-800/70',
                           col.isToday && 'bg-indigo-500/[0.028]'
                         )}
@@ -1907,7 +1961,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                   pxPerHour
                               )}px`,
                             }}
-                            className="absolute left-1 right-1 z-20 rounded-lg bg-indigo-500/20 border border-indigo-500/80 px-2 py-0.5 pointer-events-none flex items-start justify-between backdrop-blur-[1px]"
+                            className="absolute left-1 right-1 z-20 rounded-lg bg-indigo-500/20 border border-indigo-500/80 px-2 py-0.5 pointer-events-none flex items-start justify-between-[1px]"
                           >
                             <span className="text-[10px] font-mono font-bold ld-indigo tabular-nums">
                               {minutesToHHMM(axisStartHour * 60 + activeGhostRange.startMin)} –{' '}
@@ -1920,6 +1974,24 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                             </span>
                           </div>
                         )}
+
+                        {/* Magnetic Neighbor Edge Snap Guide Line */}
+                        {resizeDraft?.moved &&
+                          resizeDraft.snappedEdgeMs !== null &&
+                          resizeDraft.snappedEdgeMs >= col.dayStartMs &&
+                          resizeDraft.snappedEdgeMs <= col.dayStartMs + 24 * 60 * 60_000 && (
+                            <div
+                              style={{
+                                top: `${((resizeDraft.snappedEdgeMs - col.dayStartMs) / 3_600_000) * pxPerHour}px`,
+                              }}
+                              className="absolute inset-x-0 z-40 pointer-events-none -translate-y-1/2 flex items-center"
+                            >
+                              <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9.5px] font-mono font-bold leading-none tabular-nums shadow-sm shrink-0">
+                                {formatIsoToHHMM(new Date(resizeDraft.snappedEdgeMs).toISOString())}
+                              </span>
+                              <div className="flex-1 h-[2px] bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.65)]" />
+                            </div>
+                          )}
 
                         {/* Positioned Time Blocks */}
                         {col.blocks.map((block) => {
@@ -1959,6 +2031,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                               key={block.sliceId}
                               data-cal-block="true"
                               onPointerDown={(ev) => {
+                                if (ev.pointerType === 'touch') return;
                                 if (ev.button !== 0 || block.isLive || isLiveTimer) return;
                                 const target = ev.target as HTMLElement;
                                 if (target.closest('[data-cal-action="true"]')) return;
@@ -2010,7 +2083,15 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                 });
                               }}
                               onMouseEnter={(ev) => {
-                                if (isDraggingAny || selectedBlock || createDraft || contextMenu) return;
+                                if (
+                                  isTouchOrCompact ||
+                                  isDraggingAny ||
+                                  selectedBlock ||
+                                  createDraft ||
+                                  contextMenu
+                                ) {
+                                  return;
+                                }
                                 setHoverCard({
                                   block,
                                   rect: ev.currentTarget.getBoundingClientRect(),
@@ -2026,16 +2107,12 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                 height: `${boxHeight}px`,
                                 left: `calc(${block.leftPct}% + 2px)`,
                                 width: `calc(${block.widthPct}% - 4px)`,
-                                backgroundColor: tone.bg,
-                                backgroundImage:
-                                  'linear-gradient(180deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0) 40%)',
-                                borderColor: tone.border,
-                                boxShadow: `inset 3px 0 0 ${tone.accent}`,
                               }}
                               className={cn(
-                                'group absolute z-10 border text-white-pure overflow-hidden transition-[opacity,filter,box-shadow] shadow-xs',
+                                'cal-block group absolute z-10 border overflow-hidden transition-[opacity,filter,box-shadow]',
+                                `cal-tone-${tone.key}`,
                                 isLiveTimer
-                                  ? 'cursor-default border-dashed ring-1 ring-white/55'
+                                  ? 'cal-block-live cursor-default'
                                   : 'cursor-grab active:cursor-grabbing',
                                 block.continuesBefore && block.continuesAfter
                                   ? 'rounded-none'
@@ -2045,10 +2122,10 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                   ? 'rounded-t-lg rounded-b-xs'
                                   : 'rounded-lg',
                                 isFilteredOut && 'opacity-20 saturate-50',
-                                isSelected && 'ring-2 ring-white/95 z-30 shadow-lg opacity-100',
+                                isSelected && 'cal-block-selected z-30 shadow-md opacity-100',
                                 isActiveDrag &&
-                                  'z-30 shadow-2xl ring-2 ring-white/90 opacity-95 cursor-grabbing',
-                                !isSelected && !isActiveDrag && 'hover:brightness-110 hover:z-20'
+                                  'cal-block-selected z-30 shadow-xl opacity-95 cursor-grabbing',
+                                !isSelected && !isActiveDrag && 'hover:z-20'
                               )}
                             >
                               {/* Top Resize Handle */}
@@ -2070,46 +2147,83 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                       startClientY: ev.clientY,
                                       previewStartMs: sMs,
                                       previewEndMs: eMs,
+                                      snappedEdgeMs: null,
                                       moved: false,
                                     });
                                   }}
-                                  className="absolute top-0 inset-x-0 h-1.5 cursor-ns-resize z-20"
+                                  className={cn(
+                                    'absolute top-0 inset-x-0 cursor-ns-resize z-20',
+                                    isTouchOrCompact ? 'h-2.5 touch-none' : 'h-1.5'
+                                  )}
                                   title="Drag to adjust start time"
                                 />
                               )}
 
                               {/* Live Timer Badge */}
                               {isLiveTimer && !isUltraCompact && (
-                                <span className="absolute top-1 right-1 z-20 px-1.5 py-0.5 rounded bg-black/35 text-[8.5px] font-bold uppercase tracking-wider leading-none pointer-events-none">
+                                <span className="cal-block-chip absolute top-1 right-1 z-20 px-1.5 py-0.5 rounded text-[8.5px] font-bold uppercase tracking-wider leading-none pointer-events-none">
                                   {block.isLive ? 'Live' : 'Pending'}
                                 </span>
                               )}
 
-                              {/* 1-Click Quick Resume Button on Hover (for blocks >= 32px) */}
-                              {onResumeEntry && !isUltraCompact && !isActiveDrag && !isLiveTimer && (
+                              {/* Tablet/Mobile-only Block Action Menu Trigger (never shown on desktop) */}
+                              {isTouchOrCompact && !isActiveDrag && !isLiveTimer && boxHeight >= 24 && (
                                 <button
                                   type="button"
                                   data-cal-action="true"
+                                  onPointerDown={(ev) => ev.stopPropagation()}
                                   onClick={(ev) => {
                                     ev.stopPropagation();
-                                    onResumeEntry({
-                                      event: displayEvent,
-                                      categoryId: block.entry.categoryId,
-                                      tagId: block.entry.tagId,
-                                      dungeonId: block.entry.dungeonId,
+                                    const rect = ev.currentTarget.getBoundingClientRect();
+                                    setHoverCard(null);
+                                    setHoveredGap(null);
+                                    setSelectedBlock(null);
+                                    setEditForm(null);
+                                    setCreateDraft(null);
+                                    setContextMenu({
+                                      block,
+                                      colDayStr: col.dayStr,
+                                      x: rect.left,
+                                      y: rect.bottom + 4,
                                     });
                                   }}
-                                  className="absolute top-1 right-1 z-20 w-5 h-5 rounded-md bg-black/25 hover:bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-                                  title="Continue in Stopwatch"
-                                  aria-label="Continue in Stopwatch"
+                                  className="cal-block-chip absolute top-1 right-1 z-20 w-6 h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors"
+                                  title="Block actions"
+                                  aria-label="Block actions"
                                 >
-                                  <Play size={10} fill="currentColor" />
+                                  <MoreHorizontal size={12} />
                                 </button>
                               )}
 
+                              {/* Desktop 1-Click Quick Resume Button on Hover (for blocks >= 32px) */}
+                              {!isTouchOrCompact &&
+                                onResumeEntry &&
+                                !isUltraCompact &&
+                                !isActiveDrag &&
+                                !isLiveTimer && (
+                                  <button
+                                    type="button"
+                                    data-cal-action="true"
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      onResumeEntry({
+                                        event: displayEvent,
+                                        categoryId: block.entry.categoryId,
+                                        tagId: block.entry.tagId,
+                                        dungeonId: block.entry.dungeonId,
+                                      });
+                                    }}
+                                    className="cal-block-chip absolute top-1 right-1 z-20 w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                                    title="Continue in Stopwatch"
+                                    aria-label="Continue in Stopwatch"
+                                  >
+                                    <Play size={10} fill="currentColor" />
+                                  </button>
+                                )}
+
                               {/* Live Drag Time Pill */}
                               {isActiveDrag && (
-                                <div className="absolute top-0.5 right-1 z-30 px-1.5 py-0.5 rounded bg-black/55 text-[9.5px] font-mono font-bold tabular-nums pointer-events-none">
+                                <div className="cal-block-chip absolute top-0.5 right-1 z-30 px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold tabular-nums pointer-events-none">
                                   {formatIsoToHHMM(block.entry.startedAt)}–
                                   {formatIsoToHHMM(block.entry.endedAt)}
                                 </div>
@@ -2127,7 +2241,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                 {isUltraCompact ? (
                                   <div className="flex items-center gap-1 min-w-0 text-[10.5px] leading-none">
                                     {block.isLive && (
-                                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse shrink-0" />
+                                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse shrink-0" />
                                     )}
                                     {blockKind === 'pause' && (
                                       <Pause size={9} className="shrink-0 opacity-90" />
@@ -2139,14 +2253,14 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                       <Sword size={9} className="shrink-0 opacity-90" />
                                     )}
                                     <span className="font-bold truncate">{displayEvent}</span>
-                                    <span className="opacity-75 shrink-0">·</span>
-                                    <span className="opacity-85 truncate shrink">{catLabel}</span>
+                                    <span className="opacity-70 shrink-0">·</span>
+                                    <span className="opacity-80 truncate shrink">{catLabel}</span>
                                   </div>
                                 ) : isMedium ? (
                                   <div className="min-w-0 space-y-0.5 pr-4">
                                     <div className="flex items-center gap-1 min-w-0">
                                       {block.isLive && (
-                                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse shrink-0" />
+                                        <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse shrink-0" />
                                       )}
                                       {blockKind === 'pause' && (
                                         <Pause size={10} className="shrink-0 opacity-90" />
@@ -2161,7 +2275,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                         {displayEvent}
                                       </span>
                                     </div>
-                                    <div className="text-[10px] leading-tight opacity-85 truncate">
+                                    <div className="text-[10px] leading-tight opacity-75 truncate">
                                       {catLabel}
                                       {tag ? ` · #${tag.name}` : ''}
                                     </div>
@@ -2171,7 +2285,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                     <div className="min-w-0 space-y-0.5 pr-4">
                                       <div className="flex items-center gap-1 min-w-0">
                                         {block.isLive && (
-                                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse shrink-0" />
+                                          <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse shrink-0" />
                                         )}
                                         {blockKind === 'pause' && (
                                           <Pause size={10} className="shrink-0 opacity-90" />
@@ -2230,10 +2344,14 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                       startClientY: ev.clientY,
                                       previewStartMs: sMs,
                                       previewEndMs: eMs,
+                                      snappedEdgeMs: null,
                                       moved: false,
                                     });
                                   }}
-                                  className="absolute bottom-0 inset-x-0 h-1.5 cursor-ns-resize z-20"
+                                  className={cn(
+                                    'absolute bottom-0 inset-x-0 cursor-ns-resize z-20',
+                                    isTouchOrCompact ? 'h-2.5 touch-none' : 'h-1.5'
+                                  )}
                                   title="Drag to adjust end time"
                                 />
                               )}
@@ -2278,7 +2396,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
             return (
               <div
                 style={{ left: `${left}px`, top: `${top}px`, width: `${cardWidth}px` }}
-                className="fixed z-[130] pointer-events-none rounded-xl bg-slate-900/95 backdrop-blur-md border border-slate-700/80 shadow-2xl p-3 space-y-1.5"
+                className="fixed z-[130] pointer-events-none rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl p-3 space-y-1.5"
               >
                 <div className="flex items-start gap-2">
                   <span
@@ -2618,6 +2736,21 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                     aria-label="Locate in List"
                   >
                     <List size={14} />
+                  </button>
+                )}
+                {isTouchOrCompact && onDuplicateEntry && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDuplicateEntry(activeEditEntry.id);
+                      setSelectedBlock(null);
+                      setEditForm(null);
+                    }}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                    title="Duplicate after"
+                    aria-label="Duplicate after"
+                  >
+                    <Copy size={14} />
                   </button>
                 )}
                 <button

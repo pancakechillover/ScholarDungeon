@@ -285,7 +285,7 @@ export const Shop = React.memo<ShopProps>(({
                   </div>
 
                   <div className="relative mb-8 group perspective-1000">
-                    <div className="w-40 h-40 bg-slate-800/80 rounded-3xl border border-slate-700/50 shadow-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-500 relative z-10 backdrop-blur-sm">
+                    <div className="w-40 h-40 bg-slate-800 rounded-3xl border border-slate-700/50 shadow-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-500 relative z-10">
                       <SlotMachine size={80} className="text-indigo-400 group-hover:text-amber-400 transition-colors duration-500" />
                       <div className="absolute inset-0 rounded-3xl border-[3px] border-indigo-500/20 group-hover:border-amber-400/50 animate-pulse transition-colors duration-500 p-2"></div>
                     </div>
@@ -433,7 +433,7 @@ export const Shop = React.memo<ShopProps>(({
                   </div>
 
                   <div className="relative mb-8 group perspective-1000">
-                    <div className="w-40 h-40 bg-slate-800/80 rounded-3xl border border-slate-700/50 shadow-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-500 relative z-10 backdrop-blur-sm">
+                    <div className="w-40 h-40 bg-slate-800 rounded-3xl border border-slate-700/50 shadow-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-500 relative z-10">
                       <Gift size={80} className="text-indigo-400 group-hover:text-amber-400 transition-colors duration-500" />
                       <div className="absolute inset-0 rounded-3xl border-[3px] border-indigo-500/20 group-hover:border-amber-400/50 animate-pulse transition-colors duration-500 p-2"></div>
                     </div>
@@ -540,7 +540,7 @@ export const Shop = React.memo<ShopProps>(({
                           )}
                         >
                           {isExhausted && (
-                             <div className="absolute inset-0 bg-slate-950/40 z-20 flex items-center justify-center backdrop-blur-[1px]">
+                             <div className="absolute inset-0 bg-slate-950/40 z-20 flex items-center justify-center-[1px]">
                                 <div className="text-3xl font-black text-rose-500/70 border-4 border-rose-500/70 py-2 px-6 rounded-xl transform -rotate-12 uppercase tracking-widest bg-slate-950/50">Empty</div>
                              </div>
                           )}

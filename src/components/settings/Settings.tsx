@@ -1,4 +1,4 @@
-import React, { useState, useRef, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, Suspense } from 'react';
 import { rafThrottle } from '../../lib/timing';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -8,20 +8,41 @@ import { APP_VERSION, LAST_UPDATE_DATE } from '../../version';
 import { cn } from '../../lib/utils';
 import { SettingsNav, type SettingsNavGroup } from './SettingsNav';
 import { SETTINGS_SEARCH_INDEX } from './SettingsSearchIndex';
+import { buildExportBackupPayload, downloadJsonBackup } from '../../utils/saveBackup';
 
 // Helper to convert VAPID key
 
 
-import { TimerSettingsSection } from './TimerSettingsSection';
-import { LevelRewardsSettings } from './LevelRewardsSettings';
-import { GeneralSettings } from './GeneralSettings';
-import { ShopSettings } from './ShopSettings';
-import { GachaSettings } from './GachaSettings';
-import { DeveloperSettings } from './DeveloperSettings';
-import { CalcSettingsSection } from './CalcSettingsSection';
-import { SageSettingsSection } from './SageSettingsSection';
-import { CloudSettingsSection } from './CloudSettingsSection';
-import { VaultView } from '../vault/VaultView';
+const TimerSettingsSection = React.lazy(() =>
+  import('./TimerSettingsSection').then((m) => ({ default: m.TimerSettingsSection }))
+);
+const LevelRewardsSettings = React.lazy(() =>
+  import('./LevelRewardsSettings').then((m) => ({ default: m.LevelRewardsSettings }))
+);
+const GeneralSettings = React.lazy(() =>
+  import('./GeneralSettings').then((m) => ({ default: m.GeneralSettings }))
+);
+const ShopSettings = React.lazy(() =>
+  import('./ShopSettings').then((m) => ({ default: m.ShopSettings }))
+);
+const GachaSettings = React.lazy(() =>
+  import('./GachaSettings').then((m) => ({ default: m.GachaSettings }))
+);
+const DeveloperSettings = React.lazy(() =>
+  import('./DeveloperSettings').then((m) => ({ default: m.DeveloperSettings }))
+);
+const CalcSettingsSection = React.lazy(() =>
+  import('./CalcSettingsSection').then((m) => ({ default: m.CalcSettingsSection }))
+);
+const SageSettingsSection = React.lazy(() =>
+  import('./SageSettingsSection').then((m) => ({ default: m.SageSettingsSection }))
+);
+const CloudSettingsSection = React.lazy(() =>
+  import('./CloudSettingsSection').then((m) => ({ default: m.CloudSettingsSection }))
+);
+const VaultView = React.lazy(() =>
+  import('../vault/VaultView').then((m) => ({ default: m.VaultView }))
+);
 
 /** Nav grouping — five buckets, in the order the rail shows them. */
 const SETTINGS_GROUP_LAYOUT: { id: string; label: string; ids: string[] }[] = [
@@ -366,21 +387,13 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   ) : null;
 
   const handleExportData = () => {
-    const data = {
-      state: state,
-      dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-      majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]'),
-      exportDate: new Date().toISOString()
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `scholars_dungeon_backup_${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const data = buildExportBackupPayload({
+      state,
+      dungeons,
+      majorDungeons,
+      includeSensitiveData: true,
+    });
+    downloadJsonBackup(data, `scholars_dungeon_backup_${new Date().toISOString().split('T')[0]}.json`);
   };
 
 
@@ -496,6 +509,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
             </div>
 
             {/* Sub-Contents rendering */}
+            <Suspense fallback={<div className="py-12 text-center text-xs font-medium text-slate-500">Loading section...</div>}>
             <div>
               {effectiveTab === 'general' && (
                 <GeneralSettings state={state} setState={setState} />
@@ -519,6 +533,8 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   isSyncing={isSyncing}
                   hasUnsyncedChanges={hasUnsyncedChanges}
                   setShowClearConfirm={setShowClearConfirm}
+                  dungeons={dungeons}
+                  majorDungeons={majorDungeons}
                 />
               )}
               {effectiveTab === 'vault' && (
@@ -747,13 +763,14 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 </div>
               )}
             </div>
+            </Suspense>
           </div>
         </div>
 
       {createPortal(
         <AnimatePresence>
           {showClearConfirm && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}

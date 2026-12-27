@@ -17,17 +17,37 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
+  Undo2,
   X,
   Zap,
 } from 'lucide-react';
-import { Tag, TagColor, LedgerCategory } from '../../types';
+import { Tag, TagColor, LedgerCategory, LedgerEntry, TimeSettings } from '../../types';
 import { TAG_COLORS, TAG_COLOR_STYLES } from '../../lib/tags';
 import type { TagUsageMap } from '../../lib/tagRegistry';
+import {
+  DEFAULT_CATEGORY_KEYWORDS,
+  formatIsoToHHMM,
+  getEffectiveCategoryKeywords,
+  previewRematchUnclassifiedLedgerEntries,
+  type RematchUnclassifiedMatch,
+  type RematchUnclassifiedScope,
+} from '../../lib/ledgerUtils';
 import { PopoverPortal } from './PopoverPortal';
 import { cn } from '../../lib/utils';
 
 const UNCATEGORIZED = '__uncategorized__';
+
+const parseKeywordsInput = (raw: string): string[] =>
+  Array.from(
+    new Set(
+      raw
+        .split(/[,，\n]/)
+        .map((k) => k.trim())
+        .filter(Boolean)
+    )
+  );
 
 interface TagRegistryModalProps {
   isOpen: boolean;
@@ -36,6 +56,13 @@ interface TagRegistryModalProps {
   categories: LedgerCategory[];
   usage?: TagUsageMap;
   onSave: (nextTags: Tag[], nextCategories: LedgerCategory[]) => void;
+  ledgerEntries?: LedgerEntry[];
+  timeSettings?: TimeSettings;
+  onRematchEntries?: (
+    matches: RematchUnclassifiedMatch[],
+    categories: LedgerCategory[]
+  ) => void;
+  onRestoreEntries?: (prevEntries: LedgerEntry[]) => void;
 }
 
 interface RowActionMenuState {
@@ -151,6 +178,10 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   categories,
   usage,
   onSave,
+  ledgerEntries,
+  timeSettings,
+  onRematchEntries,
+  onRestoreEntries,
 }) => {
   const [draftTags, setDraftTags] = useState<Tag[]>([]);
   const [draftCategories, setDraftCategories] = useState<LedgerCategory[]>([]);
@@ -165,12 +196,14 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   const [newCatColor, setNewCatColor] = useState<TagColor>('indigo');
   const [newCatProductive, setNewCatProductive] = useState(false);
   const [newCatSleep, setNewCatSleep] = useState(false);
+  const [newCatKeywords, setNewCatKeywords] = useState('');
 
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editCatName, setEditCatName] = useState('');
   const [editCatColor, setEditCatColor] = useState<TagColor>('indigo');
   const [editCatProductive, setEditCatProductive] = useState(false);
   const [editCatSleep, setEditCatSleep] = useState(false);
+  const [editCatKeywords, setEditCatKeywords] = useState('');
 
   const [addingTag, setAddingTag] = useState(false);
   const [newTagName, setNewTagName] = useState('');
@@ -189,6 +222,13 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   const [draggingTagId, setDraggingTagId] = useState<string | null>(null);
   const [dragOverBucket, setDragOverBucket] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<RowActionMenuState | null>(null);
+
+  const [showRematchPanel, setShowRematchPanel] = useState(false);
+  const [rematchScope, setRematchScope] = useState<RematchUnclassifiedScope>('30d');
+  const [rematchUndoState, setRematchUndoState] = useState<{
+    count: number;
+    prevEntries: LedgerEntry[];
+  } | null>(null);
 
   const wasOpenRef = useRef(false);
 
@@ -221,6 +261,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
     setNewCatColor('indigo');
     setNewCatProductive(false);
     setNewCatSleep(false);
+    setNewCatKeywords('');
     setEditingCatId(null);
     setAddingTag(false);
     setNewTagName('');
@@ -233,6 +274,9 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
     setDraggingTagId(null);
     setDragOverBucket(null);
     setOpenMenu(null);
+    setShowRematchPanel(false);
+    setRematchScope('30d');
+    setRematchUndoState(null);
   }, [isOpen, tags, categories]);
 
   useEffect(() => {
@@ -261,6 +305,10 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
         setEditingTagId(null);
         setMovingTagId(null);
         setConfirmDeleteTagId(null);
+        return;
+      }
+      if (showRematchPanel) {
+        setShowRematchPanel(false);
         return;
       }
       onClose();
@@ -316,6 +364,9 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   const categoryMatchesSearch = (category: LedgerCategory): boolean => {
     if (!searchQuery) return true;
     if (category.name.toLowerCase().includes(searchQuery)) return true;
+    if (getEffectiveCategoryKeywords(category).some((k) => k.toLowerCase().includes(searchQuery))) {
+      return true;
+    }
     return draftTags.some((t) => t.categoryId === category.id && tagMatchesSearch(t));
   };
 
@@ -368,6 +419,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
     setNewCatColor(TAG_COLORS[draftCategories.length % TAG_COLORS.length]);
     setNewCatProductive(false);
     setNewCatSleep(false);
+    setNewCatKeywords('');
     setError(null);
   };
 
@@ -381,18 +433,21 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       setError(`"${name}" already exists in categories or tags.`);
       return;
     }
+    const keywords = parseKeywordsInput(newCatKeywords);
     const next: LedgerCategory = {
       id: makeCategoryId(),
       name,
       color: newCatColor,
       isSleep: newCatSleep || undefined,
       countsAsProductive: newCatProductive || undefined,
+      keywords: keywords.length > 0 ? keywords : undefined,
       order: draftCategories.length,
     };
     setDraftCategories((prev) => [...prev, next]);
     setSelectedBucket(next.id);
     setAddingCategory(false);
     setNewCatName('');
+    setNewCatKeywords('');
     setError(null);
   };
 
@@ -403,6 +458,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
     setEditCatColor(cat.color);
     setEditCatProductive(!!cat.countsAsProductive);
     setEditCatSleep(!!cat.isSleep);
+    setEditCatKeywords(getEffectiveCategoryKeywords(cat).join(', '));
     setDemotingCatId(null);
     setConfirmDeleteCatId(null);
     setError(null);
@@ -427,6 +483,8 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       setError('At least one Sleep category is required.');
       return;
     }
+    const parsedKeywords = parseKeywordsInput(editCatKeywords);
+    const hasBuiltinDefaultKeywords = Boolean(DEFAULT_CATEGORY_KEYWORDS[catId]);
     setDraftCategories((prev) =>
       prev.map((c) =>
         c.id === catId
@@ -436,6 +494,11 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
               color: editCatColor,
               isSleep: editCatSleep || undefined,
               countsAsProductive: editCatProductive || undefined,
+              keywords: hasBuiltinDefaultKeywords
+                ? parsedKeywords
+                : parsedKeywords.length > 0
+                  ? parsedKeywords
+                  : undefined,
             }
           : c
       )
@@ -501,11 +564,13 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   const handleDemoteCategory = (cat: LedgerCategory, targetCategoryId: string) => {
     const target = draftCategories.find((c) => c.id === targetCategoryId);
     if (!target) return;
+    const catKeywords = getEffectiveCategoryKeywords(cat);
     const newTag: Tag = {
       id: cat.id,
       name: cat.name,
       color: cat.color,
       categoryId: target.id,
+      keywords: catKeywords.length > 0 ? catKeywords : undefined,
       archived: cat.archived ? true : undefined,
     };
     setDraftCategories((prev) => normalizeCategories(prev.filter((c) => c.id !== cat.id)));
@@ -601,14 +666,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       editTagCategoryId !== UNCATEGORIZED && draftCategories.some((c) => c.id === editTagCategoryId)
         ? editTagCategoryId
         : undefined;
-    const keywords = Array.from(
-      new Set(
-        editTagKeywords
-          .split(/[,，\n]/)
-          .map((k) => k.trim())
-          .filter(Boolean)
-      )
-    );
+    const keywords = parseKeywordsInput(editTagKeywords);
     const original = draftTags.find((t) => t.id === tagId);
     setDraftTags((prev) =>
       prev.map((t) =>
@@ -667,6 +725,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       id: tag.id,
       name: tag.name,
       color: tag.color,
+      keywords: Array.isArray(tag.keywords) && tag.keywords.length > 0 ? [...tag.keywords] : undefined,
       order: draftCategories.length,
       archived: tag.archived ? true : undefined,
     };
@@ -707,11 +766,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
     setDragOverBucket(null);
   };
 
-  const handleSave = () => {
-    if (draftCategories.length === 0) {
-      setError('At least one category is required.');
-      return;
-    }
+  const buildCleanRegistryPayload = () => {
     const cleanCategories = normalizeCategories(draftCategories).map((c) => ({
       ...c,
       name: c.name.trim(),
@@ -723,6 +778,56 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       }
       return next;
     });
+    return { cleanCategories, cleanTags };
+  };
+
+  const canRematch = Boolean(ledgerEntries && onRematchEntries);
+
+  const rematchPreview = useMemo(() => {
+    if (!showRematchPanel || !ledgerEntries) return null;
+    return previewRematchUnclassifiedLedgerEntries(
+      ledgerEntries,
+      draftCategories,
+      draftTags,
+      rematchScope,
+      Date.now(),
+      timeSettings
+    );
+  }, [showRematchPanel, ledgerEntries, draftCategories, draftTags, rematchScope, timeSettings]);
+
+  const handleApplyRematch = () => {
+    if (!rematchPreview || rematchPreview.matches.length === 0 || !ledgerEntries || !onRematchEntries) {
+      return;
+    }
+    if (draftCategories.length === 0) {
+      setError('At least one category is required.');
+      return;
+    }
+    const { cleanCategories, cleanTags } = buildCleanRegistryPayload();
+    if (hasChanges) {
+      onSave(cleanTags, cleanCategories);
+      setInitialSnapshot(JSON.stringify({ categories: cleanCategories, tags: cleanTags }));
+    }
+    const prevSnapshot = ledgerEntries.map((entry) => ({ ...entry }));
+    onRematchEntries(rematchPreview.matches, cleanCategories);
+    setRematchUndoState({
+      count: rematchPreview.matches.length,
+      prevEntries: prevSnapshot,
+    });
+  };
+
+  const handleUndoRematch = () => {
+    if (!rematchUndoState || !onRestoreEntries) return;
+    onRestoreEntries(rematchUndoState.prevEntries);
+    setRematchUndoState(null);
+  };
+
+  const handleSave = () => {
+    if (draftCategories.length === 0) {
+      setError('At least one category is required.');
+      return;
+    }
+    const { cleanCategories, cleanTags } = buildCleanRegistryPayload();
     onSave(cleanTags, cleanCategories);
     onClose();
   };
@@ -738,6 +843,8 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   const renderCategoryRow = (cat: LedgerCategory) => {
     const style = TAG_COLOR_STYLES[cat.color] || TAG_COLOR_STYLES.indigo;
     const childCount = draftTags.filter((t) => t.categoryId === cat.id).length;
+    const catKeywords = getEffectiveCategoryKeywords(cat);
+    const defaultCatKeywords = DEFAULT_CATEGORY_KEYWORDS[cat.id];
     const isSelected = selectedBucket === cat.id;
     const isEditing = editingCatId === cat.id;
     const isDemoting = demotingCatId === cat.id;
@@ -805,6 +912,14 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
                   </span>
                 )}
               </div>
+              {catKeywords.length > 0 && (
+                <p
+                  className="text-[11px] text-slate-500 truncate mt-0.5"
+                  title={catKeywords.join(', ')}
+                >
+                  {catKeywords.join(', ')}
+                </p>
+              )}
             </div>
           </div>
 
@@ -897,6 +1012,38 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
                   });
                 }}
                 label="Sleep"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-semibold text-slate-500">
+                  Auto-tag keywords
+                </span>
+                {defaultCatKeywords && (
+                  <button
+                    type="button"
+                    onClick={() => setEditCatKeywords(defaultCatKeywords.join(', '))}
+                    className="text-[10.5px] font-semibold ld-indigo hover:underline cursor-pointer"
+                  >
+                    Reset defaults
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                value={editCatKeywords}
+                onChange={(e) => setEditCatKeywords(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveCategoryEdit(cat.id);
+                  } else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setEditingCatId(null);
+                  }
+                }}
+                placeholder="Auto-tag keywords (comma separated)..."
+                className="w-full h-8 bg-slate-900 border border-slate-800 rounded-lg px-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 theme-caret"
               />
             </div>
             <div className="flex items-center justify-end gap-1.5">
@@ -1003,7 +1150,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
   const menuTagVisibleIdx = menuTag ? visibleTags.findIndex((t) => t.id === menuTag.id) : -1;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-slate-950/65">
       <div className="fixed inset-0" onClick={onClose} />
       <div
         data-registry-modal="true"
@@ -1045,6 +1192,23 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
                 </button>
               )}
             </div>
+            {canRematch && (
+              <button
+                type="button"
+                onClick={() => setShowRematchPanel((v) => !v)}
+                className={cn(
+                  'h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0',
+                  showRematchPanel
+                    ? 'bg-indigo-600 border-indigo-500 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:text-slate-100 hover:border-indigo-500/50'
+                )}
+                title="Re-match unclassified Ledger entries using the latest category and tag keywords"
+              >
+                <Sparkles size={13} className="shrink-0" />
+                <span className="hidden sm:inline">Re-match Unclassified</span>
+                <span className="sm:hidden">Re-match</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -1070,6 +1234,143 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
             >
               <X size={13} />
             </button>
+          </div>
+        )}
+
+        {/* Inline Re-match Unclassified panel */}
+        {showRematchPanel && rematchPreview && (
+          <div className="px-5 py-3 border-b border-slate-800 bg-slate-950 space-y-2.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles size={14} className="ld-indigo shrink-0" />
+                <span className="text-xs font-bold text-slate-100">
+                  Re-match Unclassified Entries
+                </span>
+                <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                  {rematchPreview.matches.length} of {rematchPreview.totalUnclassifiedInScope} matched
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="inline-flex items-center rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+                  {(
+                    [
+                      { id: '7d', label: '7 Days' },
+                      { id: '30d', label: '30 Days' },
+                      { id: 'all', label: 'All Time' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setRematchScope(opt.id)}
+                      className={cn(
+                        'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer',
+                        rematchScope === opt.id
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-400 hover:text-slate-100'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRematchPanel(false)}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+                  aria-label="Close re-match panel"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+
+            {rematchUndoState && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                <span className="text-xs font-semibold ld-emerald">
+                  Classified {rematchUndoState.count} entr{rematchUndoState.count === 1 ? 'y' : 'ies'} with the latest keywords.
+                </span>
+                {onRestoreEntries && (
+                  <button
+                    type="button"
+                    onClick={handleUndoRematch}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-[11px] font-semibold text-slate-200 hover:text-white hover:border-indigo-500 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Undo2 size={11} />
+                    Undo
+                  </button>
+                )}
+              </div>
+            )}
+
+            {rematchPreview.matches.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                {rematchPreview.totalUnclassifiedInScope === 0
+                  ? 'No unclassified Ledger entries in this range.'
+                  : 'None of the unclassified entries in this range match your current keywords yet. Add keywords to a category or tag below to preview matches live.'}
+              </p>
+            ) : (
+              <>
+                <div className="max-h-36 overflow-y-auto custom-scrollbar rounded-lg border border-slate-800 bg-slate-900 divide-y divide-slate-800/70">
+                  {rematchPreview.matches.slice(0, 40).map((m) => {
+                    const cat = draftCategories.find((c) => c.id === m.nextCategoryId);
+                    const tag = draftTags.find((t) => t.id === m.nextTagId);
+                    const catStyle = cat
+                      ? TAG_COLOR_STYLES[cat.color] || TAG_COLOR_STYLES.indigo
+                      : null;
+                    const tagStyle = tag
+                      ? TAG_COLOR_STYLES[tag.color] || TAG_COLOR_STYLES.indigo
+                      : null;
+                    return (
+                      <div
+                        key={m.entryId}
+                        className="px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0 tabular-nums">
+                            {m.settlementDate.slice(5)} {formatIsoToHHMM(m.startedAt)}
+                          </span>
+                          <span className="text-slate-200 font-medium truncate">{m.event}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {cat && catStyle && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] font-semibold text-slate-200">
+                              <span className={cn('w-1.5 h-1.5 rounded-full', catStyle.dot)} />
+                              {cat.name}
+                            </span>
+                          )}
+                          {tag && tagStyle && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/12 border border-indigo-500/30 text-[10px] font-semibold ld-indigo">
+                              #{tag.name}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {rematchPreview.matches.length > 40 && (
+                    <div className="px-3 py-1.5 text-[11px] text-slate-500 text-center">
+                      +{rematchPreview.matches.length - 40} more matching entries
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    {hasChanges
+                      ? 'Applying will also save your edited keywords.'
+                      : 'Only unclassified entries are updated; existing categories are never overwritten.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleApplyRematch}
+                    className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                  >
+                    Apply {rematchPreview.matches.length} Match{rematchPreview.matches.length === 1 ? '' : 'es'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1134,6 +1435,22 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
                       label="Sleep"
                     />
                   </div>
+                  <input
+                    type="text"
+                    value={newCatKeywords}
+                    onChange={(e) => setNewCatKeywords(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCategory();
+                      } else if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setAddingCategory(false);
+                      }
+                    }}
+                    placeholder="Auto-tag keywords (comma separated)..."
+                    className="w-full h-8 bg-slate-900 border border-slate-800 rounded-lg px-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 theme-caret"
+                  />
                   <div className="flex items-center justify-end gap-1.5">
                     <button
                       type="button"

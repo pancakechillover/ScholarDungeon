@@ -155,11 +155,11 @@ export const TimeBreakdownIntervalModal: React.FC<TimeBreakdownIntervalModalProp
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9995] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[9995] flex items-center justify-center p-4 bg-slate-950/60"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[440px] rounded-2xl border border-slate-700/60 bg-slate-900/95 backdrop-blur-md text-slate-100 shadow-2xl p-4 sm:p-5 space-y-4 max-h-[90vh] overflow-y-auto custom-scrollbar animate-popover-enter"
+        className="w-full max-w-[440px] rounded-2xl border border-slate-700/60 bg-slate-900 text-slate-100 shadow-2xl p-4 sm:p-5 space-y-4 max-h-[90vh] overflow-y-auto custom-scrollbar animate-popover-enter"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

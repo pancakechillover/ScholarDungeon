@@ -1677,7 +1677,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
                 {slashQuery !== null && filteredSlashCommands.length > 0 && (
                   <div
                     onMouseDown={(e) => e.preventDefault()}
-                    className="absolute left-0 top-full mt-1 z-50 w-72 max-h-64 overflow-y-auto custom-scrollbar bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl p-1.5 space-y-0.5"
+                    className="absolute left-0 top-full mt-1 z-50 w-72 max-h-64 overflow-y-auto custom-scrollbar bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl p-1.5 space-y-0.5"
                   >
                     <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between border-b border-slate-800/80 mb-1">
                       <span>Slash Commands</span>
@@ -1892,7 +1892,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       {showShortcutsModal &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-[10050] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[10050] bg-black/75 flex items-center justify-center p-4">
             <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl text-slate-200">
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div className="flex items-center gap-2">

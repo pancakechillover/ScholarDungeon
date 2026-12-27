@@ -101,7 +101,7 @@ export function BatchExportModal({ isOpen, onClose, state }: BatchExportModalPro
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-[1000] flex flex-col items-center justify-center p-4 sm:p-6"
       >
-        <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm" onClick={onClose} />
+        <div className="absolute inset-0 bg-slate-950/80"onClick={onClose} />
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}

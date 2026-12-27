@@ -207,7 +207,7 @@ export const GachaResultModal: React.FC<GachaResultModalProps> = ({
 
   const modalContent = (
     <div 
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/95 backdrop-blur-2xl overflow-hidden border-0 m-0"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/95 overflow-hidden border-0 m-0"
       onClick={() => canClose && onClose()}
     >
       <motion.div
@@ -250,7 +250,7 @@ export const GachaResultModal: React.FC<GachaResultModalProps> = ({
 
         <div className="flex-1 relative flex items-center justify-center w-full min-h-0 overflow-hidden px-2">
           {showSummary ? (
-            <div className="w-full max-w-2xl bg-slate-900/50 backdrop-blur-xl rounded-3xl border border-white/5 overflow-hidden flex flex-col max-h-full">
+            <div className="w-full max-w-2xl bg-slate-900 rounded-3xl border border-white/5 overflow-hidden flex flex-col max-h-full">
               <div className="p-6 border-b border-white/5 flex justify-between items-center">
                 <span className="text-sm font-black text-indigo-400 uppercase tracking-widest">Inventory Log</span>
                 <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Total: {results.length} Items</span>
@@ -285,13 +285,13 @@ export const GachaResultModal: React.FC<GachaResultModalProps> = ({
               {/* Navigation Arrows */}
               <button 
                 onClick={(e) => { e.stopPropagation(); handlePrev(); }}
-                className="absolute left-0 sm:left-4 z-50 p-3 sm:p-4 bg-white/5 hover:bg-white/10 text-slate-100 rounded-full backdrop-blur-md border border-white/10 transition-all active:scale-90"
+                className="absolute left-0 sm:left-4 z-50 p-3 sm:p-4 bg-white/5 hover:bg-white/10 text-slate-100 rounded-full border border-white/10 transition-all active:scale-90"
               >
                 <ChevronLeft className="w-6 h-6 sm:w-8 sm:h-8" />
               </button>
               <button 
                 onClick={(e) => { e.stopPropagation(); handleNext(); }}
-                className="absolute right-0 sm:right-4 z-50 p-3 sm:p-4 bg-white/5 hover:bg-white/10 text-slate-100 rounded-full backdrop-blur-md border border-white/10 transition-all active:scale-90"
+                className="absolute right-0 sm:right-4 z-50 p-3 sm:p-4 bg-white/5 hover:bg-white/10 text-slate-100 rounded-full border border-white/10 transition-all active:scale-90"
               >
                 <ChevronRight className="w-6 h-6 sm:w-8 sm:h-8" />
               </button>
@@ -399,7 +399,7 @@ export const GachaResultModal: React.FC<GachaResultModalProps> = ({
                 
                 {/* Multi-pull Indicator */}
                 <div className="absolute bottom-4 flex flex-col items-center gap-2 z-50">
-                  <div className="px-3 py-1 bg-white/10 backdrop-blur-md rounded-full border border-white/10 text-[10px] font-black tracking-widest text-slate-300">
+                  <div className="px-3 py-1 bg-white/10 rounded-full border border-white/10 text-[10px] font-black tracking-widest text-slate-300">
                     {currentIndex + 1} / {normalResults.length}
                   </div>
                   <div className="flex gap-2">

@@ -54,14 +54,15 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
   const locations = useMemo(() => getWorkstationLocations(state), [state.workstationLocations]);
   const defaultLoc = locations[0] || 'Home';
 
-  // Active session clock ticking
+  // Active session clock ticking (minute-precision only when checked in)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !state.activeWorkstationSession) return;
+    setNow(new Date());
     const interval = setInterval(() => {
       setNow(new Date());
-    }, 1000);
+    }, 15_000);
     return () => clearInterval(interval);
-  }, [isOpen]);
+  }, [isOpen, state.activeWorkstationSession]);
 
   // Form states for adding / editing intervals
   const [isAdding, setIsAdding] = useState(false);
@@ -281,7 +282,7 @@ export const WorkstationModal: React.FC<WorkstationModalProps> = ({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/70 animate-in fade-in duration-200">
       <div 
         className={cn(
           "w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden transition-colors",

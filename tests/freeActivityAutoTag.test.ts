@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildInitialLedgerDefaults,
+  getEffectiveCategoryKeywords,
   getFreeActivityAutoTagPatch,
   inferCategoryAndTagFromEvent,
   LEDGER_CAT_IDS,
@@ -181,3 +182,42 @@ test('getFreeActivityAutoTagPatch handles auto-assigned category-only fallback r
     { categoryId: null, tagId: undefined, tagAutoAssigned: false }
   );
 });
+
+test('Level-1 category keywords are customizable, respect cleared defaults, and yield to Level-2 tags', () => {
+  const { ledgerCategories, tags } = buildInitialLedgerDefaults([]);
+  const sleepCat = ledgerCategories.find((c) => c.id === LEDGER_CAT_IDS.sleep)!;
+  assert.ok(getEffectiveCategoryKeywords(sleepCat).includes('午睡'));
+
+  // Custom Level-1 keyword matches when no Level-2 tag matches
+  const customCategories: LedgerCategory[] = ledgerCategories.map((c) =>
+    c.id === LEDGER_CAT_IDS.work
+      ? { ...c, keywords: ['站会', 'standup'] }
+      : c.id === LEDGER_CAT_IDS.sleep
+        ? { ...c, keywords: [] } // explicitly cleared built-in defaults
+        : c
+  );
+
+  assert.deepEqual(inferCategoryAndTagFromEvent('每日站会', customCategories, tags), {
+    categoryId: LEDGER_CAT_IDS.work,
+  });
+
+  // Cleared built-in defaults no longer auto-match
+  assert.deepEqual(getEffectiveCategoryKeywords(customCategories.find((c) => c.id === LEDGER_CAT_IDS.sleep)!), []);
+  assert.deepEqual(inferCategoryAndTagFromEvent('午睡', customCategories, tags), {
+    categoryId: null,
+  });
+
+  // Level-2 tag still takes precedence over Level-1 category keyword
+  const categoriesWithOverlap: LedgerCategory[] = [
+    { id: 'cat_work', name: 'Work', color: 'indigo', order: 0, keywords: ['reading'] },
+    { id: 'cat_study', name: 'Study', color: 'sky', order: 1 },
+  ];
+  const level2Tags: Tag[] = [
+    { id: 'tag_reading', name: 'Reading', color: 'sky', categoryId: 'cat_study', keywords: ['reading'] },
+  ];
+  assert.deepEqual(inferCategoryAndTagFromEvent('reading book', categoriesWithOverlap, level2Tags), {
+    categoryId: 'cat_study',
+    tagId: 'tag_reading',
+  });
+});
+

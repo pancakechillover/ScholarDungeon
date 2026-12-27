@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, MessageSquareText, NotebookPen, Pause, RotateCcw, Target } from 'lucide-react';
 import { useTimerStore } from '../../hooks/useTimerStore';
+import { CompactMarkdownInput } from '../common/CompactMarkdownInput';
 
 interface SessionNotesCardProps {
   isPaused: boolean;
@@ -43,9 +44,9 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
   );
 
   return (
-    <div className="bg-slate-900/45 rounded-3xl border border-slate-800/80 p-3.5 backdrop-blur-sm h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="bg-slate-900 rounded-2xl border border-slate-800 h-full min-h-0 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 shrink-0">
+      <div className="h-11 px-4 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         {isPaused ? (
           <>
             <h3 className="text-xs font-bold text-slate-400 uppercase tracking-[0.16em] flex items-center gap-2">
@@ -73,13 +74,14 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
                 <span>Clear</span>
               </button>
             ) : (
-              <span className="text-[11px] font-medium text-slate-500">Ledger</span>
+              <span className="text-[11px] font-medium text-slate-500">Markdown</span>
             )}
           </>
         )}
       </div>
 
       {/* Body */}
+      <div className="flex-1 min-h-0 p-3.5 flex flex-col overflow-hidden">
       {isPaused ? (
         <div className="flex-1 min-h-0 flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2 shrink-0">
@@ -93,12 +95,13 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
               Logged if ≥ 1m
             </span>
           </div>
-          <textarea
+          <CompactMarkdownInput
             id="session-pause-reason"
+            ariaLabel="Pause Reason"
             value={pauseReason}
-            onChange={(e) => setPauseReason(e.target.value)}
-            placeholder="Why are you pausing? (e.g., coffee break, phone call, stretch...)"
-            className="flex-1 min-h-[120px] w-full resize-none rounded-lg bg-slate-950/50 border border-slate-800/90 focus:border-indigo-500/60 px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 outline-none theme-caret leading-relaxed custom-scrollbar transition-colors"
+            onChange={setPauseReason}
+            placeholder="Why are you pausing? (- bullet, 1. list...)"
+            className="flex-1 min-h-[120px] py-2"
           />
         </div>
       ) : (
@@ -118,7 +121,7 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
               value={sessionNotes.goal}
               onChange={(e) => patchSessionNotes({ goal: e.target.value })}
               placeholder="Target for this session..."
-              className="h-8 w-full rounded-lg bg-slate-950/50 border border-slate-800/90 focus:border-indigo-500/60 px-2.5 text-xs leading-normal text-slate-100 placeholder:text-slate-500 outline-none theme-caret transition-colors"
+              className="h-8 w-full rounded-lg bg-slate-950 border border-slate-800 focus:border-indigo-500/60 px-2.5 text-xs leading-normal text-slate-100 placeholder:text-slate-500 outline-none theme-caret transition-colors"
             />
           </div>
 
@@ -131,12 +134,13 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
               <MessageSquareText size={11.5} className="text-sky-500 shrink-0" />
               <span>Think</span>
             </label>
-            <textarea
+            <CompactMarkdownInput
               id="session-note-think"
+              ariaLabel="Think"
               value={sessionNotes.think}
-              onChange={(e) => patchSessionNotes({ think: e.target.value })}
-              placeholder="Stray thoughts, ideas, or quick notes..."
-              className="flex-1 min-h-[72px] w-full resize-none rounded-lg bg-slate-950/50 border border-slate-800/90 focus:border-indigo-500/60 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none theme-caret leading-relaxed custom-scrollbar transition-colors"
+              onChange={(next) => patchSessionNotes({ think: next })}
+              placeholder="Thoughts or notes... (- bullet, 1. numbered, - [ ] todo)"
+              className="flex-1 min-h-[72px]"
             />
           </div>
 
@@ -149,17 +153,18 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
               <CheckCircle2 size={11.5} className="text-emerald-500 shrink-0" />
               <span>Output</span>
             </label>
-            <textarea
+            <CompactMarkdownInput
               id="session-note-output"
-              rows={3}
+              ariaLabel="Output"
               value={sessionNotes.output}
-              onChange={(e) => patchSessionNotes({ output: e.target.value })}
-              placeholder="Result or deliverable produced..."
-              className="h-[68px] w-full resize-none rounded-lg bg-slate-950/50 border border-slate-800/90 focus:border-indigo-500/60 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none theme-caret leading-relaxed custom-scrollbar transition-colors"
+              onChange={(next) => patchSessionNotes({ output: next })}
+              placeholder="Result or deliverables... (- item, 1. step)"
+              className="h-[68px]"
             />
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

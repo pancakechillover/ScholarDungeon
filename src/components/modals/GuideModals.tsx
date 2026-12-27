@@ -608,13 +608,13 @@ export const GuideBookModal: React.FC<GuideBookModalProps> = ({
     <>
       <button 
         onClick={prevPage}
-        className={`absolute bottom-4 left-6 z-50 text-[var(--gb-label)] hover:text-[var(--gb-body)] hover:scale-110 flex items-center gap-1 font-serif text-sm font-bold transition-all px-2 py-1 bg-[var(--gb-accent-bg)] rounded-lg backdrop-blur-sm shadow-sm border border-[var(--gb-border)] ${(!isMobile && pageIndex === 0) ? 'hidden' : ''}`}
+        className={`absolute bottom-4 left-6 z-50 text-[var(--gb-label)] hover:text-[var(--gb-body)] hover:scale-110 flex items-center gap-1 font-serif text-sm font-bold transition-all px-2 py-1 bg-[var(--gb-accent-bg)] rounded-lg shadow-sm border border-[var(--gb-border)] ${(!isMobile && pageIndex === 0) ? 'hidden' : ''}`}
       >
         <ChevronLeft size={20} /> <span className="hidden sm:inline">Prev</span>
       </button>
       <button 
         onClick={nextPage}
-        className={`absolute bottom-4 right-6 z-50 text-[var(--gb-label)] hover:text-[var(--gb-body)] hover:scale-110 flex items-center gap-1 font-serif text-sm font-bold transition-all px-2 py-1 bg-[var(--gb-accent-bg)] rounded-lg backdrop-blur-sm shadow-sm border border-[var(--gb-border)] ${(!isMobile && pageIndex >= 16) ? 'hidden' : ''}`}
+        className={`absolute bottom-4 right-6 z-50 text-[var(--gb-label)] hover:text-[var(--gb-body)] hover:scale-110 flex items-center gap-1 font-serif text-sm font-bold transition-all px-2 py-1 bg-[var(--gb-accent-bg)] rounded-lg shadow-sm border border-[var(--gb-border)] ${(!isMobile && pageIndex >= 16) ? 'hidden' : ''}`}
       >
         <span className="hidden sm:inline">Next</span> <ChevronRight size={20} />
       </button>
@@ -636,7 +636,7 @@ export const GuideBookModal: React.FC<GuideBookModalProps> = ({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-sm flex items-center justify-center pt-14 pb-4 pl-4 pr-16 sm:p-4">
+    <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center pt-14 pb-4 pl-4 pr-16 sm:p-4">
       {/* Container */}
       <div className={`relative w-full h-[85vh] max-w-[calc(85vh/1.414)] sm:max-w-[calc(85vh*1.414)] mx-auto transition-transform duration-500 ease-in-out ${(!isMobile && pageIndex === 0) ? '-translate-x-1/4' : (!isMobile && pageIndex >= 16) ? 'translate-x-1/4' : 'translate-x-0'}`}>
         

@@ -259,7 +259,7 @@ export const StopwatchPanel: React.FC<StopwatchPanelProps> = ({
         <button
           type="button"
           onClick={handleReset}
-          className="w-12 h-12 rounded-full bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all cursor-pointer active:scale-95"
+          className="w-12 h-12 rounded-full bg-slate-950 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all cursor-pointer active:scale-95"
           title="Reset Timer"
           aria-label="Reset Timer"
         >
@@ -316,7 +316,7 @@ export const StopwatchPanel: React.FC<StopwatchPanelProps> = ({
           type="button"
           onClick={isResting ? onEndRest : onStop}
           disabled={!isResting && !stopwatch.isRunning}
-          className="w-12 h-12 rounded-full bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all cursor-pointer active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-slate-400 disabled:hover:border-slate-800"
+          className="w-12 h-12 rounded-full bg-slate-950 text-slate-400 hover:text-slate-100 hover:border-slate-700 border border-slate-800 flex items-center justify-center transition-all cursor-pointer active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-slate-400 disabled:hover:border-slate-800"
           title={
             isResting
               ? willContinueAfterRest
@@ -337,7 +337,7 @@ export const StopwatchPanel: React.FC<StopwatchPanelProps> = ({
         <span className="text-[9px] uppercase tracking-[0.18em] font-bold text-slate-500">
           Distractions
         </span>
-        <div className="flex items-center gap-1 bg-slate-900/50 p-1 rounded-2xl border border-slate-800/80 select-none transition-all">
+        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800 select-none transition-all">
           <button
             type="button"
             {...internalDistraction}

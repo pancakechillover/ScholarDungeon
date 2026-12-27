@@ -22,7 +22,14 @@ import {
   sanitizeInventory,
 } from '../lib/migrations';
 import { getEffectiveDungeonTagIds, canMoveSubDungeonToParent } from '../lib/tags';
-import { buildInitialLedgerDefaults, generateLedgerId, getActiveLedgerCategories, sortLedgerEntries } from '../lib/ledgerUtils';
+import {
+  buildInitialLedgerDefaults,
+  generateLedgerId,
+  getActiveLedgerCategories,
+  normalizeSleepEntrySettlementDates,
+  sortLedgerEntries,
+  syncDailyLogsFromLedgerSleepChange,
+} from '../lib/ledgerUtils';
 import { migrateLedgerSettlement, reconcileLedgerSettlement } from '../lib/ledgerRewards';
 import {
   buildLedgerEntryFromSession,
@@ -40,7 +47,7 @@ import {
   reconcileDayNotes,
   upsertNoteLine,
 } from '../lib/sessionJournalSync';
-import { DEMO_SEEDED_FLAG_KEY, loadPreviewDemoDataIntoStorage } from '../lib/previewDemoData';
+import { DEMO_SEEDED_FLAG_KEY, DEMO_USER_UNIQUE_ID, ensureDemoDataUpToDate, loadPreviewDemoDataIntoStorage } from '../lib/previewDemoData';
 import { DEFAULT_AUTO_SYNC_MODE } from '../utils/syncMode';
 
 const STORAGE_KEY = 'scholars_dungeon_state';
@@ -547,7 +554,7 @@ export function useGameState() {
       if (existingRaw) {
         try {
           const parsedExisting = JSON.parse(existingRaw);
-          if (parsedExisting?.userUniqueId === 'ID-ARIA7' && !parsedExisting?.account?.token) {
+          if (parsedExisting?.userUniqueId === DEMO_USER_UNIQUE_ID && !parsedExisting?.account?.token) {
             shouldSeedDemo = true;
           }
         } catch {
@@ -559,6 +566,8 @@ export function useGameState() {
       } else {
         localStorage.setItem(DEMO_SEEDED_FLAG_KEY, 'true');
       }
+    } else if (typeof window !== 'undefined') {
+      ensureDemoDataUpToDate(new Date());
     }
 
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -1083,6 +1092,8 @@ export function useGameState() {
   const prevLedgerEntriesForSettlementRef = useRef<LedgerEntry[] | null>(null);
   const prevLedgerEntriesForSessionSyncRef = useRef<LedgerEntry[] | null>(null);
   const suppressLedgerSessionSyncForRef = useRef<LedgerEntry[] | null>(null);
+  const prevLedgerEntriesForSleepSyncRef = useRef<LedgerEntry[] | null>(null);
+  const prevDailyLogsForSleepSyncRef = useRef<Record<string, DailyLog> | undefined>(undefined);
 
   // Keep Expedition-bound Ledger rewards in sync whenever an entry is bound,
   // unbound, resized, split or deleted. Unrelated edits keep the settled
@@ -3409,6 +3420,79 @@ export function useGameState() {
       updateSessionRef.current(sessionId, updates);
     });
   }, [state.ledgerEntries]);
+
+  // Global Sleep <-> Ledger synchronization:
+  // 1. Self-heals closed sleep entries whose settlementDate drifted off their
+  //    wake-up day (e.g. early-morning sleep under a night-owl day boundary).
+  // 2. Mirrors any Ledger sleep edits (add, resize, move, delete, re-categorize,
+  //    undo) back into state.dailyLogs so Sleep Tracker & Start of Day stay synced.
+  useEffect(() => {
+    const entries = state.ledgerEntries || [];
+    const current = stateRef.current;
+    const categories = getActiveLedgerCategories(current);
+    const prevEntries = prevLedgerEntriesForSleepSyncRef.current;
+    const prevDailyLogs = prevDailyLogsForSleepSyncRef.current;
+
+    const normalized = normalizeSleepEntrySettlementDates(
+      entries,
+      categories,
+      current.timeSettings
+    );
+    if (normalized !== entries) {
+      const nextLogs = syncDailyLogsFromLedgerSleepChange(
+        prevEntries ?? entries,
+        normalized,
+        current.dailyLogs,
+        categories,
+        current.timeSettings
+      );
+      prevLedgerEntriesForSleepSyncRef.current = normalized;
+      prevDailyLogsForSleepSyncRef.current = nextLogs;
+      suppressLedgerSessionSyncForRef.current = normalized;
+      setState((prev) => ({
+        ...prev,
+        ledgerEntries: normalized,
+        ...(nextLogs && nextLogs !== prev.dailyLogs ? { dailyLogs: nextLogs } : {}),
+        lastUpdated: new Date().toISOString(),
+      }));
+      return;
+    }
+
+    if (prevEntries === null) {
+      prevLedgerEntriesForSleepSyncRef.current = entries;
+      prevDailyLogsForSleepSyncRef.current = current.dailyLogs;
+      return;
+    }
+
+    if (prevEntries === entries) {
+      prevDailyLogsForSleepSyncRef.current = current.dailyLogs;
+      return;
+    }
+
+    prevLedgerEntriesForSleepSyncRef.current = entries;
+    const dailyLogsChangedSimultaneously = prevDailyLogs !== current.dailyLogs;
+    prevDailyLogsForSleepSyncRef.current = current.dailyLogs;
+    if (dailyLogsChangedSimultaneously) {
+      // Start of Day / Sleep Tracker / full import already updated dailyLogs atomically.
+      return;
+    }
+
+    const nextLogs = syncDailyLogsFromLedgerSleepChange(
+      prevEntries,
+      entries,
+      current.dailyLogs,
+      categories,
+      current.timeSettings
+    );
+    if (nextLogs && nextLogs !== current.dailyLogs) {
+      prevDailyLogsForSleepSyncRef.current = nextLogs;
+      setState((prev) => ({
+        ...prev,
+        dailyLogs: nextLogs,
+        lastUpdated: new Date().toISOString(),
+      }));
+    }
+  }, [state.ledgerEntries, state.ledgerCategories, state.timeSettings, state.dailyLogs]);
 
   const replaceLedgerEntriesWithoutSessionSync = useCallback((nextEntries: LedgerEntry[]) => {
     suppressLedgerSessionSyncForRef.current = nextEntries;

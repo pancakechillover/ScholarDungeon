@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { Cloud, Key, X, AlertTriangle, Check, Loader2, Database, Sparkles, HelpCircle, Unlink, Eye, EyeOff, Copy, RefreshCw, Trash2, History, Search, CheckCircle2, XCircle, AlertCircle, WifiOff, ShieldAlert, ZapOff } from 'lucide-react';
 import { getDeviceType, getDeviceCode } from '../../lib/utils';
+import { buildExportBackupPayload, downloadJsonBackup } from '../../utils/saveBackup';
 
 interface CloudSyncModalProps {
   isOpen: boolean;
@@ -215,21 +216,11 @@ export function CloudSyncModal({
 
   const handleExportDataLocal = () => {
     if (!localState) return;
-    const data = {
+    const data = buildExportBackupPayload({
       state: localState,
-      dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-      majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]'),
-      exportDate: new Date().toISOString()
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `scholars_dungeon_backup_${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+      includeSensitiveData: true,
+    });
+    downloadJsonBackup(data, `scholars_dungeon_backup_${new Date().toISOString().split('T')[0]}.json`);
   };
 
   // Error Enhancement Helper
@@ -341,12 +332,12 @@ export function CloudSyncModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/80">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="bg-slate-900 border border-indigo-500/30 p-6 rounded-3xl shadow-2xl w-full max-w-md backdrop-blur-xl relative overflow-hidden"
+        className="bg-slate-900 border border-indigo-500/30 p-6 rounded-3xl shadow-2xl w-full max-w-md relative overflow-hidden"
       >
         {/* Mystical Background Elements */}
         <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
@@ -551,7 +542,7 @@ export function CloudSyncModal({
 
                 <button 
                   onClick={() => setShowHelp(false)}
-                  className="w-full py-4 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 rounded-2xl font-black uppercase tracking-widest text-xs transition-all border border-indigo-500/30 mt-4 sticky bottom-0 backdrop-blur-md"
+                  className="w-full py-4 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 rounded-2xl font-black uppercase tracking-widest text-xs transition-all border border-indigo-500/30 mt-4 sticky bottom-0"
                 >
                   Return to Archives
                 </button>

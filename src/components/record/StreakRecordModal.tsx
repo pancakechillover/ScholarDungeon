@@ -65,7 +65,7 @@ export const StreakRecordModal: React.FC<StreakRecordModalProps> = ({ state, onC
 
   return (
     <>
-      <div key="streak-modal" className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+      <div key="streak-modal"className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80">
         <motion.div
           initial={{ scale: 0.9, opacity: 0, y: 20 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}

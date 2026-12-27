@@ -152,7 +152,7 @@ export const LongTimerPauseModal: React.FC<LongTimerPauseModalProps> = ({
       aria-labelledby="long-timer-pause-title"
     >
       <div
-        className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm"
+        className="fixed inset-0 bg-slate-950/65"
         onClick={onKeepPaused}
       />
       <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-5 z-10 space-y-4 max-h-[calc(100dvh-24px)] overflow-y-auto custom-scrollbar">

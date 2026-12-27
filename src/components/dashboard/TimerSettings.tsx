@@ -262,9 +262,9 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
   };
 
   return (
-    <div className="bg-slate-900/45 border border-slate-800/80 rounded-3xl p-3.5 backdrop-blur-sm relative h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="bg-slate-900 border border-slate-800 rounded-2xl relative h-full min-h-0 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 shrink-0">
+      <div className="h-11 px-4 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <h3 className="text-xs font-bold text-slate-400 uppercase tracking-[0.16em] flex items-center gap-2 shrink-0">
           <Settings2 size={14} className="text-indigo-500" />
           Timer Settings
@@ -272,7 +272,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto custom-scrollbar pr-0.5">
+      <div className="flex-1 min-h-0 p-3.5 flex flex-col gap-2.5 overflow-y-auto custom-scrollbar">
         {/* Session Setup: Unified Activity + Expedition Picker & Category/Tag */}
         <div className="flex flex-col gap-2.5 shrink-0">
           {/* Unified Activity (Input on Left, Expedition Picker / "X" while typing on Right) */}
@@ -310,7 +310,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
                 'relative overflow-hidden w-full h-8 flex items-center rounded-lg border transition-colors',
                 boundName
                   ? 'bg-indigo-500/10 border-indigo-500/40 focus-within:border-indigo-400'
-                  : 'bg-slate-950/50 border-slate-800/90 focus-within:border-indigo-500/60'
+                  : 'bg-slate-950 border-slate-800 focus-within:border-indigo-500/60'
               )}
             >
               <input
@@ -743,7 +743,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
 
       {/* Delete Preset Confirmation Overlay */}
       {deleteConfirm && (
-        <div className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 rounded-3xl">
+        <div className="absolute inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 rounded-2xl">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 w-full max-w-[240px] shadow-2xl space-y-4">
             <div className="text-center">
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">

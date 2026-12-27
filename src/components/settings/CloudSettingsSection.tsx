@@ -27,23 +27,20 @@ import {
   Database,
   ShieldCheck,
   AlertTriangle,
-  Pencil,
-  Sparkles,
-  RotateCcw
+  Pencil
 } from 'lucide-react';
-import { AppState } from '../../types';
+import { AppState, Dungeon, MajorDungeon } from '../../types';
 import { cn, getDeviceCode } from '../../lib/utils';
 import { CURRENT_SCHEMA_VERSION, PRE_MIGRATION_BACKUP_KEY, backupRaw } from '../../lib/migrations';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { CloudHistoryModal } from './CloudHistoryModal';
-import { scrubExportData } from '../../utils/exportScrubber';
 import { resolveAutoSyncMode } from '../../utils/syncMode';
 import {
-  PRE_DEMO_BACKUP_KEY,
-  loadPreviewDemoDataIntoStorage,
-  restorePreDemoBackupFromStorage,
-  downloadPreviewDemoJsonFile,
-} from '../../lib/previewDemoData';
+  buildExportBackupPayload,
+  downloadJsonBackup,
+  parseImportedBackup,
+  applyImportedBackupToStorage,
+} from '../../utils/saveBackup';
 
 interface CloudSettingsSectionProps {
   state: AppState;
@@ -54,6 +51,8 @@ interface CloudSettingsSectionProps {
   isSyncing?: boolean;
   hasUnsyncedChanges?: boolean;
   setShowClearConfirm: (show: boolean) => void;
+  dungeons?: Dungeon[];
+  majorDungeons?: MajorDungeon[];
 }
 
 interface DeviceRecord {
@@ -71,7 +70,9 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
   triggerSyncCheck,
   isSyncing,
   hasUnsyncedChanges,
-  setShowClearConfirm
+  setShowClearConfirm,
+  dungeons,
+  majorDungeons
 }) => {
   // Same resolver the sync loops use. The old expression showed an unset
   // preference as "Manual" while the loops treated it as automatic, so the
@@ -230,36 +231,18 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
   };
 
   const executeExport = (includeSensitiveData: boolean = true) => {
-    const fullLocalStorage: Record<string, string> = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key) {
-        fullLocalStorage[key] = localStorage.getItem(key) || '';
-      }
-    }
+    const dataToExport = buildExportBackupPayload({
+      state,
+      dungeons,
+      majorDungeons,
+      includeSensitiveData,
+    });
 
-    let dataToExport: any = {
-      ...state,
-      dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-      majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]'),
-      fullLocalStorage
-    };
-
-    if (!includeSensitiveData) {
-      dataToExport = scrubExportData(dataToExport);
-    }
-
+    const dateStamp = new Date().toISOString().split('T')[0];
     const filename = includeSensitiveData
-      ? 'scholars_dungeon_full_save.json'
-      : 'scholars_dungeon_safe_save.json';
-    const dataStr =
-      'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(dataToExport));
-    const downloadAnchorNode = document.createElement('a');
-    downloadAnchorNode.setAttribute('href', dataStr);
-    downloadAnchorNode.setAttribute('download', filename);
-    document.body.appendChild(downloadAnchorNode);
-    downloadAnchorNode.click();
-    downloadAnchorNode.remove();
+      ? `scholars_dungeon_full_save_${dateStamp}.json`
+      : `scholars_dungeon_safe_save_${dateStamp}.json`;
+    downloadJsonBackup(dataToExport, filename);
 
     setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
   };
@@ -282,80 +265,49 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
   };
 
   const handleImport = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const inputEl = event.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
-        const importedData = JSON.parse(e.target?.result as string);
-        if (importedData && typeof importedData === 'object') {
-          const { dungeons, majorDungeons, fullLocalStorage, ...importedState } = importedData;
-
-          const currentRaw = localStorage.getItem('scholars_dungeon_state');
-          if (currentRaw) backupRaw(currentRaw, PRE_MIGRATION_BACKUP_KEY);
-
-          if (fullLocalStorage) {
-            if (!fullLocalStorage['scholars_dungeon_auth'] && !importedState.account) {
-              localStorage.removeItem('scholars_dungeon_auth');
-            }
-            if (!fullLocalStorage['scholars_dungeon_sync_code'] && !importedState.secretCode) {
-              localStorage.removeItem('scholars_dungeon_sync_code');
-            }
-            if (!fullLocalStorage['team_identity_code'] && !importedState.teamId) {
-              localStorage.removeItem('team_identity_code');
-            }
-
-            Object.keys(fullLocalStorage).forEach((key) => {
-              if (key !== 'scholars_dungeon_device_code') {
-                localStorage.setItem(key, fullLocalStorage[key]);
-              }
-            });
-          } else {
-            if (!importedState.account) {
-              localStorage.removeItem('scholars_dungeon_auth');
-            }
-            if (!importedState.secretCode) {
-              localStorage.removeItem('scholars_dungeon_sync_code');
-            }
-            if (!importedState.teamId) {
-              localStorage.removeItem('team_identity_code');
-            }
-
-            localStorage.setItem(
-              'scholars_dungeon_state',
-              JSON.stringify({ ...importedState, schemaVersion: CURRENT_SCHEMA_VERSION })
-            );
-            if (dungeons)
-              localStorage.setItem('scholars_dungeon_state_dungeons', JSON.stringify(dungeons));
-            if (majorDungeons)
-              localStorage.setItem(
-                'scholars_dungeon_state_major_dungeons',
-                JSON.stringify(majorDungeons)
-              );
-          }
-
-          window.location.reload();
-        } else {
+        const rawJson = JSON.parse(e.target?.result as string);
+        const parsed = parseImportedBackup(rawJson);
+        if (!parsed) {
           setConfirmDialog({
             isOpen: true,
             title: 'Import Error',
-            message: 'Invalid save file format.',
+            message: 'Invalid save file format. Please choose a valid Scholar\'s Dungeon JSON export.',
             confirmText: 'Close',
             type: 'danger',
             isAlert: true
           });
+          return;
         }
+
+        applyImportedBackupToStorage(parsed, {
+          currentDeviceCode: getDeviceCode(),
+          backupKey: PRE_MIGRATION_BACKUP_KEY,
+        });
+
+        window.location.reload();
       } catch (error) {
+        const message =
+          error instanceof Error && error.name === 'QuotaExceededError'
+            ? 'Browser storage quota exceeded while restoring this backup.'
+            : 'Error parsing save file or invalid JSON.';
         setConfirmDialog({
           isOpen: true,
           title: 'Import Failure',
-          message: 'Error parsing save file or invalid JSON.',
+          message,
           confirmText: 'Close',
           type: 'danger',
           isAlert: true
         });
         console.error(error);
+      } finally {
+        inputEl.value = '';
       }
     };
     reader.readAsText(file);
@@ -1190,72 +1142,6 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               </label>
             </div>
           </div>
-
-          {/* Preview Demo Dataset Card */}
-          <div className="p-6 bg-indigo-500/5 rounded-2xl border border-indigo-500/20 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3 text-white font-bold">
-                <Sparkles size={20} className="text-indigo-400" />
-                <span>Preview Demo Dataset</span>
-              </div>
-              {state.userUniqueId === 'ID-ARIA7' && (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  Active Preview Data
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Load or download a comprehensive showcase dataset (multi-tier goals, 8 color tags, 30-day focus history, workstation & sleep logs, journals, talents, quests, vault items, and fellowship preview).
-            </p>
-            <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmDialog({
-                    isOpen: true,
-                    title: 'Load Preview Demo Data?',
-                    message:
-                      'This will load the comprehensive preview dataset into your browser (your current local save will be backed up automatically so you can restore it anytime).',
-                    confirmText: 'Load Demo Data',
-                    type: 'info',
-                    isAlert: false,
-                    onConfirm: () => {
-                      loadPreviewDemoDataIntoStorage();
-                      window.location.reload();
-                    },
-                  });
-                }}
-                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Sparkles size={14} />
-                Load Preview Demo
-              </button>
-
-              <button
-                type="button"
-                onClick={() => downloadPreviewDemoJsonFile()}
-                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Download size={14} className="text-indigo-400" />
-                Download Demo JSON
-              </button>
-
-              {typeof window !== 'undefined' && Boolean(localStorage.getItem(PRE_DEMO_BACKUP_KEY)) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (restorePreDemoBackupFromStorage()) {
-                      window.location.reload();
-                    }
-                  }}
-                  className="px-4 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold transition-all text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <RotateCcw size={14} />
-                  Restore Previous Save
-                </button>
-              )}
-            </div>
-          </div>
         </div>
 
         {/* 7. Danger Zone */}
@@ -1282,7 +1168,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
       {/* All Devices Modal */}
       {showAllDevicesModal &&
         createPortal(
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70">
             <div className="relative w-full max-w-md bg-slate-900 border border-slate-700/80 rounded-2xl p-5 shadow-2xl flex flex-col max-h-[80vh]">
               <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
@@ -1419,7 +1305,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
       {/* WebDAV Modal */}
       {showWebdavModal &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60">
             <div className="relative w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl">
               <button
                 onClick={() => setShowWebdavModal(false)}

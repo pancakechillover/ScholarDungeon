@@ -221,7 +221,7 @@ export const ExpeditionPlanPreview: React.FC<Props> = ({ plan: initialPlan, onAp
   if (isFullscreen) {
     return createPortal(
       <div 
-        className={cn("fixed inset-0 z-[100] flex justify-center items-center overflow-y-auto p-4 sm:p-6 backdrop-blur-sm", isDarkTheme ? "bg-slate-950/80" : "bg-slate-900/50")}
+        className={cn("fixed inset-0 z-[100] flex justify-center items-center overflow-y-auto p-4 sm:p-6", isDarkTheme ?"bg-slate-950/80":"bg-slate-900/50")}
         onClick={() => setIsFullscreen(false)}
       >
         {renderContent}

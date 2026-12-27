@@ -23,7 +23,14 @@ import {
   SlidersHorizontal,
   Calculator,
   Clock,
-  BookOpenCheck
+  BookOpenCheck,
+  AlertTriangle,
+  CheckCircle2,
+  List,
+  CalendarDays,
+  Plus,
+  Scissors,
+  ArrowDownToLine,
 } from 'lucide-react';
 import {
   computeDayLedgerStats,
@@ -31,8 +38,12 @@ import {
   formatMinutesCompact,
   getActiveLedgerCategories,
   insertPointEntry,
+  isLiveTimerLedgerEntry,
   LEDGER_CAT_IDS,
-  sortLedgerEntries,
+  summarizeLedgerDayAudit,
+  updateEntryEndTime,
+  type LedgerChainAnomaly,
+  type LedgerNavigationTarget,
 } from '../../lib/ledgerUtils';
 import { TAG_COLOR_STYLES } from '../../lib/tags';
 import { cn, getSessionEffectiveMinutes, formatDuration, getDayStartHour, getSettlementDay, getSessionEndTime } from '../../lib/utils';
@@ -53,21 +64,25 @@ interface DailySummaryViewProps {
   state: AppState;
   dungeons: Dungeon[];
   majorDungeons: MajorDungeon[];
+  isTimerActive?: boolean;
   onClose: () => void;
   onNavigateToStats: () => void;
+  onOpenLedger?: (target: LedgerNavigationTarget) => void;
   onOpenJournal?: (dateStr: string) => void;
   onSave: (date: string, rating: number, reflection: string, mood?: string, title?: string) => void;
   onUpdateState?: (update: Partial<AppState>) => void;
   onUpdateSession?: (sessionId: string, updates: Partial<StudySession>) => void;
 }
 
-export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dungeons, majorDungeons, onClose, onNavigateToStats, onOpenJournal, onSave, onUpdateState, onUpdateSession }) => {
+export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dungeons, majorDungeons, isTimerActive = false, onClose, onNavigateToStats, onOpenLedger, onOpenJournal, onSave, onUpdateState, onUpdateSession }) => {
   const [rating, setRating] = useState(0);
   const [reflection, setReflection] = useState('');
   const [mood, setMood] = useState('');
   const [title, setTitle] = useState('');
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
   const [isLedgerExpanded, setIsLedgerExpanded] = useState(false);
+  const hasUserToggledLedgerRef = useRef(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Efficiency Calculation State
   const [customTargetHours, setCustomTargetHours] = useState<number | null>(null);
@@ -186,30 +201,61 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     () => onSave(today.dateString, rating, reflection, mood, title)
   );
 
-  const ledgerCategories = useMemo(() => getActiveLedgerCategories(state).filter((c) => !c.archived), [state.ledgerCategories]);
-  const todayLedgerEntries = useMemo(
-    () =>
-      sortLedgerEntries(
-        (state.ledgerEntries || []).filter(
-          (e) => e.settlementDate === today.dateString && !e.isPause
-        )
-      ),
-    [state.ledgerEntries, today.dateString]
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const ledgerCategories = useMemo(
+    () => getActiveLedgerCategories(state).filter((c) => !c.archived),
+    [state.ledgerCategories]
   );
+
+  const ledgerAudit = useMemo(
+    () =>
+      summarizeLedgerDayAudit(
+        state.ledgerEntries || [],
+        ledgerCategories,
+        today.dateString,
+        nowMs,
+        state.timeSettings
+      ),
+    [state.ledgerEntries, ledgerCategories, today.dateString, nowMs, state.timeSettings]
+  );
+
+  const todayLedgerEntries = ledgerAudit.dayEntries;
+  const unclassifiedToday = ledgerAudit.unclassifiedEntries;
+
+  // Auto-expand Ledger Settlement whenever today has gaps, overlaps, or unclassified entries
+  useEffect(() => {
+    if (hasUserToggledLedgerRef.current) return;
+    if (ledgerAudit.needsAttention || (!isTimerActive && ledgerAudit.trailingUnloggedMinutes >= 15)) {
+      setIsLedgerExpanded(true);
+    }
+  }, [ledgerAudit.needsAttention, ledgerAudit.trailingUnloggedMinutes, isTimerActive]);
+
+  const entryLabelMap = useMemo(() => {
+    const dungeonNameMap = new Map<string, string>();
+    for (const d of dungeons) dungeonNameMap.set(d.id, d.name);
+    for (const m of majorDungeons) dungeonNameMap.set(m.id, m.name);
+    const map = new Map<string, string>();
+    for (const entry of todayLedgerEntries) {
+      const boundName = entry.dungeonId ? dungeonNameMap.get(entry.dungeonId) : undefined;
+      map.set(entry.id, boundName || entry.event || 'Untitled');
+    }
+    return map;
+  }, [dungeons, majorDungeons, todayLedgerEntries]);
+
   const todayLedgerStats = useMemo(
     () =>
       computeDayLedgerStats(
         state.ledgerEntries || [],
         ledgerCategories,
         today.dateString,
-        Date.now(),
+        nowMs,
         state.timeSettings
       ),
-    [state.ledgerEntries, ledgerCategories, state.timeSettings, today.dateString]
-  );
-  const unclassifiedToday = useMemo(
-    () => todayLedgerEntries.filter((e) => !e.categoryId && !e.isPause),
-    [todayLedgerEntries]
+    [state.ledgerEntries, ledgerCategories, state.timeSettings, today.dateString, nowMs]
   );
 
   const handleQuickClassify = (entryId: string, categoryId: string) => {
@@ -228,22 +274,58 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
     onUpdateState?.({ ledgerEntries: next, lastUpdated: new Date().toISOString() });
   };
 
-  const handleSaveAndSleepNow = () => {
-    onSave(today.dateString, rating, reflection, mood, title);
-    const sleepCat =
-      ledgerCategories.find((c) => c.isSleep)?.id || LEDGER_CAT_IDS.sleep;
-    const { entries: nextEntries } = insertPointEntry(
+  const handleExtendPrevAcrossGap = (anomaly: LedgerChainAnomaly) => {
+    if (isLiveTimerLedgerEntry(anomaly.afterEntryId)) return;
+    const nextEntries = updateEntryEndTime(
       state.ledgerEntries || [],
+      anomaly.afterEntryId,
+      anomaly.gapEndIso,
       {
-        settlementDate: today.dateString,
-        startedAt: new Date().toISOString(),
-        event: 'Sleep',
-        categoryId: sleepCat,
-        source: 'point',
-      },
-      state.timeSettings
+        categories: ledgerCategories,
+        timeSettings: state.timeSettings,
+      }
     );
     onUpdateState?.({ ledgerEntries: nextEntries, lastUpdated: new Date().toISOString() });
+  };
+
+  const handleTrimOverlap = (anomaly: LedgerChainAnomaly) => {
+    if (isLiveTimerLedgerEntry(anomaly.afterEntryId)) return;
+    const nextEntries = updateEntryEndTime(
+      state.ledgerEntries || [],
+      anomaly.afterEntryId,
+      anomaly.gapStartIso,
+      {
+        categories: ledgerCategories,
+        timeSettings: state.timeSettings,
+      }
+    );
+    onUpdateState?.({ ledgerEntries: nextEntries, lastUpdated: new Date().toISOString() });
+  };
+
+  const handleNavigateToLedger = (target: LedgerNavigationTarget) => {
+    onSave(today.dateString, rating, reflection, mood, title);
+    onOpenLedger?.(target);
+  };
+
+  const handleSaveAndSleepNow = () => {
+    onSave(today.dateString, rating, reflection, mood, title);
+    if (!ledgerAudit.hasOpenSleepEntry) {
+      const sleepCat =
+        ledgerCategories.find((c) => c.isSleep)?.id || LEDGER_CAT_IDS.sleep;
+      const { entries: nextEntries } = insertPointEntry(
+        state.ledgerEntries || [],
+        {
+          settlementDate: today.dateString,
+          startedAt: new Date().toISOString(),
+          event: 'Sleep',
+          categoryId: sleepCat,
+          source: 'point',
+        },
+        state.timeSettings,
+        state.ledgerCategories
+      );
+      onUpdateState?.({ ledgerEntries: nextEntries, lastUpdated: new Date().toISOString() });
+    }
     onNavigateToStats();
   };
 
@@ -604,19 +686,40 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
             </AnimatePresence>
           </div>
 
-          {/* Compact Collapsible Lyubishev Ledger Settlement */}
-          <div className="bg-slate-800/20 rounded-xl p-3 sm:p-4 border border-slate-700/30 space-y-2">
+          {/* Lyubishev Ledger Settlement & Gap Closure Audit */}
+          <div className="bg-slate-900 rounded-xl p-3 sm:p-4 border border-slate-800 space-y-2.5">
             <button
               type="button"
-              onClick={() => setIsLedgerExpanded(!isLedgerExpanded)}
+              onClick={() => {
+                hasUserToggledLedgerRef.current = true;
+                setIsLedgerExpanded((prev) => !prev);
+              }}
               className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                 <Clock size={15} className="ld-indigo shrink-0" />
                 <span className="text-sm font-bold text-slate-200 truncate">Ledger Settlement</span>
+                {ledgerAudit.gapCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold ld-amber shrink-0 tabular-nums">
+                    <AlertTriangle size={10} />
+                    {ledgerAudit.gapCount} {ledgerAudit.gapCount === 1 ? 'gap' : 'gaps'} ·{' '}
+                    {formatMinutesCompact(ledgerAudit.totalGapMinutes)}
+                  </span>
+                )}
+                {ledgerAudit.overlapCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-[10px] font-bold text-rose-500 shrink-0 tabular-nums">
+                    {ledgerAudit.overlapCount} {ledgerAudit.overlapCount === 1 ? 'overlap' : 'overlaps'}
+                  </span>
+                )}
                 {unclassifiedToday.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-amber-500/45 text-[10px] font-bold ld-amber shrink-0">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-amber-500/40 text-[10px] font-bold ld-amber shrink-0">
                     {unclassifiedToday.length} to classify
+                  </span>
+                )}
+                {!ledgerAudit.needsAttention && todayLedgerEntries.length > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-bold ld-emerald shrink-0">
+                    <CheckCircle2 size={10} />
+                    All clear
                   </span>
                 )}
               </div>
@@ -632,20 +735,239 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
             </button>
 
             {isLedgerExpanded && (
-              <div className="pt-2 border-t border-slate-800/60 space-y-2.5">
-                {unclassifiedToday.length > 0 ? (
+              <div className="pt-2.5 border-t border-slate-800 space-y-2.5">
+                {/* Summary Strip + Direct Ledger Jump Buttons */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-xs font-medium min-w-0">
+                    {ledgerAudit.gapCount > 0 ? (
+                      <span className="ld-amber font-semibold">
+                        {ledgerAudit.gapCount} unlogged {ledgerAudit.gapCount === 1 ? 'gap' : 'gaps'} (
+                        {formatMinutesCompact(ledgerAudit.totalGapMinutes)} missing)
+                      </span>
+                    ) : ledgerAudit.overlapCount > 0 ? (
+                      <span className="text-rose-500 font-semibold">
+                        {ledgerAudit.overlapCount}{' '}
+                        {ledgerAudit.overlapCount === 1 ? 'overlap' : 'overlaps'} (
+                        {formatMinutesCompact(ledgerAudit.totalOverlapMinutes)})
+                      </span>
+                    ) : unclassifiedToday.length > 0 ? (
+                      <span className="ld-amber font-semibold">
+                        {unclassifiedToday.length}{' '}
+                        {unclassifiedToday.length === 1 ? 'entry' : 'entries'} waiting for category
+                      </span>
+                    ) : todayLedgerEntries.length > 0 ? (
+                      <span className="ld-emerald font-semibold">
+                        Timeline clean · {todayLedgerEntries.length}{' '}
+                        {todayLedgerEntries.length === 1 ? 'entry' : 'entries'} logged
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">No ledger entries logged today yet.</span>
+                    )}
+                  </div>
+                  {onOpenLedger && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleNavigateToLedger({
+                            dateStr: today.dateString,
+                            subView: 'entries',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
+                      >
+                        <List size={12} className="ld-indigo" />
+                        <span>List</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleNavigateToLedger({
+                            dateStr: today.dateString,
+                            subView: 'calendar',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
+                      >
+                        <CalendarDays size={12} className="ld-indigo" />
+                        <span>Calendar</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Unlogged Gaps & Overlaps List */}
+                {ledgerAudit.anomalies.length > 0 && (
+                  <div className="space-y-1.5">
+                    {ledgerAudit.anomalies.slice(0, 4).map((anomaly) => {
+                      const prevName = entryLabelMap.get(anomaly.afterEntryId) || 'Previous';
+                      const nextName = entryLabelMap.get(anomaly.beforeEntryId) || 'Next';
+                      const isGap = anomaly.kind === 'gap';
+                      const canEditPrev = !isLiveTimerLedgerEntry(anomaly.afterEntryId);
+                      return (
+                        <div
+                          key={`${anomaly.kind}-${anomaly.afterEntryId}`}
+                          className={cn(
+                            'p-2.5 rounded-xl bg-slate-950 border flex flex-col sm:flex-row sm:items-center justify-between gap-2',
+                            isGap ? 'border-amber-500/35' : 'border-rose-500/35'
+                          )}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                              <span
+                                className={cn(
+                                  'font-mono font-bold tabular-nums',
+                                  isGap ? 'ld-amber' : 'text-rose-500'
+                                )}
+                              >
+                                {formatIsoToHHMM(anomaly.gapStartIso)}–
+                                {formatIsoToHHMM(anomaly.gapEndIso)}
+                              </span>
+                              <span
+                                className={cn(
+                                  'px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums',
+                                  isGap
+                                    ? 'bg-amber-500/15 ld-amber'
+                                    : 'bg-rose-500/15 text-rose-500'
+                                )}
+                              >
+                                {isGap ? 'Gap' : 'Overlap'} · {formatMinutesCompact(anomaly.diffMinutes)}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {prevName} → {nextName}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isGap ? (
+                              <>
+                                {canEditPrev && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleExtendPrevAcrossGap(anomaly)}
+                                    className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-300 transition-colors cursor-pointer"
+                                    title={`Extend "${prevName}" end time to ${formatIsoToHHMM(anomaly.gapEndIso)}`}
+                                  >
+                                    <ArrowDownToLine size={11} />
+                                    <span>Extend Prev</span>
+                                  </button>
+                                )}
+                                {onOpenLedger && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleNavigateToLedger({
+                                        dateStr: today.dateString,
+                                        subView: 'entries',
+                                        highlightEntryId: anomaly.afterEntryId,
+                                        openFillGapForEntryId: anomaly.afterEntryId,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                                  >
+                                    <Plus size={11} />
+                                    <span>Fill Gap</span>
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                {canEditPrev && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTrimOverlap(anomaly)}
+                                    className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/40 text-[11px] font-semibold text-rose-500 transition-colors cursor-pointer"
+                                    title={`Trim "${prevName}" end time to ${formatIsoToHHMM(anomaly.gapStartIso)}`}
+                                  >
+                                    <Scissors size={11} />
+                                    <span>Trim Prev</span>
+                                  </button>
+                                )}
+                                {onOpenLedger && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleNavigateToLedger({
+                                        dateStr: today.dateString,
+                                        subView: 'entries',
+                                        highlightEntryId: anomaly.afterEntryId,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
+                                  >
+                                    <span>Inspect</span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {ledgerAudit.anomalies.length > 4 && onOpenLedger && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleNavigateToLedger({
+                            dateStr: today.dateString,
+                            subView: 'entries',
+                            highlightEntryId: ledgerAudit.anomalies[0].afterEntryId,
+                          })
+                        }
+                        className="w-full py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-semibold ld-indigo transition-colors cursor-pointer"
+                      >
+                        View all {ledgerAudit.anomalies.length} timeline alerts in Ledger →
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Trailing Unlogged Time Since Last Closed Entry */}
+                {!isTimerActive &&
+                  ledgerAudit.trailingUnloggedMinutes >= 5 &&
+                  ledgerAudit.lastClosedEndIso && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                      <span className="text-slate-400 truncate">
+                        Last entry ended at{' '}
+                        <strong className="font-mono text-slate-200 tabular-nums">
+                          {formatIsoToHHMM(ledgerAudit.lastClosedEndIso)}
+                        </strong>{' '}
+                        ({formatMinutesCompact(ledgerAudit.trailingUnloggedMinutes)} ago)
+                      </span>
+                      {onOpenLedger && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleNavigateToLedger({
+                              dateStr: today.dateString,
+                              subView: 'entries',
+                              highlightEntryId:
+                                todayLedgerEntries[todayLedgerEntries.length - 1]?.id ?? null,
+                            })
+                          }
+                          className="shrink-0 text-[11px] font-bold ld-indigo hover:underline cursor-pointer"
+                        >
+                          Log now →
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                {/* Quick Classify Unclassified Entries */}
+                {unclassifiedToday.length > 0 &&
                   (() => {
                     const currentItem = unclassifiedToday[0];
                     return (
-                      <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                      <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                         <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="font-mono font-bold text-slate-400 shrink-0">
+                          <span className="font-mono font-bold text-slate-400 shrink-0 tabular-nums">
                             {formatIsoToHHMM(currentItem.startedAt)}
                           </span>
                           <span className="font-bold text-slate-100 truncate flex-1">
                             {currentItem.event}
                           </span>
-                          <span className="text-[10px] font-bold ld-amber shrink-0">
+                          <span className="text-[10px] font-bold ld-amber shrink-0 tabular-nums">
                             1 / {unclassifiedToday.length}
                           </span>
                         </div>
@@ -672,14 +994,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                         </div>
                       </div>
                     );
-                  })()
-                ) : (
-                  <div className="text-xs text-slate-400">
-                    {todayLedgerEntries.length > 0
-                      ? `All ${todayLedgerEntries.length} ledger entries classified cleanly.`
-                      : 'No ledger time points logged today yet.'}
-                  </div>
-                )}
+                  })()}
 
                 {todayLedgerStats.outputs.length > 0 && (
                   <div className="space-y-1.5">
@@ -823,24 +1138,66 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-shrink-0">
-            <button
-              onClick={() => {
-                onSave(today.dateString, rating, reflection, mood, title);
-                onNavigateToStats();
-              }}
-              className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-2xl font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all"
-            >
-              <span>Save Reflection</span>
-              <ArrowRight size={16} />
-            </button>
-            <button
-              onClick={handleSaveAndSleepNow}
-              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 cursor-pointer"
-            >
-              <Moon size={16} />
-              <span>Save & Sleep Now</span>
-            </button>
+          <div className="space-y-2 flex-shrink-0">
+            {ledgerAudit.needsAttention && onOpenLedger && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950 border border-amber-500/35 text-xs">
+                <span className="inline-flex items-center gap-1.5 ld-amber font-semibold truncate">
+                  <AlertTriangle size={13} className="shrink-0" />
+                  <span className="truncate">
+                    {[
+                      ledgerAudit.gapCount > 0
+                        ? `${ledgerAudit.gapCount} ${ledgerAudit.gapCount === 1 ? 'gap' : 'gaps'} (${formatMinutesCompact(ledgerAudit.totalGapMinutes)})`
+                        : null,
+                      ledgerAudit.overlapCount > 0
+                        ? `${ledgerAudit.overlapCount} ${ledgerAudit.overlapCount === 1 ? 'overlap' : 'overlaps'}`
+                        : null,
+                      unclassifiedToday.length > 0
+                        ? `${unclassifiedToday.length} unclassified`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleNavigateToLedger({
+                      dateStr: today.dateString,
+                      subView: 'entries',
+                      highlightEntryId:
+                        ledgerAudit.gaps[0]?.afterEntryId ??
+                        ledgerAudit.overlaps[0]?.afterEntryId ??
+                        unclassifiedToday[0]?.id ??
+                        null,
+                      openFillGapForEntryId: ledgerAudit.gaps[0]?.afterEntryId ?? null,
+                    })
+                  }
+                  className="shrink-0 text-[11px] font-bold ld-indigo hover:underline cursor-pointer"
+                >
+                  Review in Ledger →
+                </button>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                onClick={() => {
+                  onSave(today.dateString, rating, reflection, mood, title);
+                  onNavigateToStats();
+                }}
+                className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-2xl font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <span>Save Reflection</span>
+                <ArrowRight size={16} />
+              </button>
+              <button
+                onClick={handleSaveAndSleepNow}
+                className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 cursor-pointer"
+              >
+                <Moon size={16} />
+                <span>{ledgerAudit.hasOpenSleepEntry ? 'Save & Continue Sleep' : 'Save & Sleep Now'}</span>
+              </button>
+            </div>
           </div>
           </div>
         </div>

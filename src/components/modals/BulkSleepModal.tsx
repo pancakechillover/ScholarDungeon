@@ -8,6 +8,11 @@ import { TimePicker } from '../common/TimePicker';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { AppState, SleepStatus } from '../../types';
 import { cn } from '../../lib/utils';
+import {
+  formatMinutesCompact,
+  getActiveLedgerCategories,
+  getDaySleepSummaryFromLedger,
+} from '../../lib/ledgerUtils';
 
 interface BulkSleepModalProps {
   state: AppState;
@@ -29,20 +34,35 @@ export const BulkSleepModal: React.FC<BulkSleepModalProps> = ({ state, onClose, 
   });
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
   
-  // Load existing if any
+  // Load existing from dailyLogs or synced Ledger sleep entries
   const existingLog = state.dailyLogs?.[dateStr];
-  
-  const [sleepTime, setSleepTime] = useState(existingLog?.sleepTime || "22:00");
-  const [wakeTime, setWakeTime] = useState(existingLog?.wakeTime || "07:00");
-  const [sleepStatus, setSleepStatus] = useState<SleepStatus>(existingLog?.sleepStatus || 'slept');
+  const ledgerSleepSummary = useMemo(
+    () =>
+      getDaySleepSummaryFromLedger(
+        state.ledgerEntries || [],
+        dateStr,
+        getActiveLedgerCategories(state),
+        state.timeSettings
+      ),
+    [state.ledgerEntries, state.ledgerCategories, dateStr, state.timeSettings]
+  );
+  const resolvedInitialSleep = existingLog?.sleepTime || ledgerSleepSummary.sleepTime || "22:00";
+  const resolvedInitialWake = existingLog?.wakeTime || ledgerSleepSummary.wakeTime || "07:00";
+  const resolvedInitialStatus: SleepStatus = ledgerSleepSummary.primaryEntry
+    ? 'slept'
+    : (existingLog?.sleepStatus || 'slept');
+
+  const [sleepTime, setSleepTime] = useState(resolvedInitialSleep);
+  const [wakeTime, setWakeTime] = useState(resolvedInitialWake);
+  const [sleepStatus, setSleepStatus] = useState<SleepStatus>(resolvedInitialStatus);
   const isNoSleep = sleepStatus !== 'slept';
 
   React.useEffect(() => {
-     setSleepTime(existingLog?.sleepTime || "22:00");
-     setWakeTime(existingLog?.wakeTime || "07:00");
-     setSleepStatus(existingLog?.sleepStatus || 'slept');
+     setSleepTime(resolvedInitialSleep);
+     setWakeTime(resolvedInitialWake);
+     setSleepStatus(resolvedInitialStatus);
      setSaved(false);
-  }, [dateStr, existingLog?.sleepTime, existingLog?.wakeTime, existingLog?.sleepStatus]);
+  }, [dateStr, resolvedInitialSleep, resolvedInitialWake, resolvedInitialStatus]);
 
   const { sleepDurationMin, isTimeValid } = useMemo(() => {
     if (sleepStatus !== 'slept') return { sleepDurationMin: 0, isTimeValid: true };
@@ -70,7 +90,8 @@ export const BulkSleepModal: React.FC<BulkSleepModalProps> = ({ state, onClose, 
   const durationHours = Math.floor(sleepDurationMin / 60);
   const durationMins = sleepDurationMin % 60;
   const hasExistingRecord = !!existingLog?.sleepDurationMin
-    || (!!existingLog?.sleepStatus && existingLog.sleepStatus !== 'slept');
+    || (!!existingLog?.sleepStatus && existingLog.sleepStatus !== 'slept')
+    || ledgerSleepSummary.sleepEntryCount > 0;
 
   const [saved, setSaved] = useState(false);
 
@@ -89,7 +110,7 @@ export const BulkSleepModal: React.FC<BulkSleepModalProps> = ({ state, onClose, 
 
   const modalContent = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm m-0 border-0">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 m-0 border-0">
         <motion.div
            initial={{ opacity: 0, scale: 0.95, y: 10 }}
            animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -123,7 +144,11 @@ export const BulkSleepModal: React.FC<BulkSleepModalProps> = ({ state, onClose, 
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Select Date</label>
               <DatePicker
                 value={dateStr}
-                onChange={(str) => setSelectedDate(new Date(str))}
+                onChange={(str) => {
+                  if (!str) return;
+                  const parsed = parseISO(str);
+                  if (isValid(parsed)) setSelectedDate(parsed);
+                }}
                 className="w-full relative z-50"
               />
               {hasExistingRecord ? (
@@ -245,6 +270,14 @@ export const BulkSleepModal: React.FC<BulkSleepModalProps> = ({ state, onClose, 
                    <span className="text-xl">Invalid</span>
                  )}
                </div>
+               {ledgerSleepSummary.napDurationMin > 0 && (
+                 <span className="text-[11px] font-semibold text-indigo-400 mt-1.5">
+                   +{formatMinutesCompact(ledgerSleepSummary.napDurationMin)} naps in Ledger
+                   {isTimeValid && !isNoSleep
+                     ? ` (Total: ${formatMinutesCompact(sleepDurationMin + ledgerSleepSummary.napDurationMin)})`
+                     : ''}
+                 </span>
+               )}
             </div>
           </div>
 

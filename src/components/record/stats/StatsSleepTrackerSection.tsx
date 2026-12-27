@@ -12,10 +12,11 @@ import {
   LabelList,
 } from 'recharts';
 import { format, parseISO, subDays, addDays } from 'date-fns';
-import { Moon, Edit2 } from 'lucide-react';
+import { Moon, Edit2, CalendarDays } from 'lucide-react';
 import { DatePicker } from '../../common/DatePicker';
 import { PopoverPortal } from '../../common/PopoverPortal';
 import { resolveChartPoint, useAnchoredPopover } from '../../../hooks/useAnchoredPopover';
+import { formatMinutesCompact } from '../../../lib/ledgerUtils';
 
 interface StatsSleepTrackerSectionProps {
   sleepData: any[];
@@ -42,7 +43,7 @@ const NO_SLEEP_COLOR = '#f43f5e';
 const SleepDurationBar = (props: any) => {
   const { x = 0, y = 0, width = 0, height = 0, payload } = props;
   if (!payload?.hasRecord) return null;
-  if (payload.sleepStatus === 'allnighter' || payload.sleepStatus === 'insomnia') {
+  if ((payload.sleepStatus === 'allnighter' || payload.sleepStatus === 'insomnia') && !(Number(payload.duration) > 0)) {
     return (
       <rect
         x={x}
@@ -164,27 +165,52 @@ const CustomSleepTooltip = ({ active, payload, activeChart, chartId, onEdit }: a
                 {data.sleepStatus === 'allnighter' ? 'All-nighter' : 'Insomnia'}
               </span>
             </>
-          ) : (
+          ) : data.sleepTime !== null || data.wakeTime !== null ? (
             <>
               <span className="text-indigo-400 font-bold">Fell Asleep:</span>
               <span className="text-right font-mono">{formatClock(data.sleepTime)}</span>
               <span className="text-amber-400 font-bold">Woke Up:</span>
               <span className="text-right font-mono">{formatClock(data.wakeTime)}</span>
             </>
+          ) : null}
+          {data.napMinutes > 0 && (
+            <>
+              <span className="text-sky-400 font-bold">Naps:</span>
+              <span className="text-right font-mono">
+                {data.sleepTime !== null || data.wakeTime !== null ? '+' : ''}
+                {formatMinutesCompact(data.napMinutes)}
+              </span>
+            </>
           )}
           <span className="text-emerald-400 font-bold">Duration:</span>
           <span className="text-right font-mono">{data.duration}h</span>
         </div>
 
-        {/* Entry point into the editor for this exact night, without hunting for the header button */}
-        <div className="pt-2 mt-0.5 border-t border-slate-700/60 flex justify-end">
+        {/* Entry point into the editor or Ledger for this exact night */}
+        <div className="pt-2 mt-0.5 border-t border-slate-700/60 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.dispatchEvent(
+                new CustomEvent('statsOpenInLedger', {
+                  detail: { dateStr: data.dateStr, subView: 'calendar' },
+                })
+              );
+            }}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[10px] font-bold uppercase tracking-wider leading-none transition-colors cursor-pointer"
+            title={`Inspect ${data.fullName} in Ledger Calendar`}
+          >
+            <CalendarDays size={11} className="ld-indigo" />
+            <span>Ledger</span>
+          </button>
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               onEdit?.(data.dateStr);
             }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 text-white text-[10px] font-bold uppercase tracking-wider leading-none transition-colors cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold uppercase tracking-wider leading-none transition-colors cursor-pointer"
             title={`Edit sleep record for ${data.fullName}`}
           >
             <Edit2 size={11} />

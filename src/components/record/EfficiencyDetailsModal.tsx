@@ -225,7 +225,7 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
     <AnimatePresence>
       <div 
         id="efficiency-details-overlay" 
-        className="fixed inset-0 z-[10000] flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-950/85 backdrop-blur-md"
+        className="fixed inset-0 z-[10000] flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-950/85"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}

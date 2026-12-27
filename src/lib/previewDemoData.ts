@@ -1,4 +1,4 @@
-import { format, subDays, addDays } from 'date-fns';
+import { format, subDays, addDays, differenceInCalendarDays, parseISO } from 'date-fns';
 import {
   AppState,
   Dungeon,
@@ -10,13 +10,23 @@ import {
   RewardHistoryItem,
   Transaction,
   TodayTodo,
+  LedgerEntry,
+  LedgerCategory,
+  LedgerFavorite,
 } from '../types';
 import { INITIAL_REWARD_POOL, DEFAULT_SAGE_PROMPTS } from '../constants';
 import { CURRENT_SCHEMA_VERSION } from './migrations';
-import { LEDGER_CAT_IDS } from './ledgerUtils';
+import {
+  LEDGER_CAT_IDS,
+  buildInitialLedgerDefaults,
+  sortLedgerEntries,
+} from './ledgerUtils';
+import { downloadJsonBackup } from '../utils/saveBackup';
 
 export const PRE_DEMO_BACKUP_KEY = 'scholars_dungeon_pre_demo_backup';
-export const DEMO_SEEDED_FLAG_KEY = 'scholars_dungeon_preview_seeded_v2';
+export const DEMO_SEEDED_FLAG_KEY = 'scholars_dungeon_preview_seeded_v3';
+export const DEMO_LAST_DATE_KEY = 'scholars_dungeon_demo_last_date';
+export const DEMO_USER_UNIQUE_ID = 'ID-ARIA7';
 
 export interface PreviewDemoBundle {
   state: AppState;
@@ -24,37 +34,657 @@ export interface PreviewDemoBundle {
   majorDungeons: MajorDungeon[];
 }
 
+export interface DemoDayBundle {
+  sessions: StudySession[];
+  ledgerEntries: LedgerEntry[];
+  workstationIntervals: WorkstationInterval[];
+  dailyLog: DailyLog;
+  focusMinutes: number;
+}
+
+/** Deterministic PRNG (mulberry32) so each date yields stable yet varied data. */
+export function createSeededRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function hashStringToSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function pick<T>(rng: () => number, list: readonly T[]): T {
+  return list[Math.floor(rng() * list.length) % list.length];
+}
+
+export function isDemoStateActive(state: { userUniqueId?: string; account?: { token?: string } | null } | null | undefined): boolean {
+  return Boolean(state && state.userUniqueId === DEMO_USER_UNIQUE_ID && !state.account?.token);
+}
+
+const DEMO_TAGS: Tag[] = [
+  { id: 'tag-research', name: 'Work', color: 'indigo', categoryId: LEDGER_CAT_IDS.work },
+  { id: 'tag-coding', name: 'Code', color: 'sky', categoryId: LEDGER_CAT_IDS.study },
+  { id: 'tag-fitness', name: 'Run', color: 'teal', categoryId: LEDGER_CAT_IDS.life },
+  { id: 'tag-reading', name: 'Read', color: 'violet', categoryId: LEDGER_CAT_IDS.study },
+  { id: 'tag-writing', name: 'Write', color: 'amber', categoryId: LEDGER_CAT_IDS.work },
+  { id: 'tag-art', name: 'Art', color: 'rose', categoryId: LEDGER_CAT_IDS.leisure },
+  { id: 'tag-lang', name: 'Lang', color: 'cyan', categoryId: LEDGER_CAT_IDS.study },
+  { id: 'tag-archived', name: 'Old', color: 'fuchsia', categoryId: LEDGER_CAT_IDS.study, archived: true },
+];
+
+const DEMO_DUNGEON_POOL = [
+  {
+    id: 'd-routine-run',
+    event: 'Run',
+    categoryId: LEDGER_CAT_IDS.life,
+    tagId: 'tag-fitness',
+    tags: ['tag-fitness'],
+    notes: ['Easy pace', 'Light jog', 'Good run', 'Short loop'],
+    goals: ['5 km run', 'Morning jog'],
+    outputs: ['Done 5 km', 'Ran 3 km'],
+  },
+  {
+    id: 'd-routine-paper',
+    event: 'Read',
+    categoryId: LEDGER_CAT_IDS.study,
+    tagId: 'tag-reading',
+    tags: ['tag-reading', 'tag-research'],
+    notes: ['Key notes', 'Good chapter', 'Quick read', 'Clear ideas'],
+    goals: ['Read paper', 'Finish chapter'],
+    outputs: ['One summary', 'Three notes'],
+  },
+  {
+    id: 'd-thesis-p2-1',
+    event: 'Lab',
+    categoryId: LEDGER_CAT_IDS.work,
+    tagId: 'tag-research',
+    tags: ['tag-research'],
+    notes: ['Clean run', 'Good batch', 'Checked data', 'Lab work'],
+    goals: ['Run test', 'Check plates'],
+    outputs: ['Batch saved', 'Data logged'],
+  },
+  {
+    id: 'd-rust-2',
+    event: 'Code',
+    categoryId: LEDGER_CAT_IDS.study,
+    tagId: 'tag-coding',
+    tags: ['tag-coding'],
+    notes: ['Fixed bug', 'Clean patch', 'Tests pass', 'Fast refactor'],
+    goals: ['Fix export', 'Write tests'],
+    outputs: ['PR ready', 'Bug fixed'],
+  },
+  {
+    id: 'd-thesis-p3',
+    event: 'Write',
+    categoryId: LEDGER_CAT_IDS.work,
+    tagId: 'tag-writing',
+    tags: ['tag-writing'],
+    notes: ['Short draft', 'Good flow', 'Edited intro', 'Trimmed text'],
+    goals: ['Write draft', 'Edit section'],
+    outputs: ['Two pages', 'Draft saved'],
+  },
+  {
+    id: 'd-routine-art',
+    event: 'Sketch',
+    categoryId: LEDGER_CAT_IDS.leisure,
+    tagId: 'tag-art',
+    tags: ['tag-art'],
+    notes: ['Quick sketch', 'Fun draw', 'Hand study', 'Light art'],
+    goals: ['Draw hands', 'Color test'],
+    outputs: ['One page', 'Two sketches'],
+  },
+  {
+    id: 'd-routine-lang',
+    event: 'Vocab',
+    categoryId: LEDGER_CAT_IDS.study,
+    tagId: 'tag-lang',
+    tags: ['tag-lang'],
+    notes: ['Card drill', 'Audio clip', 'Word review', 'Easy set'],
+    goals: ['30 cards', 'Short listen'],
+    outputs: ['Set done', 'All reviewed'],
+  },
+] as const;
+
+const DEMO_REWARD_CARDS = [
+  { name: 'Study Gem', icon: 'Gem' },
+  { name: 'Small Scroll', icon: 'Scroll' },
+  { name: 'Coin Pouch', icon: 'Coins' },
+  { name: 'Mini Wallet', icon: 'Wallet' },
+  { name: 'Coffee Bean', icon: 'Coffee' },
+  { name: 'Lucky Coin', icon: 'Coins' },
+] as const;
+
+const DEMO_LOCATIONS = ['Lab', 'Library', 'Home'] as const;
+const DEMO_MOODS = ['focused', 'productive', 'great', 'inspired', 'good'] as const;
+const DEMO_DAY_TITLES = [
+  'Good day',
+  'Focused morning',
+  'Steady pace',
+  'Calm day',
+  'Solid progress',
+  'Light day',
+  'Easy flow',
+] as const;
+const DEMO_DAY_NOTES = [
+  'Kept steady pace.',
+  'Good focus today.',
+  'Finished key tasks.',
+  'Light energy, steady.',
+  'Nice calm evening.',
+] as const;
+
+const DEMO_LEISURE_EVENTS = [
+  { event: 'Walk', note: 'Fresh air' },
+  { event: 'Music', note: 'Relaxed' },
+  { event: 'Game', note: 'Short match' },
+  { event: 'Tea', note: 'Warm cup' },
+] as const;
+
 /**
- * Concise showcase dataset for the preview build.
- *
- * Names are intentionally 1-2 short words so every Expedition, Tier, Tag, and
- * Workstation location stays crisp and untruncated in the header bar and tree
- * pickers, while remaining pure English to match the app UI.
+ * Generates simple, non-overlapping Focus Sessions, Ledger entries,
+ * Workstation check-ins, and a DailyLog for a single date. Every text field is
+ * strictly <= 5 words. When generating for "today", timestamps never exceed `now`.
  */
-export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBundle {
+export function generateDemoDayBundle(
+  dayDate: Date,
+  options: {
+    now?: Date;
+    seedOffset?: number;
+    dayIndex?: number;
+    idPrefix?: string;
+    sleepCategoryId?: string;
+    lifeCategoryId?: string;
+    leisureCategoryId?: string;
+  } = {}
+): DemoDayBundle {
+  const {
+    now = new Date(),
+    seedOffset = 0,
+    dayIndex = 0,
+    idPrefix = 'demo',
+    sleepCategoryId = LEDGER_CAT_IDS.sleep,
+    lifeCategoryId = LEDGER_CAT_IDS.life,
+    leisureCategoryId = LEDGER_CAT_IDS.leisure,
+  } = options;
+
+  const dateStr = format(dayDate, 'yyyy-MM-dd');
+  const isToday = dateStr === format(now, 'yyyy-MM-dd');
+  const rng = createSeededRng(hashStringToSeed(`${dateStr}:${seedOffset}:${dayIndex}`));
+
+  const year = dayDate.getFullYear();
+  const month = dayDate.getMonth();
+  const day = dayDate.getDate();
+  const atMin = (minutesFromMidnight: number) => new Date(year, month, day, 0, minutesFromMidnight, 0, 0);
+  const nowMinutes = isToday ? now.getHours() * 60 + now.getMinutes() : 24 * 60;
+
+  const sessions: StudySession[] = [];
+  const ledgerEntries: LedgerEntry[] = [];
+  const workstationIntervals: WorkstationInterval[] = [];
+
+  const sleepMin = 420 + Math.floor(rng() * 60); // 7h00m - 8h00m
+  const sleepH = 23;
+  const sleepM = Math.floor(rng() * 45);
+  const wakeTotalMin = Math.min(480, Math.max(410, (sleepH * 60 + sleepM + sleepMin) % (24 * 60)));
+  const wakeH = Math.floor(wakeTotalMin / 60);
+  const wakeM = wakeTotalMin % 60;
+  const sleepTime = `${String(sleepH).padStart(2, '0')}:${String(sleepM).padStart(2, '0')}`;
+  const wakeTime = `${String(wakeH).padStart(2, '0')}:${String(wakeM).padStart(2, '0')}`;
+
+  const addLedger = (entry: Omit<LedgerEntry, 'settlementDate'>) => {
+    const startMs = new Date(entry.startedAt).getTime();
+    const endMs = entry.endedAt ? new Date(entry.endedAt).getTime() : startMs;
+    if (entry.endedAt && endMs <= startMs) return;
+    if (isToday && endMs > now.getTime()) return;
+    ledgerEntries.push({ ...entry, settlementDate: dateStr });
+  };
+
+  let focusMinutes = 0;
+
+  // Early-morning "today" branch (e.g. 00:00 - 09:00): guarantee data without future timestamps.
+  if (isToday && nowMinutes < 540) {
+    const sleepEndMin = Math.max(30, nowMinutes - 45);
+    if (sleepEndMin > 0) {
+      addLedger({
+        id: `${idPrefix}-led-${dateStr}-sleep`,
+        startedAt: atMin(0).toISOString(),
+        endedAt: atMin(sleepEndMin).toISOString(),
+        event: 'Sleep',
+        categoryId: sleepCategoryId,
+        note: 'Rest',
+        source: 'point',
+      });
+    }
+
+    const focusEndMin = Math.max(sleepEndMin + 25, nowMinutes - 5);
+    if (focusEndMin <= nowMinutes && focusEndMin - sleepEndMin >= 15) {
+      const focusDuration = Math.min(25, focusEndMin - sleepEndMin);
+      const focusStartMin = focusEndMin - focusDuration;
+      const dInfo = pick(rng, DEMO_DUNGEON_POOL);
+      const rewardPick = pick(rng, DEMO_REWARD_CARDS);
+      const sessionId = `${idPrefix}-sess-${dateStr}-0`;
+      const startIso = atMin(focusStartMin).toISOString();
+      const endIso = atMin(focusEndMin).toISOString();
+      const note = pick(rng, dInfo.notes);
+      const coinsEarned = focusDuration;
+      const xpEarned = Math.round(focusDuration * 1.6);
+
+      sessions.push({
+        id: sessionId,
+        dungeonId: dInfo.id,
+        duration: focusDuration,
+        focusDuration,
+        restDuration: 0,
+        distractions: { internal: 0, external: 0, unavoidable: 0 },
+        timestamp: endIso,
+        startTime: startIso,
+        endTime: endIso,
+        coinsEarned,
+        xpEarned,
+        rewardName: rewardPick.name,
+        rewardIcon: rewardPick.icon,
+        note,
+        period: 'morning',
+        assignedDateStr: dateStr,
+        tags: [...dInfo.tags],
+      });
+
+      addLedger({
+        id: `${idPrefix}-led-${dateStr}-f0`,
+        startedAt: startIso,
+        endedAt: endIso,
+        event: dInfo.event,
+        categoryId: dInfo.categoryId,
+        tagId: dInfo.tagId,
+        dungeonId: dInfo.id,
+        goal: pick(rng, dInfo.goals),
+        output: pick(rng, dInfo.outputs),
+        note,
+        location: pick(rng, DEMO_LOCATIONS),
+        source: 'countdown',
+        linkedSessionId: sessionId,
+        settledDungeonId: dInfo.id,
+        settledMinutes: focusDuration,
+        settledCoins: coinsEarned,
+        settledXp: xpEarned,
+      });
+
+      workstationIntervals.push({
+        id: `${idPrefix}-ws-${dateStr}-0`,
+        date: dateStr,
+        startTime: startIso,
+        endTime: endIso,
+        durationMinutes: focusDuration,
+        location: pick(rng, DEMO_LOCATIONS),
+        note: 'Early desk',
+      });
+
+      focusMinutes += focusDuration;
+    } else if (nowMinutes >= 15) {
+      // Fallback for 00:00 - 00:40: record a quick 15m session ending now
+      const focusDuration = Math.min(15, nowMinutes);
+      const startIso = atMin(nowMinutes - focusDuration).toISOString();
+      const endIso = atMin(nowMinutes).toISOString();
+      const dInfo = pick(rng, DEMO_DUNGEON_POOL);
+      const rewardPick = pick(rng, DEMO_REWARD_CARDS);
+      const sessionId = `${idPrefix}-sess-${dateStr}-0`;
+      const note = pick(rng, dInfo.notes);
+      sessions.push({
+        id: sessionId,
+        dungeonId: dInfo.id,
+        duration: focusDuration,
+        focusDuration,
+        restDuration: 0,
+        distractions: { internal: 0, external: 0, unavoidable: 0 },
+        timestamp: endIso,
+        startTime: startIso,
+        endTime: endIso,
+        coinsEarned: focusDuration,
+        xpEarned: focusDuration,
+        rewardName: rewardPick.name,
+        rewardIcon: rewardPick.icon,
+        note,
+        period: 'morning',
+        assignedDateStr: dateStr,
+        tags: [...dInfo.tags],
+      });
+      ledgerEntries.push({
+        id: `${idPrefix}-led-${dateStr}-f0`,
+        settlementDate: dateStr,
+        startedAt: startIso,
+        endedAt: endIso,
+        event: dInfo.event,
+        categoryId: dInfo.categoryId,
+        tagId: dInfo.tagId,
+        dungeonId: dInfo.id,
+        note,
+        location: pick(rng, DEMO_LOCATIONS),
+        source: 'countdown',
+        linkedSessionId: sessionId,
+        settledDungeonId: dInfo.id,
+        settledMinutes: focusDuration,
+        settledCoins: focusDuration,
+        settledXp: focusDuration,
+      });
+      focusMinutes += focusDuration;
+    }
+  } else {
+    // Full-day structured timeline (strictly non-overlapping)
+    const wakeMin = Math.min(480, Math.max(410, wakeTotalMin));
+    addLedger({
+      id: `${idPrefix}-led-${dateStr}-sleep`,
+      startedAt: atMin(0).toISOString(),
+      endedAt: atMin(wakeMin).toISOString(),
+      event: 'Sleep',
+      categoryId: sleepCategoryId,
+      note: 'Good rest',
+      source: 'point',
+    });
+
+    // Morning prep
+    addLedger({
+      id: `${idPrefix}-led-${dateStr}-bfast`,
+      startedAt: atMin(wakeMin).toISOString(),
+      endedAt: atMin(wakeMin + 35).toISOString(),
+      event: 'Breakfast',
+      categoryId: lifeCategoryId,
+      note: 'Coffee and toast',
+      source: 'point',
+    });
+
+    const locAm = pick(rng, DEMO_LOCATIONS);
+    const locPm = pick(rng, DEMO_LOCATIONS);
+
+    // 4-5 clean focus slots + breaks across the day
+    const blocks: Array<{ start: number; dur: number; rest: number; loc: string }> = [
+      { start: 540, dur: rng() > 0.5 ? 50 : 25, rest: 10, loc: locAm },
+      { start: 630, dur: 50, rest: 10, loc: locAm },
+      { start: 840, dur: rng() > 0.4 ? 50 : 25, rest: 10, loc: locPm },
+      { start: 930, dur: 25, rest: 5, loc: locPm },
+      { start: 1140, dur: rng() > 0.5 ? 50 : 25, rest: 5, loc: locPm },
+    ];
+
+    // Lunch
+    addLedger({
+      id: `${idPrefix}-led-${dateStr}-lunch`,
+      startedAt: atMin(730).toISOString(),
+      endedAt: atMin(790).toISOString(),
+      event: 'Lunch',
+      categoryId: lifeCategoryId,
+      note: 'Quick meal',
+      source: 'point',
+    });
+
+    // Ensure non-repeating dungeons within the same day where possible
+    const offset = Math.floor(rng() * DEMO_DUNGEON_POOL.length);
+    blocks.forEach((slot, idx) => {
+      const endMin = slot.start + slot.dur;
+      if (isToday && endMin > nowMinutes) return;
+
+      const dInfo = DEMO_DUNGEON_POOL[(offset + idx + dayIndex) % DEMO_DUNGEON_POOL.length];
+      const rewardPick = DEMO_REWARD_CARDS[(idx + dayIndex + Math.floor(rng() * 6)) % DEMO_REWARD_CARDS.length];
+      const startIso = atMin(slot.start).toISOString();
+      const endIso = atMin(endMin).toISOString();
+      const sessionId = `${idPrefix}-sess-${dateStr}-${idx}`;
+      const note = pick(rng, dInfo.notes);
+      const coinsEarned = slot.dur;
+      const xpEarned = slot.dur === 50 ? 90 : 45;
+      const period = slot.start < 720 ? 'morning' : slot.start < 1080 ? 'afternoon' : 'night';
+
+      sessions.push({
+        id: sessionId,
+        dungeonId: dInfo.id,
+        duration: slot.dur + slot.rest,
+        focusDuration: slot.dur,
+        restDuration: slot.rest,
+        distractions: {
+          internal: rng() < 0.25 ? 1 : 0,
+          external: rng() < 0.15 ? 1 : 0,
+          unavoidable: 0,
+        },
+        timestamp: endIso,
+        startTime: startIso,
+        endTime: endIso,
+        coinsEarned,
+        xpEarned,
+        rewardName: rewardPick.name,
+        rewardIcon: rewardPick.icon,
+        note,
+        period,
+        assignedDateStr: dateStr,
+        tags: [...dInfo.tags],
+      });
+
+      addLedger({
+        id: `${idPrefix}-led-${dateStr}-f${idx}`,
+        startedAt: startIso,
+        endedAt: endIso,
+        event: dInfo.event,
+        categoryId: dInfo.categoryId,
+        tagId: dInfo.tagId,
+        dungeonId: dInfo.id,
+        goal: pick(rng, dInfo.goals),
+        output: pick(rng, dInfo.outputs),
+        note,
+        location: slot.loc,
+        source: 'countdown',
+        linkedSessionId: sessionId,
+        settledDungeonId: dInfo.id,
+        settledMinutes: slot.dur,
+        settledCoins: coinsEarned,
+        settledXp: xpEarned,
+      });
+
+      focusMinutes += slot.dur;
+    });
+
+    // Dinner + evening leisure
+    addLedger({
+      id: `${idPrefix}-led-${dateStr}-dinner`,
+      startedAt: atMin(1080).toISOString(),
+      endedAt: atMin(1125).toISOString(),
+      event: 'Dinner',
+      categoryId: lifeCategoryId,
+      note: 'Warm meal',
+      source: 'point',
+    });
+
+    const leisure = pick(rng, DEMO_LEISURE_EVENTS);
+    addLedger({
+      id: `${idPrefix}-led-${dateStr}-leisure`,
+      startedAt: atMin(1230).toISOString(),
+      endedAt: atMin(1290).toISOString(),
+      event: leisure.event,
+      categoryId: leisureCategoryId,
+      note: leisure.note,
+      source: 'point',
+    });
+
+    // Workstation check-ins
+    if (!isToday || nowMinutes >= 720) {
+      workstationIntervals.push({
+        id: `${idPrefix}-ws-${dateStr}-am`,
+        date: dateStr,
+        startTime: atMin(530).toISOString(),
+        endTime: atMin(Math.min(720, nowMinutes)).toISOString(),
+        durationMinutes: Math.max(0, Math.min(720, nowMinutes) - 530),
+        location: locAm,
+        note: 'Morning desk',
+      });
+    }
+    if (!isToday || nowMinutes >= 850) {
+      workstationIntervals.push({
+        id: `${idPrefix}-ws-${dateStr}-pm`,
+        date: dateStr,
+        startTime: atMin(830).toISOString(),
+        endTime: atMin(Math.min(1070, nowMinutes)).toISOString(),
+        durationMinutes: Math.max(0, Math.min(1070, nowMinutes) - 830),
+        location: locPm,
+        note: 'Afternoon desk',
+      });
+    }
+
+    // Guarantee at least 1 focus session even right around 09:00-09:50
+    if (isToday && sessions.length === 0 && nowMinutes >= 540) {
+      const dur = Math.min(25, Math.max(15, nowMinutes - 515));
+      const endMin = Math.max(dur, nowMinutes - 2);
+      const startIso = atMin(endMin - dur).toISOString();
+      const endIso = atMin(endMin).toISOString();
+      const dInfo = pick(rng, DEMO_DUNGEON_POOL);
+      const rewardPick = pick(rng, DEMO_REWARD_CARDS);
+      const sessionId = `${idPrefix}-sess-${dateStr}-0`;
+      const note = pick(rng, dInfo.notes);
+      sessions.push({
+        id: sessionId,
+        dungeonId: dInfo.id,
+        duration: dur,
+        focusDuration: dur,
+        restDuration: 0,
+        distractions: { internal: 0, external: 0, unavoidable: 0 },
+        timestamp: endIso,
+        startTime: startIso,
+        endTime: endIso,
+        coinsEarned: dur,
+        xpEarned: dur,
+        rewardName: rewardPick.name,
+        rewardIcon: rewardPick.icon,
+        note,
+        period: 'morning',
+        assignedDateStr: dateStr,
+        tags: [...dInfo.tags],
+      });
+      ledgerEntries.push({
+        id: `${idPrefix}-led-${dateStr}-f0`,
+        settlementDate: dateStr,
+        startedAt: startIso,
+        endedAt: endIso,
+        event: dInfo.event,
+        categoryId: dInfo.categoryId,
+        tagId: dInfo.tagId,
+        dungeonId: dInfo.id,
+        note,
+        location: locAm,
+        source: 'countdown',
+        linkedSessionId: sessionId,
+        settledDungeonId: dInfo.id,
+        settledMinutes: dur,
+        settledCoins: dur,
+        settledXp: dur,
+      });
+      focusMinutes += dur;
+    }
+  }
+
+  const ratingPct = 78 + Math.floor(rng() * 19);
+  const dailyLog: DailyLog = {
+    title: pick(rng, DEMO_DAY_TITLES),
+    rating: Math.round(ratingPct / 2) / 10,
+    mood: pick(rng, DEMO_MOODS),
+    moodScore: ratingPct >= 88 ? 5 : 4,
+    sleepTime,
+    wakeTime,
+    sleepDurationMin: sleepMin,
+    reflection: pick(rng, DEMO_DAY_NOTES),
+  };
+
+  return { sessions, ledgerEntries, workstationIntervals, dailyLog, focusMinutes };
+}
+
+function buildDemoTodos(todayStr: string): TodayTodo[] {
+  return [
+    {
+      id: 'todo-1',
+      title: 'Run',
+      dungeonId: 'd-routine-run',
+      completed: true,
+      durationMinutes: 25,
+      date: todayStr,
+      source: 'routine',
+      tags: ['tag-fitness'],
+    },
+    {
+      id: 'todo-2',
+      title: 'Read',
+      dungeonId: 'd-routine-paper',
+      completed: true,
+      durationMinutes: 50,
+      date: todayStr,
+      source: 'routine',
+      tags: ['tag-reading'],
+    },
+    {
+      id: 'todo-3',
+      title: 'Lab',
+      dungeonId: 'd-thesis-p2-1',
+      completed: false,
+      durationMinutes: 50,
+      date: todayStr,
+      source: 'expedition',
+      tags: ['tag-research'],
+    },
+    {
+      id: 'todo-4',
+      title: 'Code',
+      dungeonId: 'd-rust-2',
+      completed: false,
+      durationMinutes: 25,
+      date: todayStr,
+      source: 'ddl',
+      tags: ['tag-coding'],
+    },
+    {
+      id: 'todo-5',
+      title: 'Draft',
+      dungeonId: 'd-thesis-p3',
+      completed: false,
+      durationMinutes: 25,
+      date: todayStr,
+      source: 'manual',
+      tags: ['tag-writing'],
+    },
+  ];
+}
+
+/**
+ * Simple showcase dataset for preview & testing.
+ * Every label, remark, reward, and note is intentionally <= 5 words,
+ * every single day in the 30-day window has Focus + Ledger + DailyLog data,
+ * and new days are auto-generated when the calendar advances.
+ */
+export function buildPreviewDemoData(
+  baseDate: Date = new Date(),
+  seedOffset: number = 0
+): PreviewDemoBundle {
   const now = baseDate;
   const todayStr = format(now, 'yyyy-MM-dd');
   const currentWeekStr = format(now, 'yyyy-' + Math.ceil(now.getDate() / 7));
   const currentMonthStr = format(now, 'yyyy-MM');
 
-  // 1. Tags — short 1-word labels mapped cleanly to default Ledger categories.
-  const tags: Tag[] = [
-    { id: 'tag-research', name: 'Thesis', color: 'indigo', categoryId: LEDGER_CAT_IDS.work },
-    { id: 'tag-coding', name: 'Code', color: 'sky', categoryId: LEDGER_CAT_IDS.study },
-    { id: 'tag-fitness', name: 'Run', color: 'teal', categoryId: LEDGER_CAT_IDS.life },
-    { id: 'tag-reading', name: 'Read', color: 'violet', categoryId: LEDGER_CAT_IDS.study },
-    { id: 'tag-writing', name: 'Write', color: 'amber', categoryId: LEDGER_CAT_IDS.work },
-    { id: 'tag-art', name: 'Art', color: 'rose', categoryId: LEDGER_CAT_IDS.leisure },
-    { id: 'tag-lang', name: 'English', color: 'cyan', categoryId: LEDGER_CAT_IDS.study },
-    { id: 'tag-archived', name: 'Old', color: 'fuchsia', categoryId: LEDGER_CAT_IDS.study, archived: true },
+  const ledgerInit = buildInitialLedgerDefaults(DEMO_TAGS);
+  const tags: Tag[] = ledgerInit.tags;
+  const ledgerCategories: LedgerCategory[] = ledgerInit.ledgerCategories;
+  const ledgerFavorites: LedgerFavorite[] = [
+    { id: 'fav-run', event: 'Run', categoryId: LEDGER_CAT_IDS.life, tagId: 'tag-fitness', dungeonId: 'd-routine-run' },
+    { id: 'fav-read', event: 'Read', categoryId: LEDGER_CAT_IDS.study, tagId: 'tag-reading', dungeonId: 'd-routine-paper' },
+    { id: 'fav-lab', event: 'Lab', categoryId: LEDGER_CAT_IDS.work, tagId: 'tag-research', dungeonId: 'd-thesis-p2-1' },
+    { id: 'fav-code', event: 'Code', categoryId: LEDGER_CAT_IDS.study, tagId: 'tag-coding', dungeonId: 'd-rust-2' },
+    { id: 'fav-write', event: 'Write', categoryId: LEDGER_CAT_IDS.work, tagId: 'tag-writing', dungeonId: 'd-thesis-p3' },
   ];
 
-  // 2. Major Goals (Active finalized, Active routine, Active unfinalized, Completed, Archived)
+  // Major goals (all <= 5 words)
   const majorDungeons: MajorDungeon[] = [
     {
       id: 'm-thesis',
       name: 'Thesis',
-      description: 'Cell assays, data, and draft due June',
+      description: 'Lab and draft',
       status: 'active',
       isFinalized: true,
       deadline: format(addDays(now, 14), 'yyyy-MM-dd'),
@@ -62,13 +692,12 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       rewards: [
         { type: 'coins', amount: 500 },
         { type: 'xp', amount: 800 },
-        { type: 'talentPoint', amount: 1 },
       ],
     },
     {
       id: 'm-routine',
       name: 'Daily',
-      description: 'Run, paper, vocab, and sketch',
+      description: 'Simple daily habits',
       status: 'active',
       isRoutine: true,
       routineType: 'daily',
@@ -80,8 +709,8 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'm-rust',
-      name: 'Backend',
-      description: 'Side-project API and export tools',
+      name: 'App',
+      description: 'Side project API',
       status: 'active',
       isFinalized: false,
       deadline: format(addDays(now, 21), 'yyyy-MM-dd'),
@@ -94,41 +723,37 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     {
       id: 'm-stat-completed',
       name: 'Midterm',
-      description: 'Pharmacology problem sets and review',
+      description: 'Past exam review',
       status: 'completed',
       isFinalized: true,
       completedAt: subDays(now, 5).toISOString(),
       tags: ['tag-research', 'tag-reading'],
-      rewards: [
-        { type: 'coins', amount: 350 },
-        { type: 'xp', amount: 500 },
-      ],
+      rewards: [{ type: 'coins', amount: 300 }],
     },
     {
       id: 'm-seminar-archived',
-      name: 'Last Term',
-      description: 'Genetics and botany notes archive',
+      name: 'Archive',
+      description: 'Old term notes',
       status: 'archived',
       isFinalized: true,
       completedAt: subDays(now, 24).toISOString(),
       tags: ['tag-archived'],
-      rewards: [{ type: 'coins', amount: 200 }],
+      rewards: [{ type: 'coins', amount: 100 }],
     },
   ];
 
-  // 3. Multi-Tier Sub-Dungeons (nested hierarchy, routines, open-ended, completed, archived)
+  // Sub-dungeons (all <= 5 words)
   const dungeons: Dungeon[] = [
-    // Under Thesis: Phase 1 folder + children
     {
       id: 'd-thesis-p1',
-      name: 'Phase 1: Prep',
-      description: 'Reproduce lab workflow end to end',
+      name: 'Prep',
+      description: 'Setup lab steps',
       targetMinutes: 350,
-      totalFocusTime: 275,
+      totalFocusTime: 250,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 150 }],
+      rewards: [{ type: 'coins', amount: 100 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-thesis',
@@ -136,18 +761,15 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p1-1',
-      name: 'Read 15 Papers',
-      description: 'Three-line summary per paper',
+      name: 'Papers',
+      description: 'Short paper notes',
       targetMinutes: 150,
       totalFocusTime: 150,
       completedAt: subDays(now, 4).toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [
-        { type: 'coins', amount: 100 },
-        { type: 'xp', amount: 150 },
-      ],
+      rewards: [{ type: 'coins', amount: 100 }],
       isLongTerm: true,
       status: 'completed',
       parentId: 'd-thesis-p1',
@@ -155,34 +777,30 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p1-2',
-      name: 'Pilot Assay',
-      description: 'Match baseline lab controls',
+      name: 'Pilot',
+      description: 'First test run',
       targetMinutes: 200,
-      totalFocusTime: 125,
+      totalFocusTime: 100,
       deadline: format(addDays(now, 3), 'yyyy-MM-dd'),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [
-        { type: 'coins', amount: 120 },
-        { type: 'xp', amount: 200 },
-      ],
+      rewards: [{ type: 'coins', amount: 100 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'd-thesis-p1',
       tags: ['tag-research'],
     },
-    // Under Thesis: Phase 2 folder + children
     {
       id: 'd-thesis-p2',
-      name: 'Phase 2: Lab',
-      description: 'Three clean biological replicates',
+      name: 'Lab',
+      description: 'Three clean runs',
       targetMinutes: 400,
       totalFocusTime: 150,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 200 }],
+      rewards: [{ type: 'coins', amount: 150 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-thesis',
@@ -190,15 +808,15 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p2-1',
-      name: 'Cell Batch #3',
-      description: 'Thaw cells the night before',
+      name: 'Batch',
+      description: 'Cell batch check',
       targetMinutes: 250,
       totalFocusTime: 100,
       deadline: format(addDays(now, 6), 'yyyy-MM-dd'),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 180 }],
+      rewards: [{ type: 'coins', amount: 120 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'd-thesis-p2',
@@ -206,52 +824,46 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-thesis-p2-2',
-      name: 'WB Bands',
-      description: 'Export band density ratios',
+      name: 'Plots',
+      description: 'Export chart ratios',
       targetMinutes: 150,
       totalFocusTime: 50,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 100 }],
+      rewards: [{ type: 'coins', amount: 80 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'd-thesis-p2',
       tags: ['tag-research'],
     },
-    // Direct leaf under Thesis
     {
       id: 'd-thesis-p3',
-      name: 'Draft Methods',
-      description: 'Fill template first, trim later',
+      name: 'Draft',
+      description: 'Write methods text',
       targetMinutes: 200,
       totalFocusTime: 75,
       deadline: format(addDays(now, 9), 'yyyy-MM-dd'),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [
-        { type: 'coins', amount: 150 },
-        { type: 'xp', amount: 250 },
-      ],
+      rewards: [{ type: 'coins', amount: 120 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-thesis',
       tags: ['tag-writing'],
     },
-
-    // Under Daily: daily & weekly routines
     {
       id: 'd-routine-run',
-      name: 'Morning Run',
-      description: '5 km easy pace',
+      name: 'Run',
+      description: '5 km easy run',
       targetMinutes: 25,
       totalFocusTime: 25,
-      completedAt: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 15).toISOString(),
+      completedAt: now.toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 50 }],
+      rewards: [{ type: 'coins', amount: 30 }],
       isLongTerm: true,
       status: 'completed',
       parentId: 'm-routine',
@@ -262,18 +874,15 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-routine-paper',
-      name: 'Daily Paper',
-      description: 'One paper, three key notes',
+      name: 'Read',
+      description: 'One short paper',
       targetMinutes: 50,
       totalFocusTime: 50,
-      completedAt: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 45).toISOString(),
+      completedAt: now.toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [
-        { type: 'coins', amount: 60 },
-        { type: 'xp', amount: 80 },
-      ],
+      rewards: [{ type: 'coins', amount: 40 }],
       isLongTerm: true,
       status: 'completed',
       parentId: 'm-routine',
@@ -284,14 +893,14 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-routine-lang',
-      name: 'Vocab Drill',
-      description: '25 min, phone out of reach',
+      name: 'Vocab',
+      description: '25 min cards',
       targetMinutes: 50,
       totalFocusTime: 25,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 45 }],
+      rewards: [{ type: 'coins', amount: 30 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-routine',
@@ -302,17 +911,14 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-routine-art',
-      name: 'Sketching',
-      description: 'Three figure studies a week',
+      name: 'Sketch',
+      description: 'Weekly draw practice',
       targetMinutes: 125,
       totalFocusTime: 75,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [
-        { type: 'coins', amount: 120 },
-        { type: 'text', amount: 1, rewardText: '30 min artbook break' },
-      ],
+      rewards: [{ type: 'text', amount: 1, rewardText: 'Art break' }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-routine',
@@ -321,19 +927,17 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       lastRoutineReset: currentWeekStr,
       tags: ['tag-art'],
     },
-
-    // Under Backend: Unfinalized Major Goal
     {
       id: 'd-rust-1',
-      name: 'API Setup',
-      description: 'Core endpoints up and tested',
+      name: 'API',
+      description: 'Core routes done',
       targetMinutes: 100,
       totalFocusTime: 100,
       completedAt: subDays(now, 2).toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 90 }],
+      rewards: [{ type: 'coins', amount: 80 }],
       isLongTerm: true,
       status: 'completed',
       parentId: 'm-rust',
@@ -341,18 +945,15 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-rust-2',
-      name: 'CSV Export',
-      description: 'Fix column widths and headers',
+      name: 'Export',
+      description: 'Fix CSV export',
       targetMinutes: 150,
       totalFocusTime: 75,
       deadline: format(addDays(now, 5), 'yyyy-MM-dd'),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [
-        { type: 'coins', amount: 140 },
-        { type: 'xp', amount: 220 },
-      ],
+      rewards: [{ type: 'coins', amount: 100 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-rust',
@@ -360,32 +961,30 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-rust-3',
-      name: 'Perf Tuning',
-      description: 'Profile slow queries as needed',
+      name: 'Speed',
+      description: 'Tune slow views',
       isOpenEnded: true,
-      totalFocusTime: 185,
+      totalFocusTime: 160,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 80 }],
+      rewards: [{ type: 'coins', amount: 60 }],
       isLongTerm: true,
       status: 'active',
       parentId: 'm-rust',
       tags: ['tag-coding'],
     },
-
-    // Under Midterm
     {
       id: 'd-stat-1',
-      name: 'Problem Sets',
-      description: 'Chapters 1-4 self-check',
+      name: 'Sets',
+      description: 'Problem sets done',
       targetMinutes: 150,
       totalFocusTime: 150,
       completedAt: subDays(now, 8).toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 120 }],
+      rewards: [{ type: 'coins', amount: 80 }],
       isLongTerm: true,
       status: 'completed',
       parentId: 'm-stat-completed',
@@ -393,50 +992,46 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
     {
       id: 'd-stat-2',
-      name: 'Concept Map',
-      description: 'Redraw pathways from memory',
+      name: 'Map',
+      description: 'Key topic map',
       targetMinutes: 150,
       totalFocusTime: 150,
       completedAt: subDays(now, 5).toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 140 }],
+      rewards: [{ type: 'coins', amount: 90 }],
       isLongTerm: true,
       status: 'completed',
       parentId: 'm-stat-completed',
-      tags: ['tag-reading', 'tag-research'],
+      tags: ['tag-reading'],
     },
-
-    // Under Last Term
     {
       id: 'd-arch-1',
-      name: 'Course Slides',
-      description: 'Final review deck archive',
+      name: 'Slides',
+      description: 'Old slide deck',
       targetMinutes: 100,
       totalFocusTime: 100,
       completedAt: subDays(now, 24).toISOString(),
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 80 }],
+      rewards: [{ type: 'coins', amount: 50 }],
       isLongTerm: true,
       status: 'archived',
       parentId: 'm-seminar-archived',
       tags: ['tag-archived'],
     },
-
-    // Standalone Tier (no parent)
     {
       id: 'd-standalone-review',
-      name: 'Weekly Notes',
-      description: 'Sort loose highlights and memos',
+      name: 'Review',
+      description: 'Sort weekly notes',
       targetMinutes: 50,
       totalFocusTime: 25,
       rewardCoins: 0,
       rewardXP: 0,
       rewardText: '',
-      rewards: [{ type: 'coins', amount: 60 }],
+      rewards: [{ type: 'coins', amount: 40 }],
       isLongTerm: true,
       status: 'active',
       isRoutine: true,
@@ -446,223 +1041,36 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     },
   ];
 
-  // 4. Generate 30 days of Study Sessions (including 5 sessions today & unbroken 14-day streak)
+  // Generate 30 consecutive days (no skipped days!)
   const history: StudySession[] = [];
-  const dungeonCycle: {
-    id: string;
-    tags: string[];
-    notes: string[];
-  }[] = [
-    {
-      id: 'd-routine-run',
-      tags: ['tag-fitness'],
-      notes: ['5 km easy pace, walked the last lap.', 'Track loop, light breeze today.', '10 min stretch after the run.'],
-    },
-    {
-      id: 'd-routine-paper',
-      tags: ['tag-reading', 'tag-research'],
-      notes: ['Autophagy review, wrote three takeaways.', 'Almost nodded off, finished the last page.', 'Logged method differences between two papers.'],
-    },
-    {
-      id: 'd-thesis-p2-1',
-      tags: ['tag-research'],
-      notes: ['Cells look healthy, refreshed media.', 'Recounted plates after a miscount.', 'Passaged batch #3 and double-checked labels.'],
-    },
-    {
-      id: 'd-thesis-p1-2',
-      tags: ['tag-research'],
-      notes: ['Re-ran assay with baseline settings.', 'Numbers slightly off, checking dilutions.', 'Copied exact timings into lab notebook.'],
-    },
-    {
-      id: 'd-rust-2',
-      tags: ['tag-coding'],
-      notes: ['Export runs, column widths still off.', 'Fixed mismatched field names.', 'Tracked down the UTF-8 BOM bug.'],
-    },
-    {
-      id: 'd-thesis-p3',
-      tags: ['tag-writing', 'tag-research'],
-      notes: ['Drafted two paragraphs, cut one.', 'Shortened figure captions.', 'Filled in the materials section.'],
-    },
-    {
-      id: 'd-routine-art',
-      tags: ['tag-art'],
-      notes: ['Three hand studies, still tricky.', 'Quick 10-minute gesture sheet.', 'Color study felt muddy, retry tomorrow.'],
-    },
-    {
-      id: 'd-routine-lang',
-      tags: ['tag-lang'],
-      notes: ['Reviewed 40 cards, missed 15.', 'Listening drill at 1.2x speed.', 'Cleared this week’s saved words.'],
-    },
-  ];
-
-  const rewardCardNames = [
-    { name: 'Study Gem', icon: 'Gem' },
-    { name: 'Tiny Scroll', icon: 'Scroll' },
-    { name: 'Copper Pouch', icon: 'Coins' },
-    { name: 'Small Wallet', icon: 'Wallet' },
-    { name: 'Coffee Bean', icon: 'Coffee' },
-    { name: 'Lucky Coin', icon: 'Coins' },
-  ];
+  const ledgerEntries: LedgerEntry[] = [];
+  const workstationLogs: Record<string, WorkstationInterval[]> = {};
+  const dailyLogs: Record<string, DailyLog> = {};
+  let todayFocusMinutes = 0;
 
   for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
-    // Skip a few days > 15 days ago so streak is cleanly 14 days
-    if (daysAgo === 15 || daysAgo === 21 || daysAgo === 26) continue;
-
     const dayDate = subDays(now, daysAgo);
     const dateStr = format(dayDate, 'yyyy-MM-dd');
+    const dayData = generateDemoDayBundle(dayDate, {
+      now,
+      seedOffset,
+      dayIndex: 29 - daysAgo,
+      idPrefix: 'demo',
+    });
 
-    // Number of sessions on this day (today = 5 sessions; recent days = 3 to 6 sessions)
-    const sessionsCount =
-      daysAgo === 0
-        ? 5
-        : daysAgo <= 6
-        ? 4 + (daysAgo % 3)
-        : 3 + ((daysAgo * 7) % 3);
-
-    const slotHours = [8, 10, 14, 16, 19, 21];
-
-    for (let sIdx = 0; sIdx < sessionsCount; sIdx++) {
-      const hour = slotHours[sIdx % slotHours.length];
-      const minute = (sIdx * 13 + daysAgo * 7) % 35;
-      const sessionTimestamp = new Date(
-        dayDate.getFullYear(),
-        dayDate.getMonth(),
-        dayDate.getDate(),
-        hour,
-        minute,
-        0
-      );
-
-      // Don't create future timestamps on today
-      if (daysAgo === 0 && sessionTimestamp.getTime() > now.getTime()) {
-        sessionTimestamp.setHours(Math.max(7, now.getHours() - (sessionsCount - sIdx)), 15, 0);
-      }
-
-      const dInfo = dungeonCycle[(daysAgo * 3 + sIdx) % dungeonCycle.length];
-      const focusDuration = sIdx === 2 && daysAgo % 2 === 0 ? 50 : 25;
-      const restDuration = focusDuration === 50 ? 10 : 5;
-      const duration = focusDuration + restDuration;
-      const coinsEarned = focusDuration;
-      const xpEarned = focusDuration === 50 ? 95 : 48;
-      const rewardPick = rewardCardNames[(daysAgo + sIdx) % rewardCardNames.length];
-      const period = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'night';
-
-      const endIso = sessionTimestamp.toISOString();
-      const startIso = new Date(sessionTimestamp.getTime() - focusDuration * 60_000).toISOString();
-
-      history.push({
-        id: `demo-sess-${daysAgo}-${sIdx}`,
-        dungeonId: dInfo.id,
-        duration,
-        focusDuration,
-        restDuration,
-        distractions: {
-          internal: (daysAgo + sIdx) % 4 === 0 ? 1 : 0,
-          external: (daysAgo + sIdx) % 7 === 0 ? 1 : 0,
-          unavoidable: (daysAgo + sIdx) % 11 === 0 ? 1 : 0,
-        },
-        timestamp: endIso,
-        startTime: startIso,
-        endTime: endIso,
-        coinsEarned,
-        xpEarned,
-        rewardName: rewardPick.name,
-        rewardIcon: rewardPick.icon,
-        note: dInfo.notes[(daysAgo + sIdx) % dInfo.notes.length],
-        period,
-        assignedDateStr: dateStr,
-        tags: dInfo.tags,
-      });
+    history.push(...dayData.sessions);
+    ledgerEntries.push(...dayData.ledgerEntries);
+    if (dayData.workstationIntervals.length > 0) {
+      workstationLogs[dateStr] = dayData.workstationIntervals;
     }
+    dailyLogs[dateStr] = dayData.dailyLog;
+    if (daysAgo === 0) todayFocusMinutes = dayData.focusMinutes;
   }
 
-  // Sort history newest-first
-  history.sort((a, b) => new Date(b.endTime || b.timestamp).getTime() - new Date(a.endTime || a.timestamp).getTime());
-
-  // 5. Workstation Check-in Logs (past 14 days across Lab / Library / Home)
-  const workstationLogs: Record<string, WorkstationInterval[]> = {};
-  const locations = ['Lab', 'Library', 'Home'];
-  for (let daysAgo = 13; daysAgo >= 0; daysAgo--) {
-    const d = subDays(now, daysAgo);
-    const dateStr = format(d, 'yyyy-MM-dd');
-    const morningStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 30);
-    const morningEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 15);
-    const afternoonStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 13, 45);
-    const afternoonEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 18, 5);
-
-    const loc1 = locations[daysAgo % locations.length];
-    const loc2 = locations[(daysAgo + 1) % locations.length];
-
-    workstationLogs[dateStr] = [
-      {
-        id: `ws-${daysAgo}-am`,
-        date: dateStr,
-        startTime: morningStart.toISOString(),
-        endTime: morningEnd.toISOString(),
-        durationMinutes: 225,
-        location: loc1,
-        note: `Morning block at ${loc1}`,
-      },
-      {
-        id: `ws-${daysAgo}-pm`,
-        date: dateStr,
-        startTime: afternoonStart.toISOString(),
-        endTime: afternoonEnd.toISOString(),
-        durationMinutes: 260,
-        location: loc2,
-        note: `Afternoon writing at ${loc2}`,
-      },
-    ];
-  }
-
-  // 6. Daily Logs (Sleep Tracker + Mood + Efficiency Rating + Markdown Journals)
-  const dailyLogs: Record<string, DailyLog> = {};
-  const moodPool = ['focused', 'productive', 'great', 'inspired', 'good'];
-  const journalTitles = [
-    'Sharp after morning run',
-    'Clean assay numbers',
-    'Sleepy reading session',
-    'CSV export works',
-    'Sketching night',
-    'Methods draft done',
-    'Low-energy day',
-  ];
-  const reflectionPool = [
-    'Ran 5 km early, showered, and got straight to work. Best morning this week.\n\nHad to recount plates once in the afternoon. Wrap up WB bands tomorrow.',
-    'Fell asleep over a long review paper and took a 20-minute nap.\n\nGot halfway through CSV export before dinner.',
-    'Light study day. Spent three hours sketching—still rough, but fun.\n\nCatch up on lab work tomorrow.',
-    'Full day in the lab and the replicates actually lined up.\n\nGrabbed dinner with roommates and crashed early.',
-    'Slept past the alarm until 9. Average pace, but finished the methods section.',
-  ];
-
-  for (let daysAgo = 13; daysAgo >= 0; daysAgo--) {
-    const d = subDays(now, daysAgo);
-    const dateStr = format(d, 'yyyy-MM-dd');
-    const sleepMin = 440 + ((daysAgo * 17) % 55); // 7h20m - 8h15m
-    const sleepH = 23;
-    const sleepM = (10 + daysAgo * 7) % 45;
-    const wakeTotalMin = (sleepH * 60 + sleepM + sleepMin) % (24 * 60);
-    const wakeH = Math.floor(wakeTotalMin / 60);
-    const wakeM = wakeTotalMin % 60;
-
-    const sleepTime = `${String(sleepH).padStart(2, '0')}:${String(sleepM).padStart(2, '0')}`;
-    const wakeTime = `${String(wakeH).padStart(2, '0')}:${String(wakeM).padStart(2, '0')}`;
-    const mood = moodPool[daysAgo % moodPool.length];
-    const ratingPct = 82 + ((daysAgo * 5) % 15);
-    const rating = Math.round(ratingPct / 2) / 10;
-    const title = journalTitles[daysAgo % journalTitles.length].trim();
-
-    dailyLogs[dateStr] = {
-      title,
-      rating,
-      mood,
-      moodScore: ratingPct >= 90 ? 5 : 4,
-      sleepTime,
-      wakeTime,
-      sleepDurationMin: sleepMin,
-      reflection: reflectionPool[daysAgo % reflectionPool.length],
-    };
-  }
+  history.sort(
+    (a, b) => new Date(b.endTime || b.timestamp).getTime() - new Date(a.endTime || a.timestamp).getTime()
+  );
+  const sortedLedger = sortLedgerEntries(ledgerEntries);
 
   const journalBookmarks = [
     todayStr,
@@ -670,219 +1078,132 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     format(subDays(now, 5), 'yyyy-MM-dd'),
   ];
 
-  // 7. Today's Todos
-  const todayTodos: TodayTodo[] = [
-    {
-      id: 'todo-1',
-      title: 'Morning Run',
-      dungeonId: 'd-routine-run',
-      completed: true,
-      durationMinutes: 30,
-      date: todayStr,
-      source: 'routine',
-      tags: ['tag-fitness'],
-    },
-    {
-      id: 'todo-2',
-      title: 'Daily Paper',
-      dungeonId: 'd-routine-paper',
-      completed: true,
-      durationMinutes: 50,
-      date: todayStr,
-      source: 'routine',
-      tags: ['tag-reading', 'tag-research'],
-    },
-    {
-      id: 'todo-3',
-      title: 'Cell Batch #3',
-      dungeonId: 'd-thesis-p2-1',
-      completed: true,
-      durationMinutes: 50,
-      date: todayStr,
-      source: 'expedition',
-      tags: ['tag-research'],
-    },
-    {
-      id: 'todo-4',
-      title: 'Pilot Assay',
-      dungeonId: 'd-thesis-p1-2',
-      completed: false,
-      durationMinutes: 50,
-      date: todayStr,
-      source: 'ddl',
-      tags: ['tag-research'],
-    },
-    {
-      id: 'todo-5',
-      title: 'Draft Methods',
-      dungeonId: 'd-thesis-p3',
-      completed: false,
-      durationMinutes: 30,
-      date: todayStr,
-      source: 'manual',
-      tags: ['tag-writing'],
-    },
-  ];
+  const todayTodos = buildDemoTodos(todayStr);
 
-  // 8. Reward History (Vault items: unredeemed coupons + redeemed treasures)
+  // Simple reward history (all <= 5 words)
   const rewardHistory: RewardHistoryItem[] = [
     {
       id: 'rh-1',
-      name: '5-Min Break Scroll',
+      name: 'Break Scroll',
       rarity: 'epic',
       source: 'Explore',
-      timestamp: new Date(now.getTime() - 1.5 * 3600 * 1000).toISOString(),
+      timestamp: new Date(now.getTime() - 3600 * 1000).toISOString(),
       type: 'text',
-      rewardText: 'Five guilt-free minutes off desk',
+      rewardText: '5 min break',
       redeemed: false,
-      note: 'Cell Batch #3',
+      note: 'Lab',
       sessionGoal: 50,
       sessionDuration: 50,
     },
     {
       id: 'rh-2',
-      name: 'Hotpot / Movie / Dessert',
+      name: 'Snack Pass',
       rarity: 'SR',
       color: 'purple',
       source: 'Gacha',
       timestamp: subDays(now, 1).toISOString(),
       type: 'text',
-      rewardText: 'Hotpot / Movie / Dessert',
+      rewardText: 'Favorite snack',
       redeemed: false,
     },
     {
       id: 'rh-3',
-      name: 'One Song Break',
+      name: 'Song Break',
       rarity: 'common',
       source: 'Explore',
       timestamp: subDays(now, 1).toISOString(),
       type: 'text',
-      rewardText: 'Finish one song before resuming',
+      rewardText: 'One song',
       redeemed: false,
-      note: 'Daily Paper',
+      note: 'Read',
       sessionGoal: 25,
       sessionDuration: 25,
     },
     {
       id: 'rh-4',
-      name: 'Pour-Over + Croissant',
+      name: 'Coffee',
       rarity: 'rare',
       source: 'Shop',
       timestamp: subDays(now, 2).toISOString(),
       type: 'text',
-      rewardText: 'Coffee run downstairs',
+      rewardText: 'Hot coffee',
       redeemed: false,
     },
     {
       id: 'rh-5',
-      name: 'B Prize: Desk Mat',
+      name: 'Desk Mat',
       rarity: 'B Prize',
       color: 'purple',
       source: 'Gacha',
       timestamp: subDays(now, 3).toISOString(),
       type: 'text',
-      rewardText: 'New desk mat or cushion',
+      rewardText: 'New desk mat',
       redeemed: true,
     },
     {
       id: 'rh-6',
-      name: 'Talent Shard',
-      rarity: 'legendary',
-      source: 'Explore',
-      timestamp: subDays(now, 4).toISOString(),
-      type: 'item',
-      amount: 1,
-      redeemed: true,
-      note: 'Read 15 Papers',
-    },
-    {
-      id: 'rh-7',
-      name: 'Streak Shield',
-      rarity: 'legendary',
-      source: 'Explore',
-      timestamp: subDays(now, 6).toISOString(),
-      type: 'item',
-      itemType: 'death_defying_medal',
-      amount: 1,
-      redeemed: true,
-    },
-    {
-      id: 'rh-8',
       name: 'Movie Night',
       rarity: 'common',
       source: 'Shop',
-      timestamp: subDays(now, 7).toISOString(),
+      timestamp: subDays(now, 5).toISOString(),
       type: 'text',
-      rewardText: 'Full evening off from thesis',
+      rewardText: 'Watch one movie',
       redeemed: true,
     },
   ];
 
-  // 9. Transaction History
+  // Simple transactions (all <= 5 words)
   const transactionHistory: Transaction[] = [
     {
       id: 'tx-1',
       timestamp: new Date(now.getTime() - 45 * 60 * 1000).toISOString(),
       type: 'coins',
       amount: 50,
-      reason: 'Focus session completed',
+      reason: 'Focus done',
     },
     {
       id: 'tx-2',
       timestamp: new Date(now.getTime() - 45 * 60 * 1000).toISOString(),
       type: 'xp',
-      amount: 95,
-      reason: 'Focus session completed',
+      amount: 90,
+      reason: 'Focus done',
     },
     {
       id: 'tx-3',
-      timestamp: new Date(now.getTime() - 3 * 3600 * 1000).toISOString(),
-      type: 'coins',
-      amount: 60,
-      reason: 'Completed: Daily Paper',
-    },
-    {
-      id: 'tx-4',
       timestamp: subDays(now, 1).toISOString(),
       type: 'coins',
       amount: -100,
-      reason: 'Gacha: Standard',
+      reason: 'Gacha pull',
     },
     {
-      id: 'tx-5',
+      id: 'tx-4',
       timestamp: subDays(now, 2).toISOString(),
       type: 'coins',
       amount: -180,
-      reason: 'Shop: Pour-Over + Croissant',
-    },
-    {
-      id: 'tx-6',
-      timestamp: subDays(now, 4).toISOString(),
-      type: 'coins',
-      amount: 100,
-      reason: 'Completed: Read 15 Papers',
+      reason: 'Bought coffee',
     },
   ];
 
-  // 10. Pending Reward Chest (1 chest ready to open on Explore view)
-  const pendingRewardChest = [
-    {
-      session: history[0],
-      choices: [
-        INITIAL_REWARD_POOL[7], // Tiny Scroll (rare, 30 XP)
-        INITIAL_REWARD_POOL[9], // Small Wallet (epic, 5 Gold Coins)
-        INITIAL_REWARD_POOL[12], // Talent Shard (legendary)
-        INITIAL_REWARD_POOL[11], // Five-Minute Scroll (epic)
-      ],
-    },
-  ];
+  const pendingRewardChest =
+    history.length > 0
+      ? [
+          {
+            session: history[0],
+            choices: [
+              INITIAL_REWARD_POOL[7],
+              INITIAL_REWARD_POOL[9],
+              INITIAL_REWARD_POOL[12],
+              INITIAL_REWARD_POOL[11],
+            ],
+          },
+        ]
+      : [];
 
-  // 11. Fellowship / Guild Preview Data
   const lastTeamData = {
     team: {
       id: 'GUILD-ASTRAL-01',
-      name: 'Astral Vanguard',
-      description: 'Grad students & builders checking in daily.',
+      name: 'Study Club',
+      description: 'Daily focus group',
       createdAt: subDays(now, 30).getTime(),
       myUserId: 'demo-scholar-aria',
       config: {
@@ -890,18 +1211,18 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         targetType: 'weekly_time',
         targetValue: 3600,
         rewardType: 'text',
-        rewardContent: 'Weekend hotpot & board games',
+        rewardContent: 'Team dinner',
         joinRule: 'direct',
         resetTime: '04:00',
       },
       members: [
         {
           userId: 'demo-scholar-aria',
-          uniqueId: 'ID-ARIA7',
-          name: 'Archmage Aria',
+          uniqueId: DEMO_USER_UNIQUE_ID,
+          name: 'Aria',
           avatar: 'wizard',
-          title: 'Grand Chronomancer',
-          bio: 'Thesis & daily 5k.',
+          title: 'Scholar',
+          bio: 'Thesis and run.',
           level: 42,
           joinedAt: subDays(now, 30).getTime(),
           totalFocusTime: 4280,
@@ -913,10 +1234,10 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         {
           userId: 'demo-scholar-kaelen',
           uniqueId: 'ID-KAEL2',
-          name: 'Sir Kaelen',
+          name: 'Kaelen',
           avatar: 'knight',
-          title: 'Iron Vanguard',
-          bio: 'Backend dev & weekend gamer.',
+          title: 'Builder',
+          bio: 'Code and games.',
           level: 38,
           joinedAt: subDays(now, 28).getTime(),
           totalFocusTime: 3890,
@@ -928,10 +1249,10 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
         {
           userId: 'demo-scholar-lyra',
           uniqueId: 'ID-LYRA9',
-          name: 'Lyra the Scribe',
+          name: 'Lyra',
           avatar: 'sage',
-          title: 'Lorekeeper',
-          bio: 'Neuroscience & sketching.',
+          title: 'Reader',
+          bio: 'Papers and art.',
           level: 35,
           joinedAt: subDays(now, 25).getTime(),
           totalFocusTime: 3420,
@@ -940,87 +1261,56 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           isCaptain: false,
           lastActive: now.getTime() - 2 * 3600 * 1000,
         },
-        {
-          userId: 'demo-scholar-orion',
-          uniqueId: 'ID-ORIO4',
-          name: 'Orion Vance',
-          avatar: 'alchemist',
-          title: 'Arcane Alchemist',
-          bio: 'Stats & pour-over coffee.',
-          level: 31,
-          joinedAt: subDays(now, 19).getTime(),
-          totalFocusTime: 2760,
-          cycleFocusTime: 620,
-          cycleKey: currentWeekStr,
-          isCaptain: false,
-          lastActive: now.getTime() - 4 * 3600 * 1000,
-        },
       ],
     },
     messages: [
       {
         id: 'tm-1',
         userId: 'demo-scholar-kaelen',
-        name: 'Sir Kaelen',
+        name: 'Kaelen',
         avatar: 'knight',
-        content: 'Finished three blocks—CSV export finally passes.',
+        content: 'Three blocks done.',
         timestamp: now.getTime() - 2 * 3600 * 1000,
       },
       {
         id: 'tm-2',
         userId: 'demo-scholar-aria',
-        name: 'Archmage Aria',
+        name: 'Aria',
         avatar: 'wizard',
-        content: 'Replicates lined up today! Heading to the lab after lunch.',
+        content: 'Good work today.',
         timestamp: now.getTime() - 95 * 60 * 1000,
-      },
-      {
-        id: 'tm-3',
-        userId: 'demo-scholar-lyra',
-        name: 'Lyra the Scribe',
-        avatar: 'sage',
-        content: 'Only 40 min left for our weekly goal—who takes the anchor leg?',
-        timestamp: now.getTime() - 40 * 60 * 1000,
       },
     ],
     events: [
       {
         id: 'te-1',
         type: 'focus',
-        content: 'Archmage Aria completed 50 min focus (+50m this week)',
+        content: 'Aria finished 50m',
         timestamp: now.getTime() - 45 * 60 * 1000,
       },
       {
         id: 'te-2',
         type: 'focus',
-        content: 'Sir Kaelen completed 25 min focus (+25m this week)',
+        content: 'Kaelen finished 25m',
         timestamp: now.getTime() - 110 * 60 * 1000,
-      },
-      {
-        id: 'te-3',
-        type: 'focus',
-        content: 'Lyra the Scribe completed 50 min focus (+50m this week)',
-        timestamp: now.getTime() - 3 * 3600 * 1000,
       },
     ],
   };
 
-  // 12. Sage AI Conversations
   const sageConversations = [
     {
       id: 'sage-conv-1',
-      title: 'Weekly Schedule',
+      title: 'Plan',
       updatedAt: now.getTime() - 3 * 3600 * 1000,
       messages: [
         {
           role: 'user' as const,
-          content: 'Methods draft is due this week and I still need one more cell batch. How should I split my days?',
+          content: 'Split lab and writing.',
           timestamp: now.getTime() - 3.2 * 3600 * 1000,
         },
         {
           role: 'assistant' as const,
-          content:
-            'Keep mornings for bench work and afternoons for writing:\n\n- **08:30–11:30 Lab**: Run cell batch #3 while timing is strict.\n- **14:00–16:00 Write**: Fill the materials & methods template without waiting for final plots.\n- **Evenings**: Keep light—vocab or sketching instead of heavy drafting.',
+          content: 'Lab mornings, write afternoons.',
           timestamp: now.getTime() - 3.1 * 3600 * 1000,
         },
       ],
@@ -1040,18 +1330,18 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     rewardHistory,
     transactionHistory,
     lastStudyDate: todayStr,
-    streak: 14,
-    dailyFocusMinutes: 150,
+    streak: 30,
+    dailyFocusMinutes: todayFocusMinutes,
     lastDailyReset: todayStr,
     lastWeeklyReset: currentWeekStr,
     lastMonthlyReset: currentMonthStr,
-    patchedDays: [format(subDays(now, 9), 'yyyy-MM-dd')],
+    patchedDays: [],
     dailyRerollUsed: false,
     inventory: ['coffee_bean', 'bookmark'],
-    userName: 'Archmage Aria',
-    userUniqueId: 'ID-ARIA7',
-    userTitle: 'Grand Chronomancer',
-    userBio: 'Thesis, running, sketching.',
+    userName: 'Aria',
+    userUniqueId: DEMO_USER_UNIQUE_ID,
+    userTitle: 'Scholar',
+    userBio: 'Simple demo profile',
     userAvatar: 'wizard',
     todayTodos,
     devModeEnabled: false,
@@ -1090,19 +1380,13 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     reflectionTemplates: [
       {
         id: 'preset-1',
-        name: 'Daily Review',
-        content: '### Done Today\n- \n\n### Friction\n- \n\n### Tomorrow\n- ',
+        name: 'Daily',
+        content: '### Done\n- \n\n### Next\n- ',
       },
       {
         id: 'preset-2',
-        name: '3-2-1',
-        content:
-          '### 3 Wins\n1. \n2. \n3. \n\n### 2 Takeaways\n1. \n2. \n\n### 1 Focus Tomorrow\n1. ',
-      },
-      {
-        id: 'preset-3',
-        name: 'KISS Retro',
-        content: '### Keep\n- \n\n### Improve\n- \n\n### Stop\n- \n\n### Start\n- ',
+        name: 'Simple',
+        content: '### Good\n- \n\n### Fix\n- ',
       },
     ],
     autoLoadTemplateId: 'preset-1',
@@ -1111,41 +1395,16 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     rewardPool: INITIAL_REWARD_POOL,
     pendingRewardChest,
     shopItems: [
-      {
-        id: 'shop-1',
-        name: 'Pour-Over + Croissant',
-        price: 180,
-        description: 'Coffee run downstairs',
-      },
-      {
-        id: 'shop-2',
-        name: 'Movie / Anime Night',
-        price: 500,
-        description: 'One evening off from thesis',
-      },
-      {
-        id: 'shop-3',
-        name: 'Artbook / Paperback',
-        price: 1200,
-        description: 'Pick one off the wishlist',
-      },
-      {
-        id: 'shop-4',
-        name: 'New Keycap Set',
-        price: 2500,
-        description: 'Fresh desk feel',
-      },
-      {
-        id: 'shop-5',
-        name: 'Weekend Getaway',
-        price: 8000,
-        description: 'Two days, no laptop',
-      },
+      { id: 'shop-1', name: 'Coffee', price: 180, description: 'Hot drink' },
+      { id: 'shop-2', name: 'Movie Night', price: 500, description: 'One film' },
+      { id: 'shop-3', name: 'Book', price: 1200, description: 'New book' },
+      { id: 'shop-4', name: 'Desk Gear', price: 2500, description: 'Tidy upgrade' },
+      { id: 'shop-5', name: 'Day Trip', price: 8000, description: 'Weekend off' },
     ],
     gachaPools: [
       {
         id: 'standard_gacha',
-        name: 'Standard Pool',
+        name: 'Standard',
         type: 'gacha',
         cost: 100,
         rarities: [
@@ -1154,22 +1413,22 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
           { id: 'R', name: 'R', color: 'blue', weight: 80, rarityValue: 3 },
         ],
         items: [
-          { rarity: 'SSR', name: 'Lego / New Gear / Weekend Trip', rarityValue: 5 },
-          { rarity: 'SR', name: 'Hotpot / Movie / Dessert', rarityValue: 4 },
-          { rarity: 'R', name: '1h Gaming / 15m Nap / Snack', rarityValue: 3 },
+          { rarity: 'SSR', name: 'Weekend Trip', rarityValue: 5 },
+          { rarity: 'SR', name: 'Nice Dinner', rarityValue: 4 },
+          { rarity: 'R', name: 'Short Nap', rarityValue: 3 },
         ],
       },
       {
         id: 'ichiban_1',
-        name: 'Ichiban Kuji',
+        name: 'Prize Draw',
         type: 'ichiban',
         cost: 50,
         items: [
-          { rarity: 'A Prize', name: 'Figure / Artbook', count: 1, initialCount: 1, color: 'amber', rarityValue: 5 },
-          { rarity: 'B Prize', name: 'Desk Mat / Cushion', count: 1, initialCount: 2, color: 'purple', rarityValue: 4 },
-          { rarity: 'C Prize', name: 'Tea Tin / Standee', count: 4, initialCount: 5, color: 'blue', rarityValue: 3 },
-          { rarity: 'D Prize', name: '30m Gaming Pass', count: 9, initialCount: 12, color: 'emerald', rarityValue: 2 },
-          { rarity: 'LastOne', name: 'ANC Headphones', count: 1, initialCount: 1, color: 'rose', rarityValue: 6 },
+          { rarity: 'A Prize', name: 'Artbook', count: 1, initialCount: 1, color: 'amber', rarityValue: 5 },
+          { rarity: 'B Prize', name: 'Desk Mat', count: 1, initialCount: 2, color: 'purple', rarityValue: 4 },
+          { rarity: 'C Prize', name: 'Tea Tin', count: 4, initialCount: 5, color: 'blue', rarityValue: 3 },
+          { rarity: 'D Prize', name: 'Game Pass', count: 9, initialCount: 12, color: 'emerald', rarityValue: 2 },
+          { rarity: 'LastOne', name: 'Headphones', count: 1, initialCount: 1, color: 'rose', rarityValue: 6 },
         ],
       },
     ],
@@ -1178,7 +1437,7 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
     sagePrompts: DEFAULT_SAGE_PROMPTS,
     sageConversations,
     activeSageConversationId: 'sage-conv-1',
-    workstationLocations: ['Lab', 'Library', 'Home'],
+    workstationLocations: [...DEMO_LOCATIONS],
     workstationLogs,
     dailyProgressGoal: 200,
     useSameDailyProgressGoalEveryDay: true,
@@ -1194,6 +1453,10 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
       yAxisMaxMode: 'dynamic',
     },
     tags,
+    ledgerCategories,
+    ledgerEntries: sortedLedger,
+    ledgerFavorites,
+    ledgerDefaultsSeeded: true,
     lastTeamData,
     account: null,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1202,7 +1465,161 @@ export function buildPreviewDemoData(baseDate: Date = new Date()): PreviewDemoBu
   return { state, dungeons, majorDungeons };
 }
 
-export function loadPreviewDemoDataIntoStorage(): void {
+/**
+ * If the active local save is the preview demo dataset and the calendar has
+ * moved to a newer day since the last generation, automatically appends fresh
+ * simple data (Focus + Ledger + Workstation + DailyLog) for each missing day.
+ */
+export function ensureDemoDataUpToDate(
+  now: Date = new Date(),
+  storage: Storage | null = typeof window !== 'undefined' ? window.localStorage : null
+): boolean {
+  if (!storage) return false;
+  const raw = storage.getItem('scholars_dungeon_state');
+  if (!raw) return false;
+
+  try {
+    const parsed = JSON.parse(raw) as AppState;
+    if (!isDemoStateActive(parsed)) return false;
+
+    const todayStr = format(now, 'yyyy-MM-dd');
+    const lastDateStr = storage.getItem(DEMO_LAST_DATE_KEY) || parsed.lastStudyDate || '';
+    if (lastDateStr === todayStr) return false;
+
+    let startGap = 1;
+    if (lastDateStr && /^\d{4}-\d{2}-\d{2}$/.test(lastDateStr)) {
+      const diff = differenceInCalendarDays(now, parseISO(lastDateStr));
+      if (diff <= 0) return false;
+      startGap = Math.min(diff, 30);
+    } else {
+      startGap = 1;
+    }
+
+    const existingHistory = Array.isArray(parsed.history) ? parsed.history : [];
+    const existingLedger = Array.isArray(parsed.ledgerEntries) ? parsed.ledgerEntries : [];
+    const existingWs = parsed.workstationLogs ? { ...parsed.workstationLogs } : {};
+    const existingDaily = parsed.dailyLogs ? { ...parsed.dailyLogs } : {};
+
+    const newSessions: StudySession[] = [];
+    const newLedger: LedgerEntry[] = [];
+    const generatedDates = new Set<string>();
+    let todayFocus = parsed.dailyFocusMinutes || 0;
+
+    for (let daysAgo = startGap - 1; daysAgo >= 0; daysAgo--) {
+      const dayDate = subDays(now, daysAgo);
+      const dateStr = format(dayDate, 'yyyy-MM-dd');
+      const hasSessions = existingHistory.some((s) => s.assignedDateStr === dateStr);
+      const hasLedger = existingLedger.some((e) => e.settlementDate === dateStr);
+      if (hasSessions && hasLedger) continue;
+
+      const dayBundle = generateDemoDayBundle(dayDate, {
+        now,
+        seedOffset: now.getTime() % 1000,
+        dayIndex: startGap - daysAgo,
+        idPrefix: 'demo-auto',
+      });
+      generatedDates.add(dateStr);
+      if (!hasSessions) newSessions.push(...dayBundle.sessions);
+      if (!hasLedger) newLedger.push(...dayBundle.ledgerEntries);
+      if (!existingWs[dateStr] && dayBundle.workstationIntervals.length > 0) {
+        existingWs[dateStr] = dayBundle.workstationIntervals;
+      }
+      if (!existingDaily[dateStr]) {
+        existingDaily[dateStr] = dayBundle.dailyLog;
+      }
+      if (daysAgo === 0) todayFocus = dayBundle.focusMinutes;
+    }
+
+    if (newSessions.length === 0 && newLedger.length === 0) {
+      storage.setItem(DEMO_LAST_DATE_KEY, todayStr);
+      return false;
+    }
+
+    const mergedHistory = [...newSessions, ...existingHistory].sort(
+      (a, b) => new Date(b.endTime || b.timestamp).getTime() - new Date(a.endTime || a.timestamp).getTime()
+    );
+    const mergedLedger = sortLedgerEntries([...existingLedger, ...newLedger]);
+    const extraCoins = newSessions.reduce((sum, s) => sum + (s.coinsEarned || 0), 0);
+    const extraXp = newSessions.reduce((sum, s) => sum + (s.xpEarned || 0), 0);
+
+    const updatedState: AppState = {
+      ...parsed,
+      history: mergedHistory,
+      ledgerEntries: mergedLedger,
+      workstationLogs: existingWs,
+      dailyLogs: existingDaily,
+      coins: (parsed.coins || 0) + extraCoins,
+      xp: (parsed.xp || 0) + extraXp,
+      lastStudyDate: todayStr,
+      lastDailyReset: todayStr,
+      dailyFocusMinutes: todayFocus,
+      streak: (parsed.streak || 0) + Math.min(generatedDates.size, startGap),
+      todayTodos: buildDemoTodos(todayStr),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    };
+
+    storage.setItem('scholars_dungeon_state', JSON.stringify(updatedState));
+    storage.setItem(DEMO_LAST_DATE_KEY, todayStr);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Replaces today's generated demo records with a freshly randomized day bundle
+ * (useful from the Developer Panel).
+ */
+export function regenerateTodayDemoData(now: Date = new Date()): boolean {
+  const raw = localStorage.getItem('scholars_dungeon_state');
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as AppState;
+    if (!isDemoStateActive(parsed)) return false;
+
+    const todayStr = format(now, 'yyyy-MM-dd');
+    const seedOffset = Math.floor(Math.random() * 1_000_000);
+    const dayBundle = generateDemoDayBundle(now, {
+      now,
+      seedOffset,
+      dayIndex: now.getDate(),
+      idPrefix: `demo-r${seedOffset % 9999}`,
+    });
+
+    const filteredHistory = (parsed.history || []).filter((s) => s.assignedDateStr !== todayStr);
+    const filteredLedger = (parsed.ledgerEntries || []).filter((e) => e.settlementDate !== todayStr);
+    const nextWs = { ...(parsed.workstationLogs || {}) };
+    if (dayBundle.workstationIntervals.length > 0) {
+      nextWs[todayStr] = dayBundle.workstationIntervals;
+    } else {
+      delete nextWs[todayStr];
+    }
+    const nextDaily = { ...(parsed.dailyLogs || {}), [todayStr]: dayBundle.dailyLog };
+
+    const updatedState: AppState = {
+      ...parsed,
+      history: [...dayBundle.sessions, ...filteredHistory].sort(
+        (a, b) => new Date(b.endTime || b.timestamp).getTime() - new Date(a.endTime || a.timestamp).getTime()
+      ),
+      ledgerEntries: sortLedgerEntries([...filteredLedger, ...dayBundle.ledgerEntries]),
+      workstationLogs: nextWs,
+      dailyLogs: nextDaily,
+      lastStudyDate: todayStr,
+      lastDailyReset: todayStr,
+      dailyFocusMinutes: dayBundle.focusMinutes,
+      todayTodos: buildDemoTodos(todayStr),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    };
+
+    localStorage.setItem('scholars_dungeon_state', JSON.stringify(updatedState));
+    localStorage.setItem(DEMO_LAST_DATE_KEY, todayStr);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadPreviewDemoDataIntoStorage(seedOffset: number = 0): void {
   const existingMain = localStorage.getItem('scholars_dungeon_state');
   const existingDungeons = localStorage.getItem('scholars_dungeon_state_dungeons');
   const existingMajors = localStorage.getItem('scholars_dungeon_state_major_dungeons');
@@ -1211,7 +1628,7 @@ export function loadPreviewDemoDataIntoStorage(): void {
   if (existingMain && !localStorage.getItem(PRE_DEMO_BACKUP_KEY)) {
     try {
       const parsed = JSON.parse(existingMain);
-      if (parsed?.userUniqueId !== 'ID-ARIA7') {
+      if (parsed?.userUniqueId !== DEMO_USER_UNIQUE_ID) {
         localStorage.setItem(
           PRE_DEMO_BACKUP_KEY,
           JSON.stringify({
@@ -1226,13 +1643,15 @@ export function loadPreviewDemoDataIntoStorage(): void {
     }
   }
 
-  const demo = buildPreviewDemoData(new Date());
+  const now = new Date();
+  const todayStr = format(now, 'yyyy-MM-dd');
+  const demo = buildPreviewDemoData(now, seedOffset);
   localStorage.setItem('scholars_dungeon_state', JSON.stringify(demo.state));
   localStorage.setItem('scholars_dungeon_state_dungeons', JSON.stringify(demo.dungeons));
   localStorage.setItem('scholars_dungeon_state_major_dungeons', JSON.stringify(demo.majorDungeons));
-  // Clear any cached header stopwatch event name so the new concise demo loads cleanly
   localStorage.removeItem('timer_stopwatch_state');
   localStorage.setItem(DEMO_SEEDED_FLAG_KEY, 'true');
+  localStorage.setItem(DEMO_LAST_DATE_KEY, todayStr);
 }
 
 export function restorePreDemoBackupFromStorage(): boolean {
@@ -1245,6 +1664,7 @@ export function restorePreDemoBackupFromStorage(): boolean {
       localStorage.setItem('scholars_dungeon_state_dungeons', backup.dungeons || '[]');
       localStorage.setItem('scholars_dungeon_state_major_dungeons', backup.majorDungeons || '[]');
       localStorage.removeItem(PRE_DEMO_BACKUP_KEY);
+      localStorage.removeItem(DEMO_LAST_DATE_KEY);
       return true;
     }
   } catch {
@@ -1259,13 +1679,7 @@ export function downloadPreviewDemoJsonFile(): void {
     ...demo.state,
     dungeons: demo.dungeons,
     majorDungeons: demo.majorDungeons,
+    exportDate: new Date().toISOString(),
   };
-  const dataStr =
-    'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(exportPayload, null, 2));
-  const downloadAnchorNode = document.createElement('a');
-  downloadAnchorNode.setAttribute('href', dataStr);
-  downloadAnchorNode.setAttribute('download', 'scholars_dungeon_preview_demo.json');
-  document.body.appendChild(downloadAnchorNode);
-  downloadAnchorNode.click();
-  downloadAnchorNode.remove();
+  downloadJsonBackup(exportPayload, 'scholars_dungeon_preview_demo.json');
 }

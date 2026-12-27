@@ -235,7 +235,7 @@ export const EditSessionModal: React.FC<EditSessionModalProps> = ({
 
   return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 backdrop-blur-md m-0 p-0">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 m-0 p-0">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

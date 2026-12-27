@@ -80,11 +80,11 @@ export const WorkstationStatusChip: React.FC<WorkstationStatusChipProps> = ({
   // Open check-in menu automatically when prompted by a newly started timer
   const effectiveMenuOpen = isMenuOpen || (promptOpen && !active);
 
-  // Only tick while a session is running or menu is open; the daily total is static otherwise.
+  // Only tick while a session is running or menu is open; totals are minute-precision so 15s suffices.
   useEffect(() => {
     if (!active && !effectiveMenuOpen) return;
     setNow(new Date());
-    const timer = setInterval(() => setNow(new Date()), 1000);
+    const timer = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(timer);
   }, [active, effectiveMenuOpen]);
 

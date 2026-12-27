@@ -406,7 +406,7 @@ export const RoutineCellEditor = ({
     <div
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className="shared-popover-content animate-popover-enter bg-slate-900/95 backdrop-blur-md border border-slate-700/50 shadow-xl shadow-indigo-500/10 rounded-xl p-3.5 flex flex-col gap-3 w-[320px] max-w-[calc(100vw-24px)] pointer-events-auto"
+      className="shared-popover-content animate-popover-enter bg-slate-900 border border-slate-700/50 shadow-xl shadow-indigo-500/10 rounded-xl p-3.5 flex flex-col gap-3 w-[320px] max-w-[calc(100vw-24px)] pointer-events-auto"
     >
       <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2">
         <div className="min-w-0">

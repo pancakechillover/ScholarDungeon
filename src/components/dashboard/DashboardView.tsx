@@ -979,7 +979,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 md:p-4 bg-slate-950/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 md:p-4 bg-slate-950/80">
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -997,7 +997,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSidebarOpen(false)}
-              className="absolute inset-0 z-25 bg-slate-950/60 backdrop-blur-xs md:hidden"
+              className="absolute inset-0 z-25 bg-slate-950/60 md:hidden"
             />
           )}
         </AnimatePresence>

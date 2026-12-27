@@ -107,7 +107,7 @@ export const WorkstationTimeoutModal: React.FC<WorkstationTimeoutModalProps> = (
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onDismiss}
-          className="fixed inset-0 bg-slate-950/80 backdrop-blur-md"
+          className="fixed inset-0 bg-slate-950/80"
         />
 
         {/* Modal Window */}

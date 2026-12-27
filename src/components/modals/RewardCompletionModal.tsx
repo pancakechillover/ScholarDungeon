@@ -18,7 +18,7 @@ export const RewardCompletionModal: React.FC<RewardCompletionModalProps> = ({ re
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl">
+      <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/90">
         <motion.div
           initial={{ scale: 0.5, opacity: 0, rotate: -5 }}
           animate={{ scale: 1, opacity: 1, rotate: 0 }}

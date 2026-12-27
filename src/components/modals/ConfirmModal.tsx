@@ -36,7 +36,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm shadow-2xl"
+            className="fixed inset-0 bg-slate-950/80 shadow-2xl"
           />
           
           <motion.div

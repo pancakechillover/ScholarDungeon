@@ -417,7 +417,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="absolute inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md text-center overflow-hidden"
+            className="absolute inset-0 z-50 flex flex-col bg-slate-950/95 text-center overflow-hidden"
           >
             {/* Mode 1: Standard Mode (height > 240px) */}
             <div className="pip-overlay-standard flex-col h-full w-full p-3 justify-between">
@@ -565,7 +565,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="absolute inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md text-center overflow-hidden"
+            className="absolute inset-0 z-50 flex flex-col bg-slate-950/95 text-center overflow-hidden"
           >
             {/* Mode 1: Standard Mode (height > 240px) */}
             <div className="pip-overlay-standard flex-col h-full w-full p-3 items-center justify-center space-y-2">
@@ -640,7 +640,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 1.05 }}
-            className="absolute inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md text-center overflow-hidden"
+            className="absolute inset-0 z-50 flex flex-col bg-slate-950/95 text-center overflow-hidden"
           >
             {/* Mode 1: Standard Mode (height > 240px) */}
             <div className="pip-overlay-standard flex-col h-full w-full p-4 items-center justify-center space-y-4">

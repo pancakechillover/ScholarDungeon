@@ -1095,3 +1095,69 @@ svg:focus {
     transform: translateY(0);
   }
 }
+
+/* Ledger Calendar blocks: theme-adaptive low-saturation tinted surfaces (Notion/Apple Calendar style) */
+.cal-block {
+  background-color: var(--cal-bg);
+  border-color: var(--cal-border);
+  color: var(--cal-fg);
+  box-shadow: inset 3px 0 0 var(--cal-rail);
+}
+
+.cal-block:hover {
+  filter: brightness(1.09);
+}
+
+.cal-block-selected {
+  box-shadow: inset 3px 0 0 var(--cal-rail), 0 0 0 1.5px var(--cal-rail);
+}
+
+.cal-block-live {
+  border-style: dashed;
+  box-shadow: inset 3px 0 0 var(--cal-rail), 0 0 0 1px var(--cal-rail);
+}
+
+.cal-block-chip {
+  background-color: rgba(0, 0, 0, 0.24);
+  color: var(--cal-fg);
+}
+
+.cal-block-chip:hover {
+  background-color: rgba(0, 0, 0, 0.4);
+}
+
+/* Dark theme calendar block tones (velvety low-saturation tint + luminous matching ink) */
+.cal-tone-teal    { --cal-bg: #182e28; --cal-border: #26473d; --cal-rail: #4fa385; --cal-fg: #d9f2e8; }
+.cal-tone-sky     { --cal-bg: #1a2a3e; --cal-border: #2a4361; --cal-rail: #5e8fc7; --cal-fg: #dceafa; }
+.cal-tone-rose    { --cal-bg: #331e25; --cal-border: #52303b; --cal-rail: #c96f82; --cal-fg: #f7dde2; }
+.cal-tone-amber   { --cal-bg: #312619; --cal-border: #4f3e28; --cal-rail: #c7964a; --cal-fg: #f5e7cf; }
+.cal-tone-cyan    { --cal-bg: #33221a; --cal-border: #52372a; --cal-rail: #c97e55; --cal-fg: #f7e3d7; }
+.cal-tone-violet  { --cal-bg: #252038; --cal-border: #3c3459; --cal-rail: #8c7bc4; --cal-fg: #e7e2fa; }
+.cal-tone-fuchsia { --cal-bg: #2f1f2f; --cal-border: #4d324d; --cal-rail: #b370ac; --cal-fg: #f2def0; }
+.cal-tone-indigo  { --cal-bg: #222d1c; --cal-border: #37482d; --cal-rail: #7ea356; --cal-fg: #e3f0d5; }
+.cal-tone-slate   { --cal-bg: #232b36; --cal-border: #384454; --cal-rail: #7d8da1; --cal-fg: #e2e8f0; }
+
+/* Light themes (daylight / warm / candy): airy pastel-tinted surfaces + deep harmonious ink */
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-block:hover {
+  filter: brightness(0.96);
+}
+
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-block-chip {
+  background-color: rgba(15, 23, 42, 0.08);
+  color: var(--cal-fg);
+}
+
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-block-chip:hover {
+  background-color: rgba(15, 23, 42, 0.16);
+}
+
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-teal    { --cal-bg: #e8f3ee; --cal-border: #c5e0d4; --cal-rail: #469478; --cal-fg: #1b4335; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-sky     { --cal-bg: #e9f0f9; --cal-border: #c8daf0; --cal-rail: #5483bd; --cal-fg: #1f3959; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-rose    { --cal-bg: #f8ebee; --cal-border: #e8cbd2; --cal-rail: #bd6477; --cal-fg: #572330; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-amber   { --cal-bg: #f9f2e4; --cal-border: #e7d6b5; --cal-rail: #ba8a3f; --cal-fg: #523915; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-cyan    { --cal-bg: #f9eee8; --cal-border: #e9d2c4; --cal-rail: #bf734b; --cal-fg: #572d18; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-violet  { --cal-bg: #efedf8; --cal-border: #d7d1ed; --cal-rail: #7f6eb8; --cal-fg: #342957; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-fuchsia { --cal-bg: #f5ecf4; --cal-border: #e1cce0; --cal-rail: #a665a0; --cal-fg: #4b2548; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-indigo  { --cal-bg: #eef4e6; --cal-border: #d4e2c2; --cal-rail: #70944a; --cal-fg: #2f421b; }
+:is([data-theme="daylight"], [data-theme="warm"], [data-theme="candy"]) .cal-tone-slate   { --cal-bg: #eef1f5; --cal-border: #d4dce6; --cal-rail: #748499; --cal-fg: #2d3848; }
+

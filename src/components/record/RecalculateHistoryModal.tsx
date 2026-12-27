@@ -139,7 +139,7 @@ export const RecalculateHistoryModal: React.FC<RecalculateHistoryModalProps> = (
           onClick={() => {
             if (status !== 'processing') onClose();
           }}
-          className="fixed inset-0 bg-slate-950/80 backdrop-blur-md"
+          className="fixed inset-0 bg-slate-950/80"
         />
 
         {/* Modal Dialog */}

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.7';
-export const LAST_UPDATE_DATE = '2026-12-25';
-export const LAST_UPDATE_TIME = '20:23:00';
+export const APP_VERSION = 'v1.9.16';
+export const LAST_UPDATE_DATE = '2026-12-27';
+export const LAST_UPDATE_TIME = '18:58:00';
 
 export interface ReleaseLog {
   version: string;
@@ -12,15 +12,108 @@ export interface ReleaseLog {
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
   {
-    version: 'v1.9.7',
-    date: '2026-12-25',
-    time: '20:23:00',
-    title: 'Version 1.9.7 - Merge Rougue2 v1.9.6 with Secondary Tag Excel Import',
+    version: 'v1.9.16',
+    date: '2026-12-27',
+    time: '18:58:00',
+    title: 'Version 1.9.16 - Merge Rougue2 v1.9.15 with Secondary Tag Excel Import',
     items: [
-      { category: 'Sync', description: 'Merged upstream Rougue2 updates (v1.8.8–v1.9.6): redesigned Tag Registry, adjustable Focus/Rest/Pause modes, Ledger Undo & shortcuts, Auto-Pause safety limit & trim recovery, live timer entries & quick-control popover, Stopwatch loop controls, and performance optimizations.' },
-      { category: 'Ledger', description: 'Excel (.xlsx) import now reads an optional secondary category / Tag column and matches it directly against your Tag Registry before falling back to event keyword matching.' },
-      { category: 'Ledger', description: 'Fixed a spreadsheet XML parsing bug where self-closing empty cells could swallow adjacent note, output or estimated values during import.' },
-      { category: 'Ledger', description: 'The import preview modal now displays tag, note and output counts, shows Category / Tag pairs per row, and marks rows carrying notes (N) or outputs (O) with full hover tooltips.' }
+      { category: 'Sync', description: 'Merged upstream Rougue2 updates (v1.9.7–v1.9.15): Ledger List trailing anchor & gap prompts, vertical-only Calendar zoom & magnetic edge snapping, bidirectional sleep sync, Level-1 category keywords & batch re-match, End of the Day gap audit, Stats-to-Ledger jumps, Markdown session notes, theme-adaptive Ledger blocks, and unified Blob-based JSON backup.' },
+      { category: 'Ledger', description: 'Preserved Excel (.xlsx) secondary category / Tag column import, self-closing empty XML cell fix, and import preview tag/note/output badges alongside the updated solid-surface modal styling.' }
+    ]
+  },
+  {
+    version: 'v1.9.15',
+    date: '2026-12-27',
+    time: '02:20:00',
+    title: 'Version 1.9.15 - Backup Ledger Fix & Developer Demo Dataset Upgrade',
+    items: [
+      { category: 'Backup Import/Export', description: 'Unified all JSON exports and imports through a shared Blob-based backup helper that always writes live Ledger data (entries, categories, favorites), excludes stale/backup-only snapshots, and supports every legacy export format.' },
+      { category: 'Demo Dataset', description: 'Moved Preview Demo Dataset controls to the Developer Panel, simplified all demo names/remarks/rewards/notes to <= 5 words, added full daily Ledger entries across all 30 days, and auto-generates fresh simple data each new day.' }
+    ]
+  },
+  {
+    version: 'v1.9.14',
+    date: '2026-12-27',
+    time: '02:05:00',
+    title: 'Version 1.9.14 - Theme-Adaptive Soft Low-Saturation Ledger Blocks',
+    items: [
+      { category: 'Ledger Calendar Palette', description: 'Redesigned Calendar time blocks with theme-adaptive low-saturation tinted surfaces (velvety deep tints in dark themes, airy pastel tints with deep matching ink in light themes) paired with a crisp 3px left accent rail and harmonized distribution/list/analytics midtones.' }
+    ]
+  },
+  {
+    version: 'v1.9.13',
+    date: '2026-12-27',
+    time: '00:40:00',
+    title: 'Version 1.9.13 - Stats Popover Button Consistency & Bulk Manage Cleanup',
+    items: [
+      { category: 'Stats Popovers', description: 'Aligned Ledger and List shortcut buttons inside Stats popovers to match the borderless hover-tinted text style of Show Daily Sessions and Return to Day, and removed the redundant Ledger button in the Daily card header.' },
+      { category: 'Bulk Manage', description: 'Removed the top callout banner from the Backfill tab to keep the Bulk Manage layout clean.' }
+    ]
+  },
+  {
+    version: 'v1.9.12',
+    date: '2026-12-26',
+    time: '05:15:00',
+    title: 'Version 1.9.12 - Stats->Ledger Jump, Keyword Re-match, Backfill Clarity, List Keyboard Flow & Markdown Notes',
+    items: [
+      { category: 'Stats -> Ledger Jump', description: 'Added Open in Ledger (Calendar & List) shortcuts across Record/Stats Daily focus & sleep tooltips, Weekly/Heatmap popovers, the Daily card header, and DailySessionsModal.' },
+      { category: 'Tag Registry Re-match', description: 'Added a Re-match Unclassified panel inside Tag Registry with 7d / 30d / All Time scope filtering, live keyword match preview against latest Level-1 & Level-2 keywords, one-click apply, and Undo.' },
+      { category: 'Backfill & List Flow', description: 'Clarified Ledger vs Backfill sync roles with an Open in Ledger shortcut inside BulkSessionModal, and upgraded Ledger List Enter-key chaining across the trailing anchor row and Quick-Add bar for hands-free sequential logging.' },
+      { category: 'Explore Markdown Notes', description: 'Upgraded Explore Session Notes (Think, Output, Pause Reason) with live-rendered Markdown supporting bullet lists (- ), numbered lists (1. ), interactive checklists (- [ ] ), inline formatting, and smart Enter list continuation.' }
+    ]
+  },
+  {
+    version: 'v1.9.11',
+    date: '2026-12-26',
+    time: '03:30:00',
+    title: 'Version 1.9.11 - End of the Day Ledger Gap & Settlement Loop',
+    items: [
+      { category: 'End of the Day Audit', description: 'Integrated full daily Ledger timeline auditing into End of the Day: automatically surfaces Unlogged Gaps (count & missing duration), Overlaps, trailing unlogged time, and Unclassified entries, auto-expanding when attention is needed.' },
+      { category: 'One-Click Closure & Jump', description: 'Added in-place Extend Prev / Trim Prev quick fixes, direct jump links to Ledger List or Calendar that preserve pending reflections, auto-scroll to the flagged entry, and auto-open the inline Fill Gap editor, plus duplicate-safe Save & Sleep Now handling.' }
+    ]
+  },
+  {
+    version: 'v1.9.10',
+    date: '2026-12-26',
+    time: '02:40:00',
+    title: 'Version 1.9.10 - Performance Optimizations & Solid-Surface UI Polish',
+    items: [
+      { category: 'Performance', description: 'Lazy-loaded Ledger Calendar, heavy Stats/Session modals, and Settings sub-sections on demand; gated Ledger analytics and Tag Registry usage counts until opened; memoized Ledger List rows to avoid re-renders during typing or live timer ticks; and relaxed coarse 500ms/1s polling intervals.' },
+      { category: 'Solid Surfaces (Zero Blur)', description: 'Removed all backdrop-blur glassmorphism across all 6 themes, replacing translucent blurred panels, headers, cards, and popovers with crisp solid surfaces and clean hairline borders.' },
+      { category: 'Header & Explore Unity', description: 'Refined the Top Header Bar with an elevated Running Focus capsule vs quiet idle rail and softened secondary metrics during active sessions, and unified Explore Stopwatch & Pomodoro card shells and 3-column header strips.' },
+      { category: 'Mobile/Tablet Calendar Touch', description: 'Added tablet/mobile-only scroll-safe long-press creation, a quick + Add trigger, and per-block ⋯ action menus in Ledger Calendar while keeping desktop interaction unchanged.' }
+    ]
+  },
+  {
+    version: 'v1.9.9',
+    date: '2026-12-26',
+    time: '01:35:00',
+    title: 'Version 1.9.9 - Bidirectional Sleep Sync & Level-1 Category Keywords',
+    items: [
+      { category: 'Sleep Synchronization', description: 'Unified Start of the Day, Sleep Tracker, and Ledger sleep edits so creating, updating, resizing, deleting, or marking All-nighter/Insomnia stays synced in both directions while preserving daytime naps and keeping overnight/early-morning sleep blocks on their wake-up settlement day.' },
+      { category: 'Calendar & List Time Editing', description: 'Fixed Calendar block time edits jumping ±1 day when crossing the day-reset hour (e.g. 04:00), kept Ledger List early-morning sleep edits anchored before wake time, and split cross-midnight blocks cleanly in the 24h day ribbon.' },
+      { category: 'Tag Registry Keywords', description: 'Exposed editable auto-tag keywords on Level-1 Categories in Tag Registry (including built-in defaults with one-click reset and keyword preservation when promoting/demoting between tags and categories).' }
+    ]
+  },
+  {
+    version: 'v1.9.8',
+    date: '2026-12-26',
+    time: '01:05:00',
+    title: 'Version 1.9.8 - Vertical-Only Calendar Zoom & Magnetic Neighbor Edge Snapping',
+    items: [
+      { category: 'Vertical-Only Zoom', description: 'Locked Ledger Calendar timeline zoom to scale only the vertical time axis while keeping column widths fixed at 1x across all zoom levels.' },
+      { category: 'Magnetic Edge Snapping', description: 'Dragging the top or bottom edge of a Calendar block now prioritizes snapping flush to adjacent blocks (preserving exact timestamps even for non-5-minute timer endings) with a live snap guide line before falling back to the ±5m/±1m grid.' }
+    ]
+  },
+  {
+    version: 'v1.9.7',
+    date: '2026-12-26',
+    time: '00:50:00',
+    title: 'Version 1.9.7 - Ledger List End-Time Anchor, Gap Alerts & Chronological Ordering',
+    items: [
+      { category: 'Trailing End-Time Row', description: 'Ledger List now always displays a trailing end-time anchor row matching the previous entry end time (unless cross-day), with inline editing of the end time or one-click continuation into a new task.' },
+      { category: 'Gap & Overlap Prompts', description: 'Automatically detects whenever an entry duration differs from the interval to the next entry, surfacing inline unlogged gap prompts with one-click Fill Gap or Extend Prev actions and overlap trim controls.' },
+      { category: 'Chronological Time Editing', description: 'Fixed interactive Ledger List time resolution so entering or editing an earlier time (e.g. 09:00 after 16:00) always stays on the selected day and sorts chronologically without stretching closed entries or teleporting across days.' }
     ]
   },
   {

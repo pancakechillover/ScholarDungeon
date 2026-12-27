@@ -1,29 +1,21 @@
 {
-  "version": "v1.9.7",
-  "date": "2026-12-25",
+  "version": "v1.9.16",
+  "date": "2026-12-27",
   "latestRelease": {
-    "version": "v1.9.7",
-    "date": "2026-12-25",
-    "time": "20:23:00",
-    "title": "Version 1.9.7 - Merge Rougue2 v1.9.6 with Secondary Tag Excel Import",
+    "version": "v1.9.16",
+    "date": "2026-12-27",
+    "time": "18:58:00",
+    "title": "Version 1.9.16 - Merge Rougue2 v1.9.15 with Secondary Tag Excel Import",
     "items": [
       {
         "category": "Sync",
-        "description": "Merged upstream Rougue2 updates (v1.8.8–v1.9.6): redesigned Tag Registry, adjustable Focus/Rest/Pause modes, Ledger Undo & shortcuts, Auto-Pause safety limit & trim recovery, live timer entries & quick-control popover, Stopwatch loop controls, and performance optimizations."
+        "description": "Merged upstream Rougue2 updates (v1.9.7–v1.9.15): Ledger List trailing anchor & gap prompts, vertical-only Calendar zoom & magnetic edge snapping, bidirectional sleep sync, Level-1 category keywords & batch re-match, End of the Day gap audit, Stats-to-Ledger jumps, Markdown session notes, theme-adaptive Ledger blocks, and unified Blob-based JSON backup."
       },
       {
         "category": "Ledger",
-        "description": "Excel (.xlsx) import now reads an optional secondary category / Tag column and matches it directly against your Tag Registry before falling back to event keyword matching."
-      },
-      {
-        "category": "Ledger",
-        "description": "Fixed a spreadsheet XML parsing bug where self-closing empty cells could swallow adjacent note, output or estimated values during import."
-      },
-      {
-        "category": "Ledger",
-        "description": "The import preview modal now displays tag, note and output counts, shows Category / Tag pairs per row, and marks rows carrying notes (N) or outputs (O) with full hover tooltips."
+        "description": "Preserved Excel (.xlsx) secondary category / Tag column import, self-closing empty XML cell fix, and import preview tag/note/output badges alongside the updated solid-surface modal styling."
       }
     ]
   },
-  "timestamp": 1798201355545
+  "timestamp": 1798369148775
 }

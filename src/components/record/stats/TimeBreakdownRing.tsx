@@ -1789,7 +1789,7 @@ export const TimeBreakdownRing: React.FC<TimeBreakdownRingProps> = ({
               pointerInPopoverRef.current = false;
               if (!pinnedSliceId) handleSliceLeave();
             }}
-            className="shared-popover-content animate-popover-enter fixed z-[9980] rounded-xl border border-slate-700/50 bg-slate-900/95 backdrop-blur-md text-slate-100 shadow-xl shadow-indigo-500/10 p-3.5 sm:p-4 text-left box-border"
+            className="shared-popover-content animate-popover-enter fixed z-[9980] rounded-xl border border-slate-700/50 bg-slate-900 text-slate-100 shadow-xl shadow-indigo-500/10 p-3.5 sm:p-4 text-left box-border"
           >
             {renderPopoverContent({
               slice: activeSlice,

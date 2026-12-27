@@ -1,5 +1,5 @@
 import React, { useRef, useLayoutEffect } from 'react';
-import { LayoutTemplate, Brain, Wind, Zap, Coins, Clock, Star, RotateCcw, Target } from 'lucide-react';
+import { LayoutTemplate, Brain, Wind, Zap, Coins, Clock, Star, RotateCcw, Target, CalendarDays, List } from 'lucide-react';
 import { MOOD_OPTIONS, DEFAULT_ENABLED_MOODS } from '../../../constants';
 import { DurationText } from '../../common/DurationText';
 import { rafThrottle } from '../../../lib/timing';
@@ -12,7 +12,7 @@ import { rafThrottle } from '../../../lib/timing';
  * the heatmap and weekly popovers ended up looking different in the first place.
  */
 export const STATS_POPOVER_CARD_CLASS =
-  'shared-popover-content animate-popover-enter bg-slate-900/95 backdrop-blur-md border border-slate-700/50 shadow-xl shadow-indigo-500/10 rounded-xl p-3.5 sm:p-4 z-[100] w-[210px] sm:w-[230px] max-w-[calc(100vw-24px)] text-left box-border';
+  'shared-popover-content animate-popover-enter bg-slate-900 border border-slate-700/50 shadow-xl shadow-indigo-500/10 rounded-xl p-3.5 sm:p-4 z-[100] w-[210px] sm:w-[230px] max-w-[calc(100vw-24px)] text-left box-border';
 
 /** Title row used by every stat popover: bold, one line, underlined. */
 export const STATS_POPOVER_TITLE_CLASS =
@@ -356,6 +356,42 @@ export const SharedPopoverContent: React.FC<SharedPopoverContentProps> = ({
               <LayoutTemplate size={12} />
               <span>Show Daily Sessions</span>
             </button>
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                style={{ pointerEvents: 'auto' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.dispatchEvent(
+                    new CustomEvent('statsOpenInLedger', {
+                      detail: { timestamp: dateTimestamp, subView: 'calendar' },
+                    })
+                  );
+                }}
+                className="text-sky-400 hover:text-sky-300 font-medium text-center transition-colors hover:bg-slate-800/30 rounded px-2 py-1 flex items-center justify-center gap-1.5 cursor-pointer"
+                title="Inspect this day in Ledger Calendar"
+              >
+                <CalendarDays size={12} />
+                <span>Ledger</span>
+              </button>
+              <button
+                type="button"
+                style={{ pointerEvents: 'auto' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.dispatchEvent(
+                    new CustomEvent('statsOpenInLedger', {
+                      detail: { timestamp: dateTimestamp, subView: 'entries' },
+                    })
+                  );
+                }}
+                className="text-sky-400 hover:text-sky-300 font-medium text-center transition-colors hover:bg-slate-800/30 rounded px-2 py-1 flex items-center justify-center gap-1.5 cursor-pointer"
+                title="Inspect this day in Ledger List"
+              >
+                <List size={12} />
+                <span>List</span>
+              </button>
+            </div>
             <button
               type="button"
               style={{ pointerEvents: 'auto' }}
