@@ -38,11 +38,13 @@ import { TAG_COLOR_STYLES } from '../../lib/tags';
 import {
   formatIsoToHHMM,
   formatMinutesCompact,
+  getFreeActivityAutoTagPatch,
   getSettlementDayStartHour,
   inferCategoryAndTagFromEvent,
   isLiveTimerLedgerEntry,
   parseClockInput,
   resolveCategoryFromTag,
+  resolveTagAndCategoryFromDungeon,
 } from '../../lib/ledgerUtils';
 import {
   buildCalendarColumnsAndSummary,
@@ -194,6 +196,7 @@ interface BlockFormValue {
   entryKind: LedgerEntryKind;
   categoryId: string | null;
   tagId?: string;
+  tagAutoAssigned?: boolean;
   dungeonId?: string;
   output: string;
   note: string;
@@ -264,6 +267,20 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
 }) => {
   const [cascaderOpen, setCascaderOpen] = useState(false);
   const catTriggerRef = useRef<HTMLButtonElement>(null);
+  const isTitleComposingRef = useRef(false);
+
+  const handleTitleChange = (nextEvent: string, skipAutoTag = false) => {
+    if (skipAutoTag || value.dungeonId) {
+      onChange({ event: nextEvent });
+      return;
+    }
+    const autoPatch = getFreeActivityAutoTagPatch(nextEvent, categories, tags, {
+      categoryId: value.categoryId,
+      tagId: value.tagId,
+      tagAutoAssigned: value.tagAutoAssigned,
+    });
+    onChange({ event: nextEvent, ...(autoPatch ?? {}) });
+  };
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
@@ -352,7 +369,18 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
         type="text"
         autoFocus={autoFocusTitle}
         value={value.event}
-        onChange={(e) => onChange({ event: e.target.value })}
+        onChange={(e) => {
+          const composing =
+            isTitleComposingRef.current || Boolean((e.nativeEvent as InputEvent).isComposing);
+          handleTitleChange(e.target.value, composing);
+        }}
+        onCompositionStart={() => {
+          isTitleComposingRef.current = true;
+        }}
+        onCompositionEnd={(e) => {
+          isTitleComposingRef.current = false;
+          handleTitleChange(e.currentTarget.value, false);
+        }}
         placeholder={
           kind === 'edit'
             ? 'Activity title...'
@@ -523,7 +551,7 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
                   aria-label="Clear category and tag"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onChange({ categoryId: null, tagId: undefined });
+                    onChange({ categoryId: null, tagId: undefined, tagAutoAssigned: false });
                   }}
                   className="p-0.5 rounded text-slate-500 hover:text-slate-100 hover:bg-slate-800/70 transition-colors"
                 >
@@ -562,7 +590,20 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
                 onChange({ dungeonId: undefined });
                 return;
               }
-              onChange({ dungeonId: selection.id, event: selection.name });
+              const resolved = resolveTagAndCategoryFromDungeon(
+                selection.id,
+                dungeons,
+                majorDungeons,
+                tags,
+                categories
+              );
+              onChange({
+                dungeonId: selection.id,
+                event: selection.name,
+                categoryId: resolved.categoryId,
+                tagId: resolved.tagId,
+                tagAutoAssigned: false,
+              });
             }}
             renderTrigger={({ open, toggle, triggerRef }) => (
               <button
@@ -677,7 +718,9 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
           selectedCategoryId={value.categoryId}
           selectedTagId={value.tagId}
           initialCategoryId={value.categoryId}
-          onSelect={({ categoryId, tagId }) => onChange({ categoryId, tagId })}
+          onSelect={({ categoryId, tagId }) =>
+            onChange({ categoryId, tagId, tagAutoAssigned: false })
+          }
           onCreateTag={onCreateTag}
           onRequestClose={() => setCascaderOpen(false)}
           preferPlacement="below"
@@ -1054,6 +1097,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       entryKind: getLedgerEntryKind(block.entry),
       categoryId: block.entry.categoryId ?? null,
       tagId: block.entry.tagId,
+      tagAutoAssigned: false,
       dungeonId: block.entry.dungeonId,
       output: block.entry.output || '',
       note: block.entry.note || '',
@@ -1214,6 +1258,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         entryKind: 'focus',
         categoryId: null,
         tagId: undefined,
+        tagAutoAssigned: false,
         dungeonId: undefined,
         output: '',
         note: '',

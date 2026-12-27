@@ -3,8 +3,19 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Download, Loader2, X } from 'lucide-react';
 import { APP_VERSION } from '../../version';
+import {
+  RELOAD_PARAM,
+  buildCacheBustedUrl,
+  clearAppShellCaches,
+  compareVersions,
+  shouldClearCacheForUpdate,
+} from '../../lib/pwaUpdate';
 
-const RELOAD_PARAM = '_r';
+const UPDATE_CHECK_THROTTLE_MS = 5000;
+const SW_GET_REG_TIMEOUT_MS = 3000;
+const SW_UPDATE_TIMEOUT_MS = 8000;
+const SW_INSTALL_TIMEOUT_MS = 10_000;
+const SW_CONTROLLER_CHANGE_TIMEOUT_MS = 4000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return new Promise<T>((resolve) => {
@@ -47,12 +58,39 @@ function waitForControllerChange(ms: number): Promise<void> {
   });
 }
 
+function waitForInstalledOrActivated(
+  worker: ServiceWorker,
+  ms: number
+): Promise<ServiceWorker['state'] | 'timeout'> {
+  if (worker.state === 'installed' || worker.state === 'activated' || worker.state === 'redundant') {
+    return Promise.resolve(worker.state);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (state: ServiceWorker['state'] | 'timeout') => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      worker.removeEventListener('statechange', onStateChange);
+      resolve(state);
+    };
+    const onStateChange = () => {
+      if (worker.state === 'installed' || worker.state === 'activated' || worker.state === 'redundant') {
+        finish(worker.state);
+      }
+    };
+    const timer = window.setTimeout(() => finish('timeout'), ms);
+    worker.addEventListener('statechange', onStateChange);
+  });
+}
+
 export function UpdateChecker() {
   const [updateAvailable, setUpdateAvailable] = useState<any>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const updatingRef = useRef(false);
+  const lastCheckAtRef = useRef(0);
 
   useEffect(() => {
     // Clean up any cache-busting param left by the iOS reload fallback.
@@ -67,52 +105,62 @@ export function UpdateChecker() {
     }
 
     let mounted = true;
-    const checkForUpdate = async () => {
+    const checkForUpdate = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckAtRef.current < UPDATE_CHECK_THROTTLE_MS) return;
+      lastCheckAtRef.current = now;
+
       try {
-        const res = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
+        const res = await fetch('/version.json?t=' + Date.now(), {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+        });
         if (!res.ok) return;
         const data = await res.json();
-        
-        if (data.version && data.version !== APP_VERSION) {
-          // Version comparison: only update if remote version is newer
-          const compareVersions = (v1: string, v2: string) => {
-            const p1 = v1.replace(/^v/, '').split('.').map(Number);
-            const p2 = v2.replace(/^v/, '').split('.').map(Number);
-            for (let i = 0; i < Math.max(p1.length, p2.length); i++) {
-              const num1 = p1[i] || 0;
-              const num2 = p2[i] || 0;
-              if (num1 > num2) return 1;
-              if (num1 < num2) return -1;
-            }
-            return 0;
-          };
-          
-          if (compareVersions(data.version, APP_VERSION) > 0) {
-            if (mounted) {
-              setUpdateAvailable(data);
-              setIsOpen(true);
-            }
+
+        if (data.version && compareVersions(data.version, APP_VERSION) > 0) {
+          if (mounted) {
+            setUpdateAvailable(data);
+            setIsOpen(true);
+          }
+          // Start downloading the new SW right away so tapping Refresh is fast.
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker
+              .getRegistration()
+              .then((reg) => reg?.update())
+              .catch(() => {});
           }
         }
-      } catch (err) {
+      } catch {
         // Silently ignore update check failures (offline, unbuilt, etc.)
       }
     };
-    
-    // Check initially
-    checkForUpdate();
 
-    // Check again when the app comes back to focus
+    // Check initially
+    checkForUpdate(true);
+
+    // Check again on resume, iOS BFCache restore, window focus, or reconnect
     const handleVisibilityChange = () => {
       if (!document.hidden) {
         checkForUpdate();
       }
     };
-    
+    const handlePageShow = (event: PageTransitionEvent) => {
+      checkForUpdate(Boolean(event.persisted));
+    };
+    const handleFocus = () => checkForUpdate();
+    const handleOnline = () => checkForUpdate(true);
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
     return () => {
       mounted = false;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
 
@@ -128,63 +176,79 @@ export function UpdateChecker() {
     // Allow React to paint the pressed/spinner state before potentially heavy SW work.
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 
+    let controllerChanged = false;
+    let onControllerChange: (() => void) | null = null;
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+
+    const navigateCacheBusted = () => {
+      try {
+        window.location.replace(buildCacheBustedUrl(window.location.href));
+      } catch {
+        updatingRef.current = false;
+        setIsUpdating(false);
+        setStatusMessage('');
+      }
+    };
+
     try {
       if ('serviceWorker' in navigator) {
-        const reg = await withTimeout(navigator.serviceWorker.getRegistration(), 2000, undefined);
+        onControllerChange = () => {
+          controllerChanged = true;
+        };
+        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
+
+        const reg = await withTimeout(navigator.serviceWorker.getRegistration(), SW_GET_REG_TIMEOUT_MS, undefined);
         if (reg) {
           setStatusMessage('Checking latest...');
-          await withTimeout(reg.update(), 2500, undefined);
+          await withTimeout(reg.update(), SW_UPDATE_TIMEOUT_MS, undefined);
 
-          if (reg.waiting) {
+          if (!controllerChanged && reg.waiting) {
             setStatusMessage('Activating...');
             reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-            await waitForControllerChange(2000);
-          } else if (reg.installing) {
-            setStatusMessage('Installing...');
-            const installed = await withTimeout(
-              new Promise<ServiceWorker | null>((resolve) => {
-                const worker = reg.installing;
-                if (!worker) return resolve(null);
-                worker.addEventListener('statechange', () => {
-                  if (worker.state === 'installed' || worker.state === 'redundant') {
-                    resolve(worker);
-                  }
-                });
-              }),
-              2500,
-              null
-            );
-            if (installed && installed.state === 'installed' && reg.waiting) {
+            await waitForControllerChange(SW_CONTROLLER_CHANGE_TIMEOUT_MS);
+          } else if (!controllerChanged && reg.installing) {
+            setStatusMessage('Downloading update...');
+            const nextState = await waitForInstalledOrActivated(reg.installing, SW_INSTALL_TIMEOUT_MS);
+            if (!controllerChanged && nextState === 'installed' && reg.waiting) {
               setStatusMessage('Activating...');
               reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-              await waitForControllerChange(2000);
+              await waitForControllerChange(SW_CONTROLLER_CHANGE_TIMEOUT_MS);
+            } else if (nextState === 'activated') {
+              controllerChanged = true;
             }
           }
         }
       }
     } catch (err) {
-      console.error('[UpdateChecker] forced update failed, falling back to reload', err);
+      console.error('[UpdateChecker] forced update failed, falling back to cache-busted reload', err);
+    } finally {
+      if (onControllerChange && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      }
+    }
+
+    // If the old SW did not hand over control in time (common on iOS standalone
+    // PWAs when precache install lags or stalls), clear only app-shell caches
+    // (never localStorage, IndexedDB, or push subscriptions) and hard-navigate
+    // with a cache-busting query param so reload never loops on the old shell.
+    if (shouldClearCacheForUpdate({ controllerChanged, isOnline })) {
+      setStatusMessage('Clearing stale cache...');
+      await withTimeout(clearAppShellCaches(), 2000, []);
+      setStatusMessage('Reloading...');
+      navigateCacheBusted();
+      return;
     }
 
     setStatusMessage('Reloading...');
     try {
       window.location.reload();
     } catch {
-      // Fall through to cache-busted navigation below.
+      navigateCacheBusted();
+      return;
     }
 
     // Fallback for iOS standalone PWAs where reload() occasionally stalls.
-    window.setTimeout(() => {
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set(RELOAD_PARAM, String(Date.now()));
-        window.location.replace(url.toString());
-      } catch {
-        updatingRef.current = false;
-        setIsUpdating(false);
-        setStatusMessage('');
-      }
-    }, 2500);
+    window.setTimeout(navigateCacheBusted, 2500);
   };
 
   if (!updateAvailable) return null;

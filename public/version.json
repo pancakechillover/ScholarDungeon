@@ -1,21 +1,33 @@
 {
-  "version": "v1.9.19",
+  "version": "v1.9.20",
   "date": "2026-12-27",
   "latestRelease": {
-    "version": "v1.9.19",
+    "version": "v1.9.20",
     "date": "2026-12-27",
-    "time": "20:14:00",
-    "title": "Version 1.9.19 - Live Timer & Stopwatch Cloud Sync",
+    "time": "20:28:00",
+    "title": "Version 1.9.20 - Reliable iOS PWA Updates & Time Block Auto-Tagging",
     "items": [
       {
-        "category": "Sync",
-        "description": "Included live Stopwatch and Pomodoro state (start/pause timestamps, activity, expedition, category/tag, session notes, pause reason, and distractions) in cloud sync while ignoring per-second countdown ticks."
+        "category": "Bug Fix",
+        "description": "Enabled live keyword auto-tagging (IME-safe with manual lock and clear-to-reapply) and Expedition tag/category inheritance in both New Time Block and Edit Time Block popovers."
       },
       {
-        "category": "Sync",
-        "description": "Subscribed to timer state changes so starting, pausing, resuming, stopping, or editing a live timer syncs across devices automatically and hydrates the active clock on pull."
+        "category": "Bug Fix",
+        "description": "Served HTML navigations Network-First in the Service Worker with offline shell fallback and outdated cache cleanup so iOS PWAs stop getting stuck on precached index.html."
+      },
+      {
+        "category": "Bug Fix",
+        "description": "Replaced bare SW registration with explicit updateViaCache: none registration that checks for updates on resume, iOS BFCache pageshow, focus, and reconnect while keeping push subscriptions intact."
+      },
+      {
+        "category": "Bug Fix",
+        "description": "Extended iOS UpdateChecker timeouts, added background SW pre-fetching on version detection, and selectively cleared stale app-shell caches before cache-busted navigation when the worker does not switch in time."
+      },
+      {
+        "category": "Bug Fix",
+        "description": "Added explicit Cache-Control headers for /sw.js, /version.json, /manifest.webmanifest, /index.html, and / in vercel.json."
       }
     ]
   },
-  "timestamp": 1798373685043
+  "timestamp": 1798374419107
 }

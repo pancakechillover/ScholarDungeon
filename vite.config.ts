@@ -12,6 +12,7 @@ export default defineConfig(({mode}) => {
       tailwindcss(),
       VitePWA({
         strategies: 'injectManifest',
+        injectRegister: null,
         srcDir: 'src',
         filename: 'sw.ts',
         injectManifest: {

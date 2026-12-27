@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.19';
+export const APP_VERSION = 'v1.9.20';
 export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '20:14:00';
+export const LAST_UPDATE_TIME = '20:28:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,19 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.9.20',
+    date: '2026-12-27',
+    time: '20:28:00',
+    title: 'Version 1.9.20 - Reliable iOS PWA Updates & Time Block Auto-Tagging',
+    items: [
+      { category: 'Bug Fix', description: 'Enabled live keyword auto-tagging (IME-safe with manual lock and clear-to-reapply) and Expedition tag/category inheritance in both New Time Block and Edit Time Block popovers.' },
+      { category: 'Bug Fix', description: 'Served HTML navigations Network-First in the Service Worker with offline shell fallback and outdated cache cleanup so iOS PWAs stop getting stuck on precached index.html.' },
+      { category: 'Bug Fix', description: 'Replaced bare SW registration with explicit updateViaCache: none registration that checks for updates on resume, iOS BFCache pageshow, focus, and reconnect while keeping push subscriptions intact.' },
+      { category: 'Bug Fix', description: 'Extended iOS UpdateChecker timeouts, added background SW pre-fetching on version detection, and selectively cleared stale app-shell caches before cache-busted navigation when the worker does not switch in time.' },
+      { category: 'Bug Fix', description: 'Added explicit Cache-Control headers for /sw.js, /version.json, /manifest.webmanifest, /index.html, and / in vercel.json.' }
+    ]
+  },
   {
     version: 'v1.9.19',
     date: '2026-12-27',

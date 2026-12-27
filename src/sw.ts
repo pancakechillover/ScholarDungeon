@@ -1,5 +1,11 @@
 /// <reference lib="webworker" />
-import { precacheAndRoute, type PrecacheEntry } from 'workbox-precaching';
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute, type PrecacheEntry } from 'workbox-precaching';
+import { registerRoute } from 'workbox-routing';
+
+const SHELL_CACHE_PREFIX = 'sd-shell-';
+const SHELL_CACHE_NAME = 'sd-shell-v1';
+const SHELL_CACHE_KEY = '/index.html';
+const NAV_NETWORK_TIMEOUT_MS = 4000;
 
 // `declare let` only promises a type at compile time; it creates no binding at
 // runtime, so every `_self` below would throw "ReferenceError: _self is not
@@ -19,6 +25,60 @@ const precacheManifest = (
   self as unknown as { __WB_MANIFEST: Array<string | PrecacheEntry> }
 ).__WB_MANIFEST;
 
+cleanupOutdatedCaches();
+
+async function getCachedShell(): Promise<Response | undefined> {
+  const shellCache = await _self.caches.open(SHELL_CACHE_NAME);
+  return (
+    (await shellCache.match(SHELL_CACHE_KEY)) ||
+    (await matchPrecache('index.html')) ||
+    (await matchPrecache('/index.html'))
+  );
+}
+
+async function fetchShellWithTimeout(requestUrl: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = _self.setTimeout(() => controller.abort(), NAV_NETWORK_TIMEOUT_MS);
+  try {
+    return await fetch(
+      new Request(requestUrl, {
+        cache: 'no-cache',
+        credentials: 'same-origin',
+        redirect: 'follow',
+        signal: controller.signal,
+      })
+    );
+  } finally {
+    _self.clearTimeout(timer);
+  }
+}
+
+// Always resolve HTML navigations Network-First so iOS standalone PWAs pick up
+// new releases right away even if an older worker's asset precache is still
+// updating in the background. Registered before `precacheAndRoute` so it wins
+// route matching ahead of the precached `index.html` entry.
+registerRoute(
+  ({ request, url }) =>
+    request.mode === 'navigate' &&
+    url.origin === _self.location.origin &&
+    !url.pathname.startsWith('/api/'),
+  async ({ request }) => {
+    try {
+      const response = await fetchShellWithTimeout(request.url);
+      const contentType = response.headers.get('content-type') || '';
+      if (response.ok && contentType.includes('text/html')) {
+        const cache = await _self.caches.open(SHELL_CACHE_NAME);
+        await cache.put(SHELL_CACHE_KEY, response.clone());
+      }
+      return response;
+    } catch {
+      const cached = await getCachedShell();
+      if (cached) return cached;
+      return fetch(request);
+    }
+  }
+);
+
 precacheAndRoute(precacheManifest);
 
 _self.addEventListener('install', () => {
@@ -26,7 +86,17 @@ _self.addEventListener('install', () => {
 });
 
 _self.addEventListener('activate', (event) => {
-  event.waitUntil(_self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      const names = await _self.caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => name.startsWith(SHELL_CACHE_PREFIX) && name !== SHELL_CACHE_NAME)
+          .map((name) => _self.caches.delete(name))
+      );
+      await _self.clients.claim();
+    })()
+  );
 });
 
 _self.addEventListener('push', (event) => {
