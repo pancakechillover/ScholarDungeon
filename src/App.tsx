@@ -69,6 +69,7 @@ import {
   type LongTimerTailMode,
 } from './lib/timerMath';
 import { DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS, resolveAutoSyncMode } from './utils/syncMode';
+import { extractLiveTimerSnapshot, normalizeLiveTimerForComparison } from './utils/liveTimerSync';
 import { renderAvatar } from './components/guild/avatarUtils';
 import type { WorkstationTimeoutInfo } from './components/modals/WorkstationTimeoutModal';
 
@@ -1105,6 +1106,7 @@ function App() {
       state: stripVolatile(curState),
       dungeons: curDungeons,
       majorDungeons: curMajorDungeons,
+      liveTimer: normalizeLiveTimerForComparison(extractLiveTimerSnapshot(useTimerStore.getState())),
     });
 
     if (isInitialMount.current) {
@@ -1185,6 +1187,29 @@ function App() {
       }
     };
   }, [state, dungeons, majorDungeons, syncToCloud, isInitialSyncCheckDone, evaluateDirtyCheck]);
+
+  // Trigger cloud sync when live timer/stopwatch changes (start/pause/resume/
+  // stop/mode/event/notes), ignoring per-second countdown `timeLeft` ticks.
+  React.useEffect(() => {
+    let prevKey = JSON.stringify(
+      normalizeLiveTimerForComparison(extractLiveTimerSnapshot(useTimerStore.getState()))
+    );
+    const unsub = useTimerStore.subscribe((nextStore) => {
+      const nextKey = JSON.stringify(
+        normalizeLiveTimerForComparison(extractLiveTimerSnapshot(nextStore))
+      );
+      if (nextKey === prevKey) return;
+      prevKey = nextKey;
+      if (dirtyCheckTimerRef.current) {
+        clearTimeout(dirtyCheckTimerRef.current);
+      }
+      dirtyCheckTimerRef.current = setTimeout(() => {
+        dirtyCheckTimerRef.current = null;
+        evaluateDirtyCheck(false);
+      }, 250);
+    });
+    return () => unsub();
+  }, [evaluateDirtyCheck]);
 
   // If initial check completes and we have unsynced changes, run auto-sync
   React.useEffect(() => {

@@ -15,6 +15,8 @@ import {
   type CachedSyncMeta,
   type ServerSaveMeta,
 } from '../utils/syncCodec';
+import { extractLiveTimerSnapshot, persistAndApplyLiveTimer } from '../utils/liveTimerSync';
+import { useTimerStore } from './useTimerStore';
 
 import { getDeviceCode } from '../lib/utils';
 
@@ -158,6 +160,22 @@ export function useCloudSync(
     setState(mergedState);
     setDungeons(cloudData.dungeons || []);
     setMajorDungeons(cloudData.majorDungeons || []);
+    if (cloudData.liveTimer && typeof cloudData.liveTimer === 'object') {
+      persistAndApplyLiveTimer(cloudData.liveTimer, localStorage, (snap) => {
+        useTimerStore.setState({
+          timerMode: snap.timerMode,
+          stopwatch: snap.stopwatch,
+          runStartTime: snap.runStartTime,
+          pausedAt: snap.pausedAt,
+          remainingMs: snap.remainingMs,
+          timeLeft: snap.timeLeft,
+          studyNote: snap.studyNote,
+          sessionNotes: snap.sessionNotes,
+          pauseReason: snap.pauseReason,
+          distractions: snap.distractions,
+        });
+      });
+    }
     return mergedState;
   }, [state, setState, setDungeons, setMajorDungeons]);
 
@@ -296,6 +314,7 @@ export function useCloudSync(
     try {
       const localIdentity = currentState.deviceNickname || currentState.deviceType;
       const liveCollections = readCollections();
+      const liveTimer = extractLiveTimerSnapshot(useTimerStore.getState());
       const startedDirtyAt = options?.localDirtyAt || 0;
 
       let localData: any = {
@@ -304,13 +323,15 @@ export function useCloudSync(
         savedByDeviceCode: getDeviceCode(), // Unique device identifier
         dungeons: liveCollections.dungeons,
         majorDungeons: liveCollections.majorDungeons,
+        liveTimer,
         lastUpdated: new Date().toISOString()
       };
 
       const localDataToCompare = stripVolatile({
         state: currentState,
         dungeons: liveCollections.dungeons,
-        majorDungeons: liveCollections.majorDungeons
+        majorDungeons: liveCollections.majorDungeons,
+        liveTimer,
       });
 
       // Ensure volatile fields are stripped before sync
@@ -713,6 +734,7 @@ export function useCloudSync(
               state: mergedState,
               dungeons: syncCheckResult.cloudData.dungeons || [],
               majorDungeons: syncCheckResult.cloudData.majorDungeons || [],
+              ...(syncCheckResult.cloudData.liveTimer ? { liveTimer: syncCheckResult.cloudData.liveTimer } : {}),
             })
           );
           const mergedHash = await computeSyncHash(mergedFingerprint);
@@ -1000,16 +1022,19 @@ export function useCloudSync(
         const localTime = new Date(state.lastUpdated || 0).getTime();
 
         const liveCollections = readCollections();
+        const localLiveTimer = extractLiveTimerSnapshot(useTimerStore.getState());
         const localDataToCompare = stripVolatile({
           state: state,
           dungeons: liveCollections.dungeons,
-          majorDungeons: liveCollections.majorDungeons
+          majorDungeons: liveCollections.majorDungeons,
+          liveTimer: localLiveTimer,
         });
         
         const cloudDataToCompare = stripVolatile({
           state: data.state,
           dungeons: data.dungeons || [],
-          majorDungeons: data.majorDungeons || []
+          majorDungeons: data.majorDungeons || [],
+          ...(data.liveTimer ? { liveTimer: data.liveTimer } : {}),
         });
 
         const localIdentity = state.deviceNickname || state.deviceType;
@@ -1155,10 +1180,12 @@ export function useCloudSync(
         };
 
         const liveCollections = readCollections();
+        const localLiveTimer = extractLiveTimerSnapshot(useTimerStore.getState());
         const localDataToCompare = stripVolatile({
           state,
           dungeons: liveCollections.dungeons,
           majorDungeons: liveCollections.majorDungeons,
+          liveTimer: localLiveTimer,
         });
         const localHash = await computeSyncHash(getSyncFingerprint(localDataToCompare));
 

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.18';
+export const APP_VERSION = 'v1.9.19';
 export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '20:06:00';
+export const LAST_UPDATE_TIME = '20:14:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,16 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.9.19',
+    date: '2026-12-27',
+    time: '20:14:00',
+    title: 'Version 1.9.19 - Live Timer & Stopwatch Cloud Sync',
+    items: [
+      { category: 'Sync', description: 'Included live Stopwatch and Pomodoro state (start/pause timestamps, activity, expedition, category/tag, session notes, pause reason, and distractions) in cloud sync while ignoring per-second countdown ticks.' },
+      { category: 'Sync', description: 'Subscribed to timer state changes so starting, pausing, resuming, stopping, or editing a live timer syncs across devices automatically and hydrates the active clock on pull.' }
+    ]
+  },
   {
     version: 'v1.9.18',
     date: '2026-12-27',

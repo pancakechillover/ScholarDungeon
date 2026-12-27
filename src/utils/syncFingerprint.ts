@@ -1,3 +1,5 @@
+import { normalizeLiveTimerForComparison } from './liveTimerSync';
+
 export function getSyncFingerprint(data: any): string {
   if (!data) return '';
 
@@ -30,14 +32,16 @@ export function getSyncFingerprint(data: any): string {
 
   const rawDungeons = Array.isArray(data.dungeons) ? data.dungeons : (Array.isArray(stateToFingerprint.dungeons) ? stateToFingerprint.dungeons : []);
   const rawMajorDungeons = Array.isArray(data.majorDungeons) ? data.majorDungeons : (Array.isArray(stateToFingerprint.majorDungeons) ? stateToFingerprint.majorDungeons : []);
+  const normalizedLiveTimer = normalizeLiveTimerForComparison(data.liveTimer);
   
   delete stateToFingerprint.dungeons;
   delete stateToFingerprint.majorDungeons;
 
-  const dataToFingerprint = {
+  const dataToFingerprint: Record<string, any> = {
     state: stateToFingerprint,
     dungeons: rawDungeons,
-    majorDungeons: rawMajorDungeons
+    majorDungeons: rawMajorDungeons,
+    ...(normalizedLiveTimer ? { liveTimer: normalizedLiveTimer } : {}),
   };
 
   // Sort keys deeply for stable serialization
