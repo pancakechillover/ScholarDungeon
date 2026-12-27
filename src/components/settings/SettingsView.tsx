@@ -17,6 +17,8 @@ interface SettingsViewProps {
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
   hasUnsyncedChanges?: boolean;
+  realtimeSync?: any;
+  onBackupToRedis?: () => void;
   dungeons?: any[];
   majorDungeons?: any[];
   /** Used by the Developer panel's duplicate audit. */
@@ -41,6 +43,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   triggerSyncCheck,
   isSyncing,
   hasUnsyncedChanges,
+  realtimeSync,
+  onBackupToRedis,
   dungeons,
   majorDungeons,
   onDeleteSessions,
@@ -75,6 +79,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         triggerSyncCheck={triggerSyncCheck}
         isSyncing={isSyncing}
         hasUnsyncedChanges={hasUnsyncedChanges}
+        realtimeSync={realtimeSync}
+        onBackupToRedis={onBackupToRedis}
         dungeons={dungeons}
         majorDungeons={majorDungeons}
         onDeleteSessions={onDeleteSessions}

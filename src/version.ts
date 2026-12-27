@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.21';
+export const APP_VERSION = 'v1.9.22';
 export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '21:03:00';
+export const LAST_UPDATE_TIME = '21:15:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.9.22',
+    date: '2026-12-27',
+    time: '21:15:00',
+    title: 'Version 1.9.22 - Show Realtime Sync Controls in Settings',
+    items: [
+      { category: 'Bug Fix', description: 'Forwarded realtimeSync and onBackupToRedis props through SettingsView so the Realtime Sync (Supabase) status and Enable Realtime Sync button appear in Settings -> Data Management.' }
+    ]
+  },
   {
     version: 'v1.9.21',
     date: '2026-12-27',

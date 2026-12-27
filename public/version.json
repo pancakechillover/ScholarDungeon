@@ -1,25 +1,17 @@
 {
-  "version": "v1.9.21",
+  "version": "v1.9.22",
   "date": "2026-12-27",
   "latestRelease": {
-    "version": "v1.9.21",
+    "version": "v1.9.22",
     "date": "2026-12-27",
-    "time": "21:03:00",
-    "title": "Version 1.9.21 - Supabase Realtime Row-Level Cloud Sync",
+    "time": "21:15:00",
+    "title": "Version 1.9.22 - Show Realtime Sync Controls in Settings",
     "items": [
       {
-        "category": "Sync",
-        "description": "Added short-lived HS256 Supabase JWT minting in /api/auth?action=supabase_token (zero new Vercel serverless functions) so browsers and PWAs connect directly to Supabase Postgres and Realtime under per-user RLS."
-      },
-      {
-        "category": "Sync",
-        "description": "Implemented row-level diffing, tombstone soft deletes, IndexedDB coalescing offline outbox with synchronous keepalive exit flush, echo suppression, LWW conflict guards, and live Pomodoro countdown reverse hydration."
-      },
-      {
-        "category": "UI",
-        "description": "Added Realtime Sync (Supabase) status, one-click Enable Realtime Sync migration, and manual Backup to Redis controls inside Settings -> Data Management."
+        "category": "Bug Fix",
+        "description": "Forwarded realtimeSync and onBackupToRedis props through SettingsView so the Realtime Sync (Supabase) status and Enable Realtime Sync button appear in Settings -> Data Management."
       }
     ]
   },
-  "timestamp": 1798376548428
+  "timestamp": 1798377315390
 }
