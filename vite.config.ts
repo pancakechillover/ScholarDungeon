@@ -80,6 +80,7 @@ export default defineConfig(({mode}) => {
             if (id.includes('lucide-react')) return 'vendor-icons';
             if (id.includes('/clsx/') || id.includes('/tailwind-merge/')) return 'vendor-core';
             if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+            if (id.includes('@supabase/')) return 'vendor-supabase';
             if (id.includes('xlsx')) return 'vendor-xlsx';
             if (
               id.includes('/react/') ||

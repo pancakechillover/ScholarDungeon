@@ -35,6 +35,7 @@ import { CURRENT_SCHEMA_VERSION, PRE_MIGRATION_BACKUP_KEY, backupRaw } from '../
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { CloudHistoryModal } from './CloudHistoryModal';
 import { resolveAutoSyncMode } from '../../utils/syncMode';
+import type { SupabaseRealtimeStatus } from '../../hooks/useSupabaseRealtimeSync';
 import {
   buildExportBackupPayload,
   downloadJsonBackup,
@@ -50,6 +51,8 @@ interface CloudSettingsSectionProps {
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
   hasUnsyncedChanges?: boolean;
+  realtimeSync?: SupabaseRealtimeStatus;
+  onBackupToRedis?: () => void;
   setShowClearConfirm: (show: boolean) => void;
   dungeons?: Dungeon[];
   majorDungeons?: MajorDungeon[];
@@ -70,6 +73,8 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
   triggerSyncCheck,
   isSyncing,
   hasUnsyncedChanges,
+  realtimeSync,
+  onBackupToRedis,
   setShowClearConfirm,
   dungeons,
   majorDungeons
@@ -735,6 +740,95 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
                   </span>
                 </div>
               </div>
+
+              {realtimeSync?.configured && state.account?.token && state.account?.userId && (
+                <div className="pt-4 mt-4 border-t border-slate-800/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+                        Realtime Sync (Supabase)
+                      </span>
+                      {realtimeSync.mode === 'live' && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+                          Live
+                        </span>
+                      )}
+                      {realtimeSync.mode === 'connecting' && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest bg-slate-800 text-slate-300 border border-slate-700">
+                          <RefreshCw size={10} className="animate-spin" />
+                          Connecting
+                        </span>
+                      )}
+                      {realtimeSync.mode === 'offline' && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                          Offline{realtimeSync.queuedCount > 0 ? ` · ${realtimeSync.queuedCount} queued` : ''}
+                        </span>
+                      )}
+                      {realtimeSync.mode === 'needs_migration' && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest bg-slate-800 text-slate-300 border border-slate-700">
+                          Ready to Migrate
+                        </span>
+                      )}
+                      {realtimeSync.mode === 'error' && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                          Error
+                        </span>
+                      )}
+                      {realtimeSync.mode === 'disabled' && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest bg-slate-800 text-slate-400 border border-slate-700">
+                          Standby (Redis)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      {realtimeSync.mode === 'live'
+                        ? `Row-level WSS sync active${realtimeSync.queuedCount > 0 ? ` (${realtimeSync.queuedCount} pending)` : ''}${realtimeSync.lastRealtimeAt ? ` · Last event ${new Date(realtimeSync.lastRealtimeAt).toLocaleTimeString('en-GB', { hour12: false })}` : ''}.`
+                        : realtimeSync.mode === 'needs_migration'
+                        ? 'Upload this device\'s latest save once to enable instant row-level cross-device sync. Redis stays available as a backup.'
+                        : realtimeSync.mode === 'error'
+                        ? realtimeSync.lastError || 'Realtime connection failed. Redis remains available.'
+                        : realtimeSync.mode === 'offline'
+                        ? 'Edits are stored locally in IndexedDB and will replay automatically when back online.'
+                        : 'Connecting to Supabase Realtime...'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {realtimeSync.mode === 'needs_migration' && (
+                      <button
+                        type="button"
+                        disabled={realtimeSync.isMigrating}
+                        onClick={() => void realtimeSync.migrateToSupabase()}
+                        className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-[11px] font-black uppercase tracking-widest inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        {realtimeSync.isMigrating ? <RefreshCw size={13} className="animate-spin" /> : <Upload size={13} />}
+                        {realtimeSync.isMigrating ? 'Migrating...' : 'Enable Realtime Sync'}
+                      </button>
+                    )}
+                    {realtimeSync.mode === 'error' && (
+                      <button
+                        type="button"
+                        onClick={() => void realtimeSync.retry()}
+                        className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <RefreshCw size={12} />
+                        Retry
+                      </button>
+                    )}
+                    {realtimeSync.mode === 'live' && onBackupToRedis && (
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={onBackupToRedis}
+                        className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700 text-[11px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Database size={12} />
+                        Backup to Redis
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

@@ -166,6 +166,8 @@ export interface SettingsProps {
   triggerSyncCheck?: (forceModal?: boolean) => void;
   isSyncing?: boolean;
   hasUnsyncedChanges?: boolean;
+  realtimeSync?: any;
+  onBackupToRedis?: () => void;
   dungeons?: any[];
   majorDungeons?: any[];
   /** Used by the Developer panel's duplicate audit. */
@@ -196,6 +198,8 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   triggerSyncCheck,
   isSyncing,
   hasUnsyncedChanges,
+  realtimeSync,
+  onBackupToRedis,
   dungeons,
   majorDungeons,
   onDeleteSessions,
@@ -532,6 +536,8 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   triggerSyncCheck={triggerSyncCheck}
                   isSyncing={isSyncing}
                   hasUnsyncedChanges={hasUnsyncedChanges}
+                  realtimeSync={realtimeSync}
+                  onBackupToRedis={onBackupToRedis}
                   setShowClearConfirm={setShowClearConfirm}
                   dungeons={dungeons}
                   majorDungeons={majorDungeons}

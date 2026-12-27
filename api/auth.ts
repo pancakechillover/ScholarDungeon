@@ -11,6 +11,7 @@ import {
   reconcileActiveAccounts,
   touchActiveAccount,
 } from './_shared/capacity.js';
+import { getSupabaseJwtSecret, mintSupabaseJwt } from './_shared/supabaseJwt.js';
 
 // ── Redis Connection ─────────────────────────────────────────────────────
 
@@ -932,6 +933,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
       return res.status(200).json({ success: true });
+    }
+
+    // ── 5. POST /api/auth?action=supabase_token ──────────────────────────
+    // Mints a short-lived HS256 JWT (sub = usr_...) so the browser/PWA can
+    // talk directly to Supabase PostgREST + Realtime under strict RLS without
+    // adding a new Vercel serverless function or forcing users to re-register.
+    if (method === 'POST' && action === 'supabase_token') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      const verified = await verifyBearerToken(client, req.headers.authorization);
+      if (!verified) {
+        return res.status(401).json({ error: 'Invalid or expired session token.' });
+      }
+      const jwtSecret = getSupabaseJwtSecret();
+      if (!jwtSecret) {
+        return res.status(200).json({ success: true, enabled: false, reason: 'not_configured' });
+      }
+      const minted = mintSupabaseJwt({ userId: verified.userId, secret: jwtSecret });
+      return res.status(200).json({
+        success: true,
+        enabled: true,
+        token: minted.token,
+        expiresAt: minted.expiresAt,
+        userId: verified.userId,
+      });
     }
 
     return res.status(400).json({

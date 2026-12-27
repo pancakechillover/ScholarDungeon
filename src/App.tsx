@@ -32,6 +32,7 @@ import { CoinRain } from './components/dashboard/CoinRain';
 import { WorkstationStatusChip } from './components/workstation/WorkstationStatusChip';
 import { useGameState } from './hooks/useGameState';
 import { useCloudSync } from './hooks/useCloudSync';
+import { useSupabaseRealtimeSync } from './hooks/useSupabaseRealtimeSync';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
@@ -695,6 +696,37 @@ function App() {
     isInitialSyncCheckDone
   } = useCloudSync(state, setState, setDungeons, setMajorDungeons, liveCollectionsRef);
 
+  const realtimeSync = useSupabaseRealtimeSync({
+    state,
+    setState,
+    dungeons,
+    setDungeons,
+    majorDungeons,
+    setMajorDungeons,
+    onNotice: (msg) => {
+      skipNextDirtyUploadRef.current = true;
+      setAutoPullNotice(msg);
+    },
+    onRemoteLiveTimerApplied: (snap) => {
+      if (snap.timerMode === 'countdown' && snap.runStartTime && snap.remainingMs !== null && !snap.pausedAt) {
+        const endMs = snap.runStartTime + snap.remainingMs;
+        if (endMs > Date.now()) {
+          countdownActiveRef.current = true;
+          countdownEndTimeRef.current = endMs;
+          setIsTimerActive(true);
+          setTimerEndTime(endMs);
+          return;
+        }
+      }
+      countdownActiveRef.current = false;
+      countdownEndTimeRef.current = null;
+      setIsTimerActive(false);
+      setTimerEndTime(null);
+    },
+  });
+  const realtimeSyncActiveRef = useRef(false);
+  realtimeSyncActiveRef.current = realtimeSync.isActive;
+
   const [hasUnreadFellowship, setHasUnreadFellowship] = useState(false);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(() => {
     return localStorage.getItem('scholars_dungeon_unsynced') === 'true';
@@ -1138,8 +1170,8 @@ function App() {
         curState.syncProvider === 'WebDAV' ||
         curState.syncProvider === 'Google Drive';
 
-      if (!isCloudSyncConfigured || curAutoSyncMode === 'manual' || !curInitialDone) {
-        return; // Don't auto-upload yet, but dirty state is saved
+      if (!isCloudSyncConfigured || curAutoSyncMode === 'manual' || !curInitialDone || realtimeSyncActiveRef.current) {
+        return; // Don't auto-upload yet (or Realtime sync owns automatic pushes)
       }
 
       if (syncTimeoutRef.current) {
@@ -1214,7 +1246,7 @@ function App() {
   // If initial check completes and we have unsynced changes, run auto-sync
   React.useEffect(() => {
     const isCloudSyncConfigured = !!state.account?.token || !!state.secretCode || state.syncProvider === 'WebDAV' || state.syncProvider === 'Google Drive';
-    if (!isCloudSyncConfigured || !isInitialSyncCheckDone || !hasUnsyncedChanges || autoSyncMode === 'manual') {
+    if (!isCloudSyncConfigured || !isInitialSyncCheckDone || !hasUnsyncedChanges || autoSyncMode === 'manual' || realtimeSync.isActive) {
       return;
     }
 
@@ -1264,7 +1296,7 @@ function App() {
         curState.syncProvider === 'WebDAV' ||
         curState.syncProvider === 'Google Drive';
 
-      if (hasUnsyncedChangesRef.current && isCloudSyncConfigured && curAutoSyncMode !== 'manual' && curInitialDone) {
+      if (hasUnsyncedChangesRef.current && isCloudSyncConfigured && curAutoSyncMode !== 'manual' && curInitialDone && !realtimeSyncActiveRef.current) {
         if (syncTimeoutRef.current) {
           clearTimeout(syncTimeoutRef.current);
           syncTimeoutRef.current = null;
@@ -1299,7 +1331,7 @@ function App() {
           curState.syncProvider === 'Google Drive';
         // Check on return whenever there are no active edits made in this session
         // (even if a stale unsynced flag survived from a prior session).
-        if (isCloudSyncConfigured && (!hasUnsyncedChangesRef.current || localDirtyAtRef.current === 0)) {
+        if (isCloudSyncConfigured && !realtimeSyncActiveRef.current && (!hasUnsyncedChangesRef.current || localDirtyAtRef.current === 0)) {
           checkCloudSync(
             false,
             !curInitialDone,
@@ -1869,6 +1901,7 @@ function App() {
 
   useEffect(() => {
     if (appReady) {
+      if (realtimeSync.isActive) return;
       if (state.syncProvider === 'Google Drive' || state.syncProvider === 'WebDAV' || state.account?.token || state.secretCode) {
         // The unsynced flag is persisted across sessions and the only thing
         // that used to clear it was a successful upload. When the silent check
@@ -4385,6 +4418,10 @@ function App() {
                 triggerSyncCheck={(force) => {
                   if (force) setShowCloudSync(true);
                   checkCloudSync(force);
+                }}
+                realtimeSync={realtimeSync}
+                onBackupToRedis={() => {
+                  void baseSyncToCloud(true, undefined, 'Manual');
                 }}
               />
             )}

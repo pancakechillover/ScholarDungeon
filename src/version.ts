@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.20';
+export const APP_VERSION = 'v1.9.21';
 export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '20:28:00';
+export const LAST_UPDATE_TIME = '21:03:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,17 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.9.21',
+    date: '2026-12-27',
+    time: '21:03:00',
+    title: 'Version 1.9.21 - Supabase Realtime Row-Level Cloud Sync',
+    items: [
+      { category: 'Sync', description: 'Added short-lived HS256 Supabase JWT minting in /api/auth?action=supabase_token (zero new Vercel serverless functions) so browsers and PWAs connect directly to Supabase Postgres and Realtime under per-user RLS.' },
+      { category: 'Sync', description: 'Implemented row-level diffing, tombstone soft deletes, IndexedDB coalescing offline outbox with synchronous keepalive exit flush, echo suppression, LWW conflict guards, and live Pomodoro countdown reverse hydration.' },
+      { category: 'UI', description: 'Added Realtime Sync (Supabase) status, one-click Enable Realtime Sync migration, and manual Backup to Redis controls inside Settings -> Data Management.' }
+    ]
+  },
   {
     version: 'v1.9.20',
     date: '2026-12-27',
