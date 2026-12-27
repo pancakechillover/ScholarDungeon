@@ -22,7 +22,8 @@ export function useCloudSync(
   state: AppState, 
   setState: React.Dispatch<React.SetStateAction<AppState>>,
   setDungeons: React.Dispatch<React.SetStateAction<any[]>>,
-  setMajorDungeons: React.Dispatch<React.SetStateAction<any[]>>
+  setMajorDungeons: React.Dispatch<React.SetStateAction<any[]>>,
+  liveCollectionsRef?: React.MutableRefObject<{ dungeons: any[]; majorDungeons: any[] }>
 ) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -49,6 +50,116 @@ export function useCloudSync(
    * user just finished resolving it. Suppress automatic checks for a moment.
    */
   const suppressAutoCheckUntilRef = useRef<number>(0);
+
+  const readCollections = useCallback(() => {
+    if (liveCollectionsRef?.current) {
+      return {
+        dungeons: Array.isArray(liveCollectionsRef.current.dungeons) ? liveCollectionsRef.current.dungeons : [],
+        majorDungeons: Array.isArray(liveCollectionsRef.current.majorDungeons) ? liveCollectionsRef.current.majorDungeons : [],
+      };
+    }
+    let dungeons: any[] = [];
+    let majorDungeons: any[] = [];
+    try {
+      dungeons = JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]');
+    } catch {}
+    try {
+      majorDungeons = JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]');
+    } catch {}
+    return { dungeons, majorDungeons };
+  }, [liveCollectionsRef]);
+
+  const applyCloudSaveLocally = useCallback((cloudData: any, code: string) => {
+    try {
+      const existingRaw = localStorage.getItem('scholars_dungeon_state');
+      if (existingRaw) {
+        localStorage.setItem('scholars_dungeon_state__backup_raw', existingRaw);
+      }
+    } catch {
+      // Optional safety backup; never block applying cloud state on quota errors.
+    }
+
+    const isSpecialCode = code === 'WebDAV' || code === 'GoogleDrive' || code === 'GoogleDriveAuth' || code.startsWith('usr_') || code === 'Account';
+    const localIdentityFields = {
+      account: state.account,
+      deviceNickname: state.deviceNickname || cloudData.state?.deviceNickname,
+      deviceCode: cloudData.state?.deviceCode || cloudData.savedByDeviceCode || getDeviceCode(),
+      secretCode: !isSpecialCode
+        ? code
+        : (state.secretCode || cloudData.state?.secretCode),
+      syncProvider: code === 'WebDAV'
+        ? 'WebDAV'
+        : (code === 'GoogleDrive' || code === 'GoogleDriveAuth')
+          ? 'Google Drive'
+          : 'Redis',
+      googleDriveTokens: state.googleDriveTokens || cloudData.state?.googleDriveTokens,
+      googleDriveFileId: state.googleDriveFileId || cloudData.state?.googleDriveFileId,
+      webdavSettings: state.webdavSettings || cloudData.state?.webdavSettings,
+      isGoogleDriveUnlocked: state.isGoogleDriveUnlocked || cloudData.state?.isGoogleDriveUnlocked,
+      isRedisUnlocked: state.isRedisUnlocked || cloudData.state?.isRedisUnlocked,
+      sageApiKey: state.sageApiKey || cloudData.state?.sageApiKey,
+      sageModels: state.sageModels || cloudData.state?.sageModels,
+    };
+
+    if (cloudData.fullLocalStorage) {
+      Object.keys(cloudData.fullLocalStorage).forEach(key => {
+        if (key === 'scholars_dungeon_state') {
+          const cloudStateRaw = cloudData.fullLocalStorage[key];
+          const cloudState = JSON.parse(cloudStateRaw);
+          const localStateRaw = localStorage.getItem('scholars_dungeon_state');
+          const localState = localStateRaw ? JSON.parse(localStateRaw) : state;
+
+          const storedMergedState = {
+            ...cloudState,
+            account: localState.account || state.account,
+            deviceNickname: localState.deviceNickname || cloudState.deviceNickname,
+            deviceCode: cloudState.deviceCode || cloudData.savedByDeviceCode || getDeviceCode(),
+            secretCode: localState.secretCode || cloudState.secretCode,
+            syncProvider: localState.syncProvider || cloudState.syncProvider,
+            googleDriveTokens: localState.googleDriveTokens || cloudState.googleDriveTokens,
+            googleDriveFileId: localState.googleDriveFileId || cloudState.googleDriveFileId,
+            webdavSettings: localState.webdavSettings || cloudState.webdavSettings,
+            isGoogleDriveUnlocked: localState.isGoogleDriveUnlocked || cloudState.isGoogleDriveUnlocked,
+            isRedisUnlocked: localState.isRedisUnlocked || cloudState.isRedisUnlocked,
+            sageApiKey: localState.sageApiKey || cloudState.sageApiKey,
+            sageModels: localState.sageModels || cloudState.sageModels,
+          };
+          localStorage.setItem(key, JSON.stringify(storedMergedState));
+        } else if (key !== 'scholars_dungeon_device_code') {
+          localStorage.setItem(key, cloudData.fullLocalStorage[key]);
+        }
+      });
+    } else {
+      localStorage.setItem('scholars_dungeon_state', JSON.stringify({
+        ...cloudData.state,
+        account: state.account,
+        deviceNickname: state.deviceNickname || cloudData.state?.deviceNickname,
+        deviceCode: cloudData.state?.deviceCode || cloudData.savedByDeviceCode || getDeviceCode(),
+        secretCode: state.secretCode || cloudData.state?.secretCode,
+        syncProvider: state.syncProvider || cloudData.state?.syncProvider,
+        googleDriveTokens: state.googleDriveTokens || cloudData.state?.googleDriveTokens,
+        webdavSettings: state.webdavSettings || cloudData.state?.webdavSettings,
+        sageApiKey: state.sageApiKey || cloudData.state?.sageApiKey,
+        sageModels: state.sageModels || cloudData.state?.sageModels,
+      }));
+      localStorage.setItem('scholars_dungeon_state_dungeons', JSON.stringify(cloudData.dungeons || []));
+      localStorage.setItem('scholars_dungeon_state_major_dungeons', JSON.stringify(cloudData.majorDungeons || []));
+    }
+
+    const mergedState = {
+      ...cloudData.state,
+      ...localIdentityFields,
+    };
+
+    try {
+      localStorage.setItem('scholars_dungeon_unsynced', 'false');
+    } catch {}
+
+    setState(mergedState);
+    setDungeons(cloudData.dungeons || []);
+    setMajorDungeons(cloudData.majorDungeons || []);
+    return mergedState;
+  }, [state, setState, setDungeons, setMajorDungeons]);
 
   const persistSyncedMeta = useCallback((identity: string, meta?: ServerSaveMeta | null, fallbackHash = '', fallbackLastUpdated = '') => {
     if (!identity) return;
@@ -184,20 +295,22 @@ export function useCloudSync(
 
     try {
       const localIdentity = currentState.deviceNickname || currentState.deviceType;
+      const liveCollections = readCollections();
+      const startedDirtyAt = options?.localDirtyAt || 0;
 
       let localData: any = {
         state: currentState,
         savedBy: localIdentity, // Metadata to identify the saving device
         savedByDeviceCode: getDeviceCode(), // Unique device identifier
-        dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-        majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]'),
+        dungeons: liveCollections.dungeons,
+        majorDungeons: liveCollections.majorDungeons,
         lastUpdated: new Date().toISOString()
       };
 
       const localDataToCompare = stripVolatile({
         state: currentState,
-        dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-        majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]')
+        dungeons: liveCollections.dungeons,
+        majorDungeons: liveCollections.majorDungeons
       });
 
       // Ensure volatile fields are stripped before sync
@@ -518,6 +631,7 @@ export function useCloudSync(
           const conflictCloudData = await decodeSyncResponseSave(data);
           if (requestId === activeSyncRequestRef.current) {
             if (isAutoSync) {
+              setSyncError('Cloud has a newer save from another device. Open Sync to resolve.');
               console.warn("Cloud sync aborted without modal (auto-sync): conflict 409");
             } else {
               const cloudTime = new Date(
@@ -527,7 +641,7 @@ export function useCloudSync(
                   0
               ).getTime();
               const stateLastUpdatedTime = new Date(currentState.lastUpdated || 0).getTime();
-              const localTime = Math.max(stateLastUpdatedTime, options?.localDirtyAt || 0);
+              const localTime = Math.max(stateLastUpdatedTime, startedDirtyAt);
               setSyncCheckResult({
                 status: cloudTime > localTime ? 'cloud_newer' : 'local_newer',
                 cloudData: conflictCloudData,
@@ -544,6 +658,7 @@ export function useCloudSync(
           if (requestId === activeSyncRequestRef.current) {
             persistSyncedMeta(activeCode, data.meta, localHash, syncedLastUpdated);
             setSyncCheckResult(null);
+            setSyncError(null);
           }
           setState(prev => ({ ...prev, lastUpdated: syncedLastUpdated }));
           if (!data.unchanged) {
@@ -562,7 +677,7 @@ export function useCloudSync(
     } finally {
       setIsSyncing(false);
     }
-  }, [state, setState, logSyncEvent, isVerifying, stripVolatile, isInitialSyncCheckDone, isCooledDown, persistSyncedMeta]);
+  }, [state, setState, logSyncEvent, isVerifying, stripVolatile, isInitialSyncCheckDone, isCooledDown, persistSyncedMeta, readCollections]);
 
   const resolveConflict = useCallback(async (useCloud: boolean) => {
     if (!syncCheckResult) return;
@@ -577,92 +692,8 @@ export function useCloudSync(
     setIsSyncing(true);
     try {
       if (useCloud && syncCheckResult.cloudData) {
-        if (syncCheckResult.cloudData.fullLocalStorage) {
-          Object.keys(syncCheckResult.cloudData.fullLocalStorage).forEach(key => {
-            // Avoid overwriting specific local settings in localStorage if they already exist
-            if (key === 'scholars_dungeon_state') {
-                const cloudStateRaw = syncCheckResult.cloudData.fullLocalStorage[key];
-                const cloudState = JSON.parse(cloudStateRaw);
-                const localStateRaw = localStorage.getItem('scholars_dungeon_state');
-                const localState = localStateRaw ? JSON.parse(localStateRaw) : state;
-                
-                const mergedState = {
-                    ...cloudState,
-                    // Preserve local identity/sync settings
-                    account: localState.account || state.account,
-                    deviceNickname: localState.deviceNickname || cloudState.deviceNickname,
-                    deviceCode: cloudState.deviceCode || syncCheckResult.cloudData.savedByDeviceCode || getDeviceCode(),
-                    secretCode: localState.secretCode || cloudState.secretCode,
-                    syncProvider: localState.syncProvider || cloudState.syncProvider,
-                    googleDriveTokens: localState.googleDriveTokens || cloudState.googleDriveTokens,
-                    googleDriveFileId: localState.googleDriveFileId || cloudState.googleDriveFileId,
-                    webdavSettings: localState.webdavSettings || cloudState.webdavSettings,
-                    isGoogleDriveUnlocked: localState.isGoogleDriveUnlocked || cloudState.isGoogleDriveUnlocked,
-                    isRedisUnlocked: localState.isRedisUnlocked || cloudState.isRedisUnlocked,
-                    // Model keys never travel with the save (see stripVolatile), so the
-                    // cloud copy is empty for them. Without this line restoring a save
-                    // would wipe the key on the very device that owns it. The cloud
-                    // fallback only matters for saves written before keys were stripped.
-                    sageApiKey: localState.sageApiKey || cloudState.sageApiKey,
-                    sageModels: localState.sageModels || cloudState.sageModels
-                };
-                localStorage.setItem(key, JSON.stringify(mergedState));
-            } else if (key !== 'scholars_dungeon_device_code') {
-                localStorage.setItem(key, syncCheckResult.cloudData.fullLocalStorage[key]);
-            }
-          });
-        } else {
-          localStorage.setItem('scholars_dungeon_state', JSON.stringify({
-              ...syncCheckResult.cloudData.state,
-              account: state.account,
-              deviceNickname: state.deviceNickname || syncCheckResult.cloudData.state.deviceNickname,
-              deviceCode: syncCheckResult.cloudData.state.deviceCode || syncCheckResult.cloudData.savedByDeviceCode || getDeviceCode(),
-              secretCode: state.secretCode || syncCheckResult.cloudData.state.secretCode,
-              syncProvider: state.syncProvider || syncCheckResult.cloudData.state.syncProvider,
-              googleDriveTokens: state.googleDriveTokens || syncCheckResult.cloudData.state.googleDriveTokens,
-              webdavSettings: state.webdavSettings || syncCheckResult.cloudData.state.webdavSettings,
-              // See the note on the fullLocalStorage branch above.
-              sageApiKey: state.sageApiKey || syncCheckResult.cloudData.state.sageApiKey,
-              sageModels: state.sageModels || syncCheckResult.cloudData.state.sageModels
-          }));
-          localStorage.setItem('scholars_dungeon_state_dungeons', JSON.stringify(syncCheckResult.cloudData.dungeons));
-          localStorage.setItem('scholars_dungeon_state_major_dungeons', JSON.stringify(syncCheckResult.cloudData.majorDungeons));
-        }
-
         const isSpecialCode = syncCheckResult.code === 'WebDAV' || syncCheckResult.code === 'GoogleDrive' || syncCheckResult.code === 'GoogleDriveAuth' || syncCheckResult.code.startsWith('usr_') || syncCheckResult.code === 'Account';
-        const mergedState = {
-            ...syncCheckResult.cloudData.state,
-            account: state.account,
-            deviceNickname: state.deviceNickname || syncCheckResult.cloudData.state.deviceNickname,
-            deviceCode: syncCheckResult.cloudData.state.deviceCode || syncCheckResult.cloudData.savedByDeviceCode || getDeviceCode(),
-            secretCode: !isSpecialCode
-                ? syncCheckResult.code 
-                : (state.secretCode || syncCheckResult.cloudData.state.secretCode),
-            syncProvider: syncCheckResult.code === 'WebDAV' 
-                ? 'WebDAV' 
-                : (syncCheckResult.code === 'GoogleDrive' || syncCheckResult.code === 'GoogleDriveAuth') 
-                    ? 'Google Drive' 
-                    : 'Redis',
-            googleDriveTokens: state.googleDriveTokens || syncCheckResult.cloudData.state.googleDriveTokens,
-            googleDriveFileId: state.googleDriveFileId || syncCheckResult.cloudData.state.googleDriveFileId,
-            webdavSettings: state.webdavSettings || syncCheckResult.cloudData.state.webdavSettings,
-            isGoogleDriveUnlocked: state.isGoogleDriveUnlocked || syncCheckResult.cloudData.state.isGoogleDriveUnlocked,
-            isRedisUnlocked: state.isRedisUnlocked || syncCheckResult.cloudData.state.isRedisUnlocked,
-            // See the note on the fullLocalStorage branch above.
-            sageApiKey: state.sageApiKey || syncCheckResult.cloudData.state.sageApiKey,
-            sageModels: state.sageModels || syncCheckResult.cloudData.state.sageModels
-        };
-
-        // Deliberately NOT copying cloudData.deviceCode into local storage here.
-        // The device code is this browser's identity; overwriting it made Chrome
-        // and Edge share one code after either of them restored a cloud save,
-        // which then made conflict detection believe both browsers were the same
-        // device and let one silently clobber the other's save.
-
-        setState(mergedState);
-        setDungeons(syncCheckResult.cloudData.dungeons);
-        setMajorDungeons(syncCheckResult.cloudData.majorDungeons);
-        
+        const mergedState = applyCloudSaveLocally(syncCheckResult.cloudData, syncCheckResult.code);
         logSyncEvent('cloud_to_local', syncCheckResult.code, 'success');
 
         const isRedisTarget =
@@ -734,7 +765,7 @@ export function useCloudSync(
     } finally {
       setIsSyncing(false);
     }
-  }, [syncCheckResult, setState, setDungeons, setMajorDungeons, syncToCloud, state, logSyncEvent, stripVolatile, persistSyncedMeta]);
+  }, [syncCheckResult, setState, syncToCloud, state, logSyncEvent, stripVolatile, persistSyncedMeta, applyCloudSaveLocally]);
 
   const fetchFromCloud = useCallback(async (code: string) => {
     const requestId = ++activeSyncRequestRef.current;
@@ -900,7 +931,12 @@ export function useCloudSync(
    *   previous session because the upload that would have cleared it never
    *   reported back (it fired on tab close and was cut off).
    */
-  const checkCloudSync = useCallback(async (forceModal = false, isStartup = false, onUpToDate?: () => void) => {
+  const checkCloudSync = useCallback(async (
+    forceModal = false,
+    isStartup = false,
+    onUpToDate?: () => void,
+    onAutoPulled?: (sourceLabel: string) => void
+  ) => {
     // A conflict was just resolved; don't immediately re-open the comparison.
     // Explicit user actions (forceModal) still go through.
     if (!forceModal && Date.now() < suppressAutoCheckUntilRef.current) return;
@@ -963,10 +999,11 @@ export function useCloudSync(
         const cloudTime = new Date(data.lastUpdated || (data.state && data.state.lastUpdated) || 0).getTime();
         const localTime = new Date(state.lastUpdated || 0).getTime();
 
+        const liveCollections = readCollections();
         const localDataToCompare = stripVolatile({
           state: state,
-          dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-          majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]')
+          dungeons: liveCollections.dungeons,
+          majorDungeons: liveCollections.majorDungeons
         });
         
         const cloudDataToCompare = stripVolatile({
@@ -999,7 +1036,7 @@ export function useCloudSync(
           const localHash = await computeSyncHash(localFingerprint);
           if (!isWebDav && !isGoogleDrive) {
             persistSyncedMeta(code, meta, localHash, cloudLastUpdated);
-            // Backfill missing meta hash for legacy saves so future launches stay ~200 B.
+            // Backfill missing meta hash for legacy saves so future checks stay ~200 B.
             if (localHash && !meta?.hash && cloudLastUpdated) {
               fetch('/api/sync/', {
                 method: 'POST',
@@ -1043,6 +1080,30 @@ export function useCloudSync(
             if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
             return;
           }
+
+          // Safe silent auto-pull: when this device has NO unsynced local edits
+          // and the cloud copy is strictly newer, adopt it automatically instead
+          // of forcing a manual conflict modal click every time you switch devices.
+          const hasLocalUnsyncedFlag = localStorage.getItem('scholars_dungeon_unsynced') === 'true';
+          if (!forceModal && decision === 'block_cloud_newer' && cloudTime > localTime && !hasLocalUnsyncedFlag) {
+            const cloudLastUpdated = data.lastUpdated || (data.state && data.state.lastUpdated) || new Date().toISOString();
+            applyCloudSaveLocally(data, code);
+            const cloudHash = await computeSyncHash(cloudFingerprint);
+            if (!isWebDav && !isGoogleDrive) {
+              persistSyncedMeta(code, meta, cloudHash, cloudLastUpdated);
+            }
+            logSyncEvent('cloud_to_local', code, 'success', undefined, 'Immediate');
+            setSyncCheckResult(null);
+            setSyncError(null);
+            setIsVerifying(false);
+            setIsSyncing(false);
+            suppressAutoCheckUntilRef.current = Date.now() + 4000;
+            onUpToDate?.();
+            onAutoPulled?.(data.savedBy || data.state?.deviceNickname || 'another device');
+            if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
+            return;
+          }
+
           setSyncCheckResult({ status: cloudTime > localTime ? 'cloud_newer' : 'local_newer', cloudData: data, meta: meta || null, code });
         } else if (forceModal) {
           setSyncCheckResult({ status: 'local_newer', cloudData: data, meta: meta || null, code });
@@ -1084,71 +1145,32 @@ export function useCloudSync(
             if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
         }
       } else if (state.account?.token && state.account?.userId) {
-        // Scholar Passport Redis Sync: check ~200 B metadata first!
+        // Single-round-trip Redis check: send local SHA-256 hash so the server
+        // returns ~180 B { unchanged: true } when in sync, or immediately
+        // streams back the gzipped save when another device pushed an update.
         const activeCode = state.account.userId;
         const authHeaders: Record<string, string> = {
           'Content-Type': 'application/json',
           ...(state.account?.token ? { Authorization: `Bearer ${state.account.token}` } : {})
         };
 
-        const metaResponse = await fetch('/api/sync/', {
-            method: 'POST',
-            headers: authHeaders,
-            body: JSON.stringify({ action: 'meta', secretCode: state.secretCode })
+        const liveCollections = readCollections();
+        const localDataToCompare = stripVolatile({
+          state,
+          dungeons: liveCollections.dungeons,
+          majorDungeons: liveCollections.majorDungeons,
         });
+        const localHash = await computeSyncHash(getSyncFingerprint(localDataToCompare));
 
-        if (metaResponse.status === 429) {
-          setIsCooledDown(true);
-          cooldownEndRef.current = Date.now() + 60000;
-          throw new Error("Transmissions overtaxed (429). The Astral Archives are cooling down. Please wait 60 seconds.");
-        }
-
-        const metaContentType = metaResponse.headers.get('content-type');
-        if (!metaContentType || !metaContentType.includes('application/json')) {
-            throw new Error(`Server returned non-JSON response (${metaResponse.status}).`);
-        }
-        const metaData = await metaResponse.json();
-        if (!metaResponse.ok) {
-            throw new Error(metaData.error || 'Failed to check cloud metadata');
-        }
-
-        if (!metaData.exists || !metaData.meta) {
-            if (forceModal) setSyncCheckResult({ status: 'no_save', code: activeCode });
-            if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
-            return;
-        }
-
-        const remoteMeta: ServerSaveMeta = metaData.meta;
-        if (remoteMeta.hash) {
-          const localDataToCompare = stripVolatile({
-            state,
-            dungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_dungeons') || '[]'),
-            majorDungeons: JSON.parse(localStorage.getItem('scholars_dungeon_state_major_dungeons') || '[]'),
-          });
-          const localHash = await computeSyncHash(getSyncFingerprint(localDataToCompare));
-          if (localHash && localHash === remoteMeta.hash) {
-            persistSyncedMeta(activeCode, remoteMeta, localHash, remoteMeta.lastUpdated);
-            if (state.lastUpdated !== remoteMeta.lastUpdated) {
-              setState(prev => ({
-                ...prev,
-                lastUpdated: remoteMeta.lastUpdated,
-                syncProvider: 'Redis',
-              }));
-            }
-            setSyncCheckResult(null);
-            setIsVerifying(false);
-            setIsSyncing(false);
-            onUpToDate?.();
-            if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
-            return;
-          }
-        }
-
-        // Hash missing or differs -> fetch gzipped full save
         const response = await fetch('/api/sync/', {
             method: 'POST',
             headers: authHeaders,
-            body: JSON.stringify({ action: 'fetch', secretCode: state.secretCode, acceptEncoding: 'gzip-b64' })
+            body: JSON.stringify({
+              action: 'fetch',
+              secretCode: state.secretCode,
+              sinceHash: localHash || undefined,
+              acceptEncoding: 'gzip-b64',
+            })
         });
 
         if (response.status === 429) {
@@ -1165,9 +1187,28 @@ export function useCloudSync(
         if (!response.ok) {
             throw new Error(data.error || 'Failed to fetch from cloud');
         }
+
+        if (data.unchanged && data.meta) {
+            const remoteMeta: ServerSaveMeta = data.meta;
+            persistSyncedMeta(activeCode, remoteMeta, localHash, remoteMeta.lastUpdated);
+            if (state.lastUpdated !== remoteMeta.lastUpdated) {
+              setState(prev => ({
+                ...prev,
+                lastUpdated: remoteMeta.lastUpdated,
+                syncProvider: 'Redis',
+              }));
+            }
+            setSyncCheckResult(null);
+            setIsVerifying(false);
+            setIsSyncing(false);
+            onUpToDate?.();
+            if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
+            return;
+        }
+
         const cloudData = await decodeSyncResponseSave(data);
         if (cloudData) {
-            await checkNewer(cloudData, activeCode, data.meta || remoteMeta);
+            await checkNewer(cloudData, activeCode, data.meta || null);
         } else {
             if (forceModal) setSyncCheckResult({ status: 'no_save', code: activeCode });
             if (isStartup || !forceModal) setIsInitialSyncCheckDone(true);
@@ -1187,7 +1228,7 @@ export function useCloudSync(
         setIsVerifying(false);
       }
     }
-  }, [state, logSyncEvent, setState, stripVolatile, isSyncing, isVerifying, isCooledDown, isInitialSyncCheckDone, persistSyncedMeta]);
+  }, [state, logSyncEvent, setState, stripVolatile, isSyncing, isVerifying, isCooledDown, isInitialSyncCheckDone, persistSyncedMeta, readCollections, applyCloudSaveLocally]);
 
   const unbindFromCloud = useCallback(() => {
     activeSyncRequestRef.current++; // Invalidate any pending sync requests

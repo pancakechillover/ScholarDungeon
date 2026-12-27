@@ -663,6 +663,18 @@ function App() {
       })
   });
 
+  const liveCollectionsRef = useRef({ dungeons, majorDungeons });
+  liveCollectionsRef.current = { dungeons, majorDungeons };
+
+  const [autoPullNotice, setAutoPullNotice] = useState<string | null>(null);
+  const skipNextDirtyUploadRef = useRef(false);
+
+  useEffect(() => {
+    if (!autoPullNotice) return;
+    const t = window.setTimeout(() => setAutoPullNotice(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [autoPullNotice]);
+
   const {
     isSyncing,
     isVerifying,
@@ -680,7 +692,7 @@ function App() {
     setIsSyncing,
     setIsVerifying,
     isInitialSyncCheckDone
-  } = useCloudSync(state, setState, setDungeons, setMajorDungeons);
+  } = useCloudSync(state, setState, setDungeons, setMajorDungeons, liveCollectionsRef);
 
   const [hasUnreadFellowship, setHasUnreadFellowship] = useState(false);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(() => {
@@ -703,11 +715,18 @@ function App() {
   const localDirtyAtRef = React.useRef<number>(0);
 
   const syncToCloud = useCallback((forceOverwrite = false, specificState?: AppState, syncMethod: any = 'Manual', options?: any) => {
+    const startedDirtyAt = options?.localDirtyAt ?? localDirtyAtRef.current;
     return baseSyncToCloud(forceOverwrite, specificState, syncMethod, {
       ...options,
+      localDirtyAt: startedDirtyAt,
       onSuccess: () => {
-        setHasUnsyncedChanges(false);
-        localDirtyAtRef.current = 0;
+        // Only clear the dirty marker if no newer local edits happened while
+        // this upload was in flight.
+        if (localDirtyAtRef.current <= startedDirtyAt) {
+          hasUnsyncedChangesRef.current = false;
+          setHasUnsyncedChanges(false);
+          localDirtyAtRef.current = 0;
+        }
         options?.onSuccess?.();
       }
     });
@@ -1096,7 +1115,12 @@ function App() {
 
     if (prevSyncDataRef.current !== currentData) {
       prevSyncDataRef.current = currentData;
-      localDirtyAtRef.current = Date.now();
+      if (skipNextDirtyUploadRef.current) {
+        skipNextDirtyUploadRef.current = false;
+        return;
+      }
+      const thisDirtyAt = Date.now();
+      localDirtyAtRef.current = thisDirtyAt;
       hasUnsyncedChangesRef.current = true;
 
       try {
@@ -1122,15 +1146,19 @@ function App() {
       }
 
       const syncOptions = {
-        localDirtyAt: localDirtyAtRef.current,
+        localDirtyAt: thisDirtyAt,
         onSuccess: () => {
-          hasUnsyncedChangesRef.current = false;
-          setHasUnsyncedChanges(false);
-          localDirtyAtRef.current = 0;
+          if (localDirtyAtRef.current <= thisDirtyAt) {
+            hasUnsyncedChangesRef.current = false;
+            setHasUnsyncedChanges(false);
+            localDirtyAtRef.current = 0;
+          }
         },
       };
 
-      const delayMs = (curState.autoSyncDebounceSeconds || DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS) * 1000;
+      const configuredSec = curState.autoSyncDebounceSeconds;
+      const effectiveSec = configuredSec && configuredSec > 0 ? Math.min(configuredSec, 1.5) : DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS;
+      const delayMs = effectiveSec * 1000;
       syncTimeoutRef.current = setTimeout(() => {
         curSyncToCloud(false, undefined, 'Immediate', syncOptions);
         lastSyncTimeRef.current = Date.now();
@@ -1149,7 +1177,7 @@ function App() {
     dirtyCheckTimerRef.current = setTimeout(() => {
       dirtyCheckTimerRef.current = null;
       evaluateDirtyCheck(false);
-    }, 600);
+    }, 250);
     return () => {
       if (dirtyCheckTimerRef.current) {
         clearTimeout(dirtyCheckTimerRef.current);
@@ -1169,16 +1197,21 @@ function App() {
       return; // Already scheduled by data change effect
     }
 
+    const thisDirtyAt = localDirtyAtRef.current;
     const syncOptions = { 
-      localDirtyAt: localDirtyAtRef.current,
+      localDirtyAt: thisDirtyAt,
       onSuccess: () => {
-        hasUnsyncedChangesRef.current = false;
-        setHasUnsyncedChanges(false);
-        localDirtyAtRef.current = 0;
+        if (localDirtyAtRef.current <= thisDirtyAt) {
+          hasUnsyncedChangesRef.current = false;
+          setHasUnsyncedChanges(false);
+          localDirtyAtRef.current = 0;
+        }
       }
     };
 
-    const delayMs = (state.autoSyncDebounceSeconds || DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS) * 1000;
+    const configuredSec = state.autoSyncDebounceSeconds;
+    const effectiveSec = configuredSec && configuredSec > 0 ? Math.min(configuredSec, 1.5) : DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS;
+    const delayMs = effectiveSec * 1000;
     syncTimeoutRef.current = setTimeout(() => {
       syncToCloud(false, undefined, 'Immediate', syncOptions);
       lastSyncTimeRef.current = Date.now();
@@ -1211,13 +1244,16 @@ function App() {
           clearTimeout(syncTimeoutRef.current);
           syncTimeoutRef.current = null;
         }
+        const thisDirtyAt = localDirtyAtRef.current;
         curSyncToCloud(false, undefined, 'Visibility API Active', {
-          localDirtyAt: localDirtyAtRef.current,
+          localDirtyAt: thisDirtyAt,
           keepalive,
           onSuccess: () => {
-            hasUnsyncedChangesRef.current = false;
-            setHasUnsyncedChanges(false);
-            localDirtyAtRef.current = 0;
+            if (localDirtyAtRef.current <= thisDirtyAt) {
+              hasUnsyncedChangesRef.current = false;
+              setHasUnsyncedChanges(false);
+              localDirtyAtRef.current = 0;
+            }
           },
         });
       }
@@ -1236,9 +1272,22 @@ function App() {
           !!curState.secretCode ||
           curState.syncProvider === 'WebDAV' ||
           curState.syncProvider === 'Google Drive';
-        // Silent check on return to the page (only if no local unsynced edits are pending)
-        if (isCloudSyncConfigured && !hasUnsyncedChangesRef.current) {
-          checkCloudSync(false, !curInitialDone);
+        // Check on return whenever there are no active edits made in this session
+        // (even if a stale unsynced flag survived from a prior session).
+        if (isCloudSyncConfigured && (!hasUnsyncedChangesRef.current || localDirtyAtRef.current === 0)) {
+          checkCloudSync(
+            false,
+            !curInitialDone,
+            () => {
+              hasUnsyncedChangesRef.current = false;
+              setHasUnsyncedChanges(false);
+              localDirtyAtRef.current = 0;
+            },
+            (sourceLabel) => {
+              skipNextDirtyUploadRef.current = true;
+              setAutoPullNotice(`Synced from ${sourceLabel}`);
+            }
+          );
         }
       }
     };
@@ -1801,7 +1850,19 @@ function App() {
         // finds the cloud copy identical, there is nothing left to upload, so
         // the flag is stale and has to go — otherwise it survives every launch
         // and keeps offering the archive comparison forever.
-        checkCloudSync(false, true, () => setHasUnsyncedChanges(false));
+        checkCloudSync(
+          false,
+          true,
+          () => {
+            hasUnsyncedChangesRef.current = false;
+            setHasUnsyncedChanges(false);
+            localDirtyAtRef.current = 0;
+          },
+          (sourceLabel) => {
+            skipNextDirtyUploadRef.current = true;
+            setAutoPullNotice(`Synced from ${sourceLabel}`);
+          }
+        );
       }
     }
     // secretCode is intentionally not a dependency: it changes as a side effect
@@ -3570,6 +3631,17 @@ function App() {
       )}
 
       <UpdateChecker />
+
+      {autoPullNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[110] flex items-center gap-2 rounded-full border border-indigo-500/40 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-100 shadow-lg"
+        >
+          <span className="h-2 w-2 rounded-full bg-indigo-500 shrink-0" />
+          <span className="whitespace-nowrap">{autoPullNotice}</span>
+        </div>
+      )}
 
       <div className="min-h-[100dvh] w-full max-w-full bg-slate-950 text-slate-200 font-sans selection:bg-indigo-500/30 relative">
       {/* Sidebar Navigation - Hidden on mobile, visible on tablet/desktop */}

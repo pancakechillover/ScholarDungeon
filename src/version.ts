@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.17';
+export const APP_VERSION = 'v1.9.18';
 export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '19:22:00';
+export const LAST_UPDATE_TIME = '20:06:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,19 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v1.9.18',
+    date: '2026-12-27',
+    time: '20:06:00',
+    title: 'Version 1.9.18 - Auto-Pull Sync, Faster Redis API, Borderless Header & iOS Update UX',
+    items: [
+      { category: 'Sync', description: 'Collapsed startup/focus checks into a single-round-trip fetch(sinceHash) request and enabled safe silent auto-pull when this device has no unsynced local edits (shows a brief Synced toast instead of forcing a conflict modal).' },
+      { category: 'Sync', description: 'Cut sequential Redis commands in /api/sync from ~10 down to 2 parallel rounds (parallel rate-limit + auth, throttled 5-day session TTL refresh writes, seat reconciliation only on first-time uploads, and 60/min per-IP limit for multi-device Wi-Fi).' },
+      { category: 'Sync', description: 'Reduced edit-to-upload wait (250ms dirty check + 1s default / 1.5s cap), read live in-memory dungeons during sync, guarded dirty flags against in-flight edits, and surfaced clear 409 conflict messages during auto-sync.' },
+      { category: 'UI', description: 'Removed the outer capsule border and surface box from the desktop top header timer bar so controls sit directly on the header.' },
+      { category: 'Bug Fix', description: 'Added immediate spinner/status feedback, double-tap protection, bounded service worker timeouts, and a cache-busting reload fallback to the Refresh to Update button for iOS PWAs.' }
+    ]
+  },
   {
     version: 'v1.9.17',
     date: '2026-12-27',

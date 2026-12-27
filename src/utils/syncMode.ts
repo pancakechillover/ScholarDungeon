@@ -15,7 +15,7 @@
 export type AutoSyncMode = 'manual' | 'debounce';
 
 export const DEFAULT_AUTO_SYNC_MODE: AutoSyncMode = 'debounce';
-export const DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS = 2;
+export const DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS = 1;
 
 export function resolveAutoSyncMode(state?: { autoSyncMode?: string } | null): AutoSyncMode {
   return state?.autoSyncMode === 'manual' ? 'manual' : 'debounce';

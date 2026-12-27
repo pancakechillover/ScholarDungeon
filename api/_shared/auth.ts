@@ -150,12 +150,19 @@ export async function verifyBearerToken(
   if (!parsed || !parsed.userId || !parsed.username) return null;
 
   const now = Date.now();
-  const updatedSession = {
-    ...parsed,
-    expiresAt: now + SESSION_TTL_SECONDS * 1000,
-  };
+  const refreshThresholdMs = (SESSION_TTL_SECONDS - 5 * 24 * 3600) * 1000;
+  let expiresAt = parsed.expiresAt;
 
-  await client.set(sessionKey, JSON.stringify(updatedSession), { EX: SESSION_TTL_SECONDS });
+  // Throttle sliding TTL writes so hot endpoints like /api/sync don't pay an
+  // extra synchronous Redis SET on every single request.
+  if (!Number.isFinite(expiresAt) || expiresAt - now < refreshThresholdMs) {
+    expiresAt = now + SESSION_TTL_SECONDS * 1000;
+    const updatedSession = {
+      ...parsed,
+      expiresAt,
+    };
+    await client.set(sessionKey, JSON.stringify(updatedSession), { EX: SESSION_TTL_SECONDS });
+  }
 
   return {
     userId: parsed.userId,
@@ -163,6 +170,6 @@ export async function verifyBearerToken(
     tokenId,
     token,
     issuedAt: parsed.issuedAt,
-    expiresAt: updatedSession.expiresAt,
+    expiresAt,
   };
 }

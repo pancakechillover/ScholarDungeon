@@ -510,19 +510,8 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
         </div>
       </div>
 
-      {/* Desktop Timer Bar (lg+) — Quiet rail when idle, focused solid capsule when active */}
-      <div
-        className={cn(
-          'hidden lg:flex items-center gap-1.5 xl:gap-2 min-w-0 flex-1 rounded-xl px-2 py-1 border transition-colors',
-          isActiveModeRunning
-            ? isActiveModePaused
-              ? 'bg-slate-900 border-slate-700'
-              : isCountdownResting
-              ? 'bg-slate-900 border-emerald-500/45 shadow-sm'
-              : 'bg-slate-900 border-indigo-500/45 shadow-sm'
-            : 'bg-slate-900/60 border-slate-800/80'
-        )}
-      >
+      {/* Desktop Timer Bar (lg+) — Borderless inline controls on top header */}
+      <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 min-w-0 flex-1">
         {/* Borderless Activity Input (absorbs remaining flexible space) */}
         <div
           className={cn(

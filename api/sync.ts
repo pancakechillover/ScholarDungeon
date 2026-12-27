@@ -43,7 +43,7 @@ const getRedisClient = async () => {
 // ── Validation & rate limiting ────────────────────────────────────────────
 
 const RATE_LIMIT_WINDOW_S = 60;
-const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_MAX = 60;
 
 function clientIp(req: VercelRequest): string {
   const fwd = req.headers['x-forwarded-for'];
@@ -88,10 +88,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(500).json({ error: "Cloud sync is not configured (Redis connection failed)." });
     }
 
-    if (await isRateLimited(client, req)) {
-      return res.status(429).json({ error: "Too many requests. Please try again later." });
-    }
-
     // Parse body if it's a string (fallback for missing Content-Type)
     let body = req.body;
     if (typeof body === 'string') {
@@ -102,10 +98,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
+    // Run IP rate-limit check and session verification in parallel to cut a full
+    // Redis round-trip from every sync call.
+    const [rateLimited, verifiedSession] = await Promise.all([
+      isRateLimited(client, req),
+      verifyBearerToken(client, req.headers.authorization),
+    ]);
+    if (rateLimited) {
+      return res.status(429).json({ error: "Too many requests. Please try again later." });
+    }
+
     // 1. A verified session acts as its own account. Without one, only a legacy
-    //    sync code is accepted: an account id names a save, it never
-    //    authenticated a caller, so quoting one no longer reaches that save.
-    const verifiedSession = await verifyBearerToken(client, req.headers.authorization);
+    //    sync code is accepted.
     const identity = resolveSyncIdentity(verifiedSession?.userId, body?.secretCode);
     if (identity.kind === 'denied') {
       return res.status(identity.status).json({ error: identity.error });
@@ -139,23 +143,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       } = body || {};
       const acceptGzip = acceptEncoding === 'gzip-b64';
 
-      // Seats belong to accounts only. A legacy sync code has no account behind
-      // it, so it never enters the quota.
-      if (isUnified) {
-        await reconcileActiveAccounts(client);
-        await touchActiveAccount(client, activeIdentity);
-
-        const activeAccounts = await countActiveAccounts(client);
-        if (activeAccounts > ACCOUNT_CAPACITY) {
-          const rank = await client.zRank(ACTIVE_USERS_KEY, activeIdentity);
-          if (rank !== null && rank >= ACCOUNT_CAPACITY) {
-            await client.zRem(ACTIVE_USERS_KEY, activeIdentity);
-            return res.status(403).json({ error: `Capacity Full: Multi-device sync is capped at ${ACCOUNT_CAPACITY} registered users in the free tier quota. Try again later when inactive slots clear up.` });
-          }
-        }
-      }
-
-      // ── Lightweight metadata check (~200 B) ────────────────────────────
+      // ── Lightweight metadata check (~200 B, zero capacity scan) ────────
       if (action === 'meta') {
         const existing = await readSaveMeta(client, keys);
         return res.status(200).json({ exists: existing.exists, meta: existing.meta });
@@ -211,7 +199,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         localData.savedByDeviceCode = savedByDeviceCode;
       }
 
-      const existing = await readSaveMeta(client, keys);
+      const [existingSeatScore, existing] = await Promise.all([
+        isUnified ? client.zScore(ACTIVE_USERS_KEY, activeIdentity) : Promise.resolve(0),
+        readSaveMeta(client, keys),
+      ]);
+
+      // Only scan/reconcile the 300-seat pool when an account does not already hold a seat.
+      if (isUnified && existingSeatScore === null) {
+        await reconcileActiveAccounts(client);
+        await touchActiveAccount(client, activeIdentity);
+
+        const activeAccounts = await countActiveAccounts(client);
+        if (activeAccounts > ACCOUNT_CAPACITY) {
+          const rank = await client.zRank(ACTIVE_USERS_KEY, activeIdentity);
+          if (rank !== null && rank >= ACCOUNT_CAPACITY) {
+            await client.zRem(ACTIVE_USERS_KEY, activeIdentity);
+            return res.status(403).json({ error: `Capacity Full: Multi-device sync is capped at ${ACCOUNT_CAPACITY} registered users in the free tier quota. Try again later when inactive slots clear up.` });
+          }
+        }
+      }
+
       const prevMeta = existing.meta;
       const incomingHash = typeof localHash === 'string' ? localHash : '';
 
@@ -251,12 +258,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // Backup previous snapshot into bounded Redis List (no 2.4 MB read-parse-write!)
-      if (existing.exists && prevMeta?.lastUpdated && prevMeta.lastUpdated !== localData.lastUpdated) {
-        const prevRaw = existing.raw ?? (await client.get(keys.saveKey));
-        if (prevRaw) {
-          await pushHistorySnapshot(client, keys, prevRaw);
+      const historyTask = (async () => {
+        if (existing.exists && prevMeta?.lastUpdated && prevMeta.lastUpdated !== localData.lastUpdated) {
+          const prevRaw = existing.raw ?? (await client.get(keys.saveKey));
+          if (prevRaw) {
+            await pushHistorySnapshot(client, keys, prevRaw);
+          }
         }
-      }
+      })();
 
       const stored = decodedUpload.precompressedStored ?? encodeStoredSave(localData).stored;
       const nextMeta = buildSaveMeta(localData, {
@@ -266,8 +275,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         compressed: true,
       });
 
-      await client.set(keys.saveKey, stored);
-      await client.set(keys.metaKey, JSON.stringify(nextMeta));
+      // Read prev snapshot for history first so we never race ahead of the saveKey overwrite.
+      await historyTask;
+      const writes: Promise<any>[] = [
+        client.set(keys.saveKey, stored),
+        client.set(keys.metaKey, JSON.stringify(nextMeta)),
+      ];
+      if (isUnified && existingSeatScore !== null) {
+        writes.push(touchActiveAccount(client, activeIdentity));
+      }
+      await Promise.all(writes);
       return res.status(200).json({ success: true, lastUpdated: nextMeta.lastUpdated, meta: nextMeta });
     }
 

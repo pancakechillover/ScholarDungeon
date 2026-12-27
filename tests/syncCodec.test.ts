@@ -38,8 +38,8 @@ test('excludes volatile lastTeamData from sync fingerprint', () => {
   assert.equal(getSyncFingerprint(a), getSyncFingerprint(b));
 });
 
-test('resolves legacy interval and unset autoSyncMode to debounce (2s default)', () => {
-  assert.equal(DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS, 2);
+test('resolves legacy interval and unset autoSyncMode to debounce (1s default)', () => {
+  assert.equal(DEFAULT_AUTO_SYNC_DEBOUNCE_SECONDS, 1);
   assert.equal(resolveAutoSyncMode(undefined), 'debounce');
   assert.equal(resolveAutoSyncMode({ autoSyncMode: 'interval' }), 'debounce');
   assert.equal(resolveAutoSyncMode({ autoSyncMode: 'debounce' }), 'debounce');

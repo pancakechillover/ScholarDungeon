@@ -140,7 +140,7 @@ app.get("/api/stats", async (_req, res) => {
 // ── Sync input validation & rate limiting ────────────────────────────────
 
 const RATE_LIMIT_WINDOW_S = 60;
-const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_MAX = 60;
 
 /** Fixed-window counter per IP. INCR is atomic, so concurrent requests are safe. */
 async function isRateLimited(client: any, req: express.Request): Promise<boolean> {
@@ -178,11 +178,14 @@ const syncHandler = async (req: express.Request, res: express.Response) => {
     const client = await getRedisClient();
     if (!client) return res.status(500).json({ error: "Cloud sync is not configured." });
 
-    if (await isRateLimited(client, req)) {
+    const [rateLimited, verifiedSession] = await Promise.all([
+      isRateLimited(client, req),
+      verifyBearerToken(client, req.headers.authorization),
+    ]);
+    if (rateLimited) {
       return res.status(429).json({ error: "Too many requests. Please try again later." });
     }
 
-    const verifiedSession = await verifyBearerToken(client, req.headers.authorization);
     const body = req.body || {};
     const {
       secretCode,
@@ -209,21 +212,6 @@ const syncHandler = async (req: express.Request, res: express.Response) => {
     const activeIdentity = identity.identity;
     const isUnified = identity.unified;
     const keys = getSyncStorageKeys(activeIdentity, isUnified);
-    
-    // Seats belong to accounts only; a legacy sync code never holds one.
-    if (isUnified) {
-      await reconcileActiveAccounts(client);
-      await touchActiveAccount(client, activeIdentity);
-
-      const activeAccounts = await countActiveAccounts(client);
-      if (activeAccounts > ACCOUNT_CAPACITY) {
-        const rank = await client.zRank(ACTIVE_USERS_KEY, activeIdentity);
-        if (rank !== null && rank >= ACCOUNT_CAPACITY) {
-          await client.zRem(ACTIVE_USERS_KEY, activeIdentity);
-          return res.status(403).json({ error: `Capacity Full: Multi-device sync is capped at ${ACCOUNT_CAPACITY} registered users in the free tier quota. Try again later when inactive slots clear up.` });
-        }
-      }
-    }
 
     if (action === 'meta') {
       const existing = await readSaveMeta(client, keys);
@@ -273,7 +261,25 @@ const syncHandler = async (req: express.Request, res: express.Response) => {
       localData.savedByDeviceCode = savedByDeviceCode;
     }
 
-    const existing = await readSaveMeta(client, keys);
+    const [existingSeatScore, existing] = await Promise.all([
+      isUnified ? client.zScore(ACTIVE_USERS_KEY, activeIdentity) : Promise.resolve(0),
+      readSaveMeta(client, keys),
+    ]);
+
+    if (isUnified && existingSeatScore === null) {
+      await reconcileActiveAccounts(client);
+      await touchActiveAccount(client, activeIdentity);
+
+      const activeAccounts = await countActiveAccounts(client);
+      if (activeAccounts > ACCOUNT_CAPACITY) {
+        const rank = await client.zRank(ACTIVE_USERS_KEY, activeIdentity);
+        if (rank !== null && rank >= ACCOUNT_CAPACITY) {
+          await client.zRem(ACTIVE_USERS_KEY, activeIdentity);
+          return res.status(403).json({ error: `Capacity Full: Multi-device sync is capped at ${ACCOUNT_CAPACITY} registered users in the free tier quota. Try again later when inactive slots clear up.` });
+        }
+      }
+    }
+
     const prevMeta = existing.meta;
     const incomingHash = typeof localHash === 'string' ? localHash : '';
 
@@ -325,8 +331,14 @@ const syncHandler = async (req: express.Request, res: express.Response) => {
       compressed: true,
     });
 
-    await client.set(keys.saveKey, stored);
-    await client.set(keys.metaKey, JSON.stringify(nextMeta));
+    const writes: Promise<any>[] = [
+      client.set(keys.saveKey, stored),
+      client.set(keys.metaKey, JSON.stringify(nextMeta)),
+    ];
+    if (isUnified && existingSeatScore !== null) {
+      writes.push(touchActiveAccount(client, activeIdentity));
+    }
+    await Promise.all(writes);
     res.json({ success: true, lastUpdated: nextMeta.lastUpdated, meta: nextMeta });
   } catch (error) {
     console.error("Sync error:", error);
