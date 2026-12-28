@@ -551,36 +551,33 @@ export const JournalView: React.FC<JournalViewProps> = ({
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-slate-900">
-        {/* Header — aligned with Start of the Day / End of the Day */}
-        <div className="py-4 px-6 sm:px-8 border-b border-slate-800 flex justify-between items-start bg-gradient-to-r from-indigo-500/10 to-transparent relative overflow-hidden flex-shrink-0">
-          <div className="absolute top-0 right-0 p-4 opacity-[0.03] pointer-events-none z-0">
-            <BookOpen size={80} />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 relative z-10 w-full">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:gap-4 md:gap-5 min-w-0">
-              <div className="flex items-center gap-3">
+        {/* Header — compact single-row bar aligned with Ledger */}
+        <div className="py-2.5 px-4 sm:px-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/50 relative flex-shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="flex items-center gap-2">
                 {railCollapsed && (
                   <button
                     onClick={() => setRailCollapsed(false)}
                     title="Show entries"
-                    className="hidden md:flex w-9 h-9 rounded-2xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 items-center justify-center transition-colors shrink-0"
+                    className="hidden md:flex w-8 h-8 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 items-center justify-center transition-colors shrink-0 cursor-pointer"
                   >
-                    <PanelLeftOpen size={18} />
+                    <PanelLeftOpen size={16} />
                   </button>
                 )}
-                <h2 className="text-xl sm:text-2xl font-black text-white tracking-tighter uppercase italic pr-1 flex items-center gap-3">
-                  Journal <BookOpen className="text-indigo-400" size={28} />
+                <h2 className="text-lg sm:text-xl font-black text-slate-50 tracking-tighter uppercase italic pr-1.5 flex items-center gap-2 leading-none">
+                  <BookOpen className="text-indigo-500 shrink-0" size={22} />
+                  <span>Journal</span>
                 </h2>
               </div>
 
-              <div className="text-[10px] sm:text-xs font-medium text-slate-500 tracking-wider flex items-center gap-1.5 mt-1.5 sm:mt-1">
-                <span className="text-indigo-400 font-bold bg-indigo-500/5 px-1 rounded-sm">
+              <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1 tabular-nums">
+                <span className="ld-indigo font-semibold">
                   {format(viewStartTime, 'MM/dd')}
                 </span>
-                <span className="text-slate-400">{format(viewStartTime, 'HH:mm')}</span>
-                <span className="opacity-40">→</span>
-                <span className="text-slate-500">
+                <span>{format(viewStartTime, 'HH:mm')}</span>
+                <span className="text-slate-500">→</span>
+                <span className="text-slate-400">
                   {format(viewEndTime, 'MM/dd')} {format(viewEndTime, 'HH:mm')}
                 </span>
               </div>

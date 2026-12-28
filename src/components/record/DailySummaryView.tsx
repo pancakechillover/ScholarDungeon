@@ -543,42 +543,39 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
       style={viewportHeight !== null ? { height: `${viewportHeight}px` } : undefined}
     >
         {/* Header */}
-        <div className="py-4 px-6 sm:px-8 border-b border-slate-800 flex justify-between items-start bg-gradient-to-r from-indigo-500/10 to-transparent relative overflow-hidden flex-shrink-0">
-          <div className="absolute top-0 right-0 p-4 opacity-[0.03] pointer-events-none z-0">
-            <Moon size={80} />
-          </div>
-          <div className="flex justify-between items-start relative z-10 w-full">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:gap-4 md:gap-5">
-              <h2 className="text-xl sm:text-2xl font-black text-white tracking-tighter uppercase italic pr-1 flex items-center gap-3">
-                End of the Day <Moon className="text-indigo-400" size={28} />
-              </h2>
-              <div className="text-[10px] sm:text-xs font-medium text-slate-500 tracking-wider flex items-center gap-1.5 mt-1.5 sm:mt-1">
-                 {(() => {
-                   const parts = today.settlementPeriod.split(' - ');
-                   if (parts.length !== 2) return <span>{today.settlementPeriod}</span>;
-                   const [start, end] = parts;
-                   const startParts = start.split(' ');
-                   if (startParts.length !== 2) return <span>{today.settlementPeriod}</span>;
-                   const [startDatePart, startTimePart] = startParts;
-                   return (
-                     <>
-                       <span className="text-indigo-400 font-bold bg-indigo-500/5 px-1 rounded-sm">{startDatePart}</span>
-                       <span className="text-slate-400">{startTimePart}</span>
-                       <span className="opacity-40">→</span>
-                       <span className="text-slate-500">{end}</span>
-                     </>
-                   );
-                 })()}
-              </div>
+        <div className="py-2.5 px-4 sm:px-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/50 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+            <h2 className="text-lg sm:text-xl font-black text-slate-50 tracking-tighter uppercase italic pr-1.5 flex items-center gap-2 leading-none">
+              <Moon className="text-indigo-500 shrink-0" size={22} />
+              <span>End of the Day</span>
+            </h2>
+            <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1 tabular-nums">
+               {(() => {
+                 const parts = today.settlementPeriod.split(' - ');
+                 if (parts.length !== 2) return <span>{today.settlementPeriod}</span>;
+                 const [start, end] = parts;
+                 const startParts = start.split(' ');
+                 if (startParts.length !== 2) return <span>{today.settlementPeriod}</span>;
+                 const [startDatePart, startTimePart] = startParts;
+                 return (
+                   <>
+                     <span className="ld-indigo font-semibold">{startDatePart}</span>
+                     <span>{startTimePart}</span>
+                     <span className="text-slate-500">→</span>
+                     <span>{end}</span>
+                   </>
+                 );
+               })()}
             </div>
-            <button 
-              onClick={onClose} 
-              title="Back"
-              className="w-10 h-10 rounded-2xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
-            >
-              <X size={20} />
-            </button>
           </div>
+          <button 
+            onClick={onClose} 
+            title="Back"
+            aria-label="Back"
+            className="w-8 h-8 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+          >
+            <X size={17} />
+          </button>
         </div>
 
         <div className="p-5 sm:p-8 overflow-y-auto flex-grow custom-scrollbar lg:flex lg:flex-row lg:items-stretch lg:gap-8 space-y-6 lg:space-y-0 relative min-h-0 overscroll-contain">

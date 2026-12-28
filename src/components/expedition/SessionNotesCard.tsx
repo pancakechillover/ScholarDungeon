@@ -66,7 +66,7 @@ export const SessionNotesCard: React.FC<SessionNotesCardProps> = ({
             {hasAnySessionNote ? (
               <button
                 type="button"
-                onClick={clearSessionNotes}
+                onClick={() => clearSessionNotes()}
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-rose-500 transition-colors cursor-pointer"
                 title="Clear session notes"
               >

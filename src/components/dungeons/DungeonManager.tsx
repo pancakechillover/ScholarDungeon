@@ -1195,7 +1195,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
               initial={{ scale: 0.95, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.95, y: 20 }}
-              className="bg-slate-900 border border-indigo-500/30 rounded-3xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl space-y-4 overflow-y-auto max-h-[90vh] custom-scrollbar"
+              className="bg-slate-900 border border-indigo-500/30 rounded-xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl space-y-4 overflow-y-auto max-h-[90vh] custom-scrollbar"
             >
               {/* Modal Header */}
               <div className="flex items-center justify-between pb-3 border-b border-slate-800/80">
@@ -1286,7 +1286,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center">
                         <span className="flex items-center gap-1.5">
                           <Calendar size={12} className="text-indigo-400 shrink-0" />
-                          <span>Deadline <span className="text-slate-600 font-normal lowercase">(optional)</span></span>
+                          <span>Deadline <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
                         </span>
                         {Boolean(isAddingMajor ? newMajor.deadline : editingMajor?.deadline) && (
                           <button
@@ -1319,7 +1319,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                       <Edit2 size={12} className="text-indigo-400 shrink-0" />
-                      <span>Note / Description <span className="text-slate-600 font-normal lowercase">(optional)</span></span>
+                      <span>Note / Description <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
                     </label>
                     <input
                       type="text"
@@ -1340,7 +1340,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center">
                         <span className="flex items-center gap-1.5">
                           <Calendar size={12} className="text-indigo-400 shrink-0" />
-                          <span>Deadline <span className="text-slate-600 font-normal lowercase">(optional)</span></span>
+                          <span>Deadline <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
                         </span>
                         {Boolean(isAddingSub ? newSub.deadline : editingSub?.deadline) && (
                           <button
@@ -2169,7 +2169,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       <div className="space-y-4">
         {activeTab === 'active' ? (
           filteredMajors.length === 0 && dungeons.filter(d => !d.parentId).length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 px-6 bg-slate-900/30 rounded-[3rem] border border-slate-800 border-dashed">
+          <div className="flex flex-col items-center justify-center py-20 px-6 bg-slate-900/30 rounded-xl border border-slate-800 border-dashed">
             <div className="w-24 h-24 bg-slate-900 rounded-full flex items-center justify-center mb-6 text-slate-700 border border-slate-800">
               <Sword size={48} />
             </div>
@@ -2177,7 +2177,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
             <p className="text-slate-500 text-center max-w-xs text-sm font-medium">Your journey is just beginning. Create your first dungeon goal to start tracking your progress!</p>
           </div>
           ) : filteredMajors.length === 0 && hideCompleted ? (
-          <div className="flex flex-col items-center justify-center py-16 px-6 bg-slate-900/30 rounded-[3rem] border border-slate-800 border-dashed text-center">
+          <div className="flex flex-col items-center justify-center py-16 px-6 bg-slate-900/30 rounded-xl border border-slate-800 border-dashed text-center">
             <div className="w-16 h-16 bg-slate-900 rounded-full flex items-center justify-center mb-4 text-slate-700 border border-slate-800">
               <CheckCircle2 size={28} />
             </div>
@@ -2230,7 +2230,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 data-drop-target="true"
                 className={cn(
                   "p-3.5 flex items-center justify-between gap-2 cursor-pointer rounded-xl transition-colors",
-                  expandedMajors.includes(major.id) ? "bg-slate-800/20 shadow-inner" : "hover:bg-slate-800/10"
+                  expandedMajors.includes(major.id) ? "bg-slate-800/20" : "hover:bg-slate-800/10"
                 )}
                 onClick={() => toggleMajor(major.id)}
               >
@@ -2503,7 +2503,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
             {/* Add Major Dungeon Button at Bottom */}
             <button 
               onClick={() => setIsAddingMajor(true)}
-              className="w-full py-4 mt-2 flex flex-col items-center justify-center gap-2 bg-slate-900/30 hover:bg-indigo-500/5 text-slate-500 hover:text-indigo-400 rounded-3xl border border-dashed border-slate-800/50 transition-all hover:border-indigo-500/30 group"
+              className="w-full py-4 mt-2 flex flex-col items-center justify-center gap-2 bg-slate-900/30 hover:bg-indigo-500/5 text-slate-500 hover:text-indigo-400 rounded-xl border border-dashed border-slate-800/60 transition-colors hover:border-indigo-500/40 group"
             >
               <div className="w-10 h-10 rounded-full bg-slate-900 flex items-center justify-center border border-slate-800 group-hover:border-indigo-500/30 transition-all">
                 <Plus size={20} />

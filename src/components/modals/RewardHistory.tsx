@@ -187,7 +187,7 @@ useMemo(() => {
     }
 
     return (
-      <div className="w-full space-y-6 sm:space-y-8">
+      <div className="w-full space-y-4">
         <PageHeader 
           title="Reward Log"
           description="Select a log compartment to view."
@@ -268,10 +268,10 @@ useMemo(() => {
           action={
             <button 
               onClick={() => setTabAndSave('menu')}
-              className="p-2 sm:px-4 sm:py-2.5 bg-slate-900 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:border-indigo-500 transition-all flex items-center gap-2 group shrink-0"
+              className="h-8 px-2.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
-              <ArrowLeft size={18} className="group-hover:-translate-x-1 transition-transform" />
-              <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Back to Log</span>
+              <ArrowLeft size={15} />
+              <span className="hidden sm:inline text-xs font-semibold">Back</span>
             </button>
           }
         />
@@ -283,10 +283,10 @@ useMemo(() => {
           action={
             <button 
               onClick={() => setTabAndSave('menu')}
-              className="p-2 sm:px-4 sm:py-2.5 bg-slate-900 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:border-indigo-500 transition-all flex items-center gap-2 group shrink-0"
+              className="h-8 px-2.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
-              <ArrowLeft size={18} className="group-hover:-translate-x-1 transition-transform" />
-              <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Back to Log</span>
+              <ArrowLeft size={15} />
+              <span className="hidden sm:inline text-xs font-semibold">Back</span>
             </button>
           }
         />
@@ -298,10 +298,10 @@ useMemo(() => {
           action={
             <button 
               onClick={() => setTabAndSave('menu')}
-              className="p-2 sm:px-4 sm:py-2.5 bg-slate-900 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:border-indigo-500 transition-all flex items-center gap-2 group shrink-0"
+              className="h-8 px-2.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
-              <ArrowLeft size={18} className="group-hover:-translate-x-1 transition-transform" />
-              <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Back to Log</span>
+              <ArrowLeft size={15} />
+              <span className="hidden sm:inline text-xs font-semibold">Back</span>
             </button>
           }
         />

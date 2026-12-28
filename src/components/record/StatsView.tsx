@@ -39,7 +39,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   onOpenLedger
 }) => {
   return (
-    <div className="w-full p-4 sm:p-6 lg:p-8">
+    <div className="w-full sd-page-pad pb-6 lg:pb-8">
       <AnimatePresence mode="wait">
         {(
           <motion.div

@@ -89,6 +89,7 @@ export interface LedgerListRowProps {
   editingNoteVal: string;
   editingOutputVal: string;
   hasResumeHandler: boolean;
+  compact?: boolean;
   actionsRef: React.RefObject<LedgerListRowActions>;
 }
 
@@ -119,6 +120,7 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
   editingNoteVal,
   editingOutputVal,
   hasResumeHandler,
+  compact = false,
   actionsRef,
 }) => {
   const catTone = getCalendarTone(cat?.color);
@@ -129,7 +131,9 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
     <div
       data-ledger-entry-id={entry.id}
       className={cn(
-        'group/row transition-colors px-4 sm:px-6 flex items-stretch gap-2.5 lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3',
+        'group/row transition-colors px-4 flex items-stretch gap-2.5',
+        !compact &&
+          'sm:px-6 md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3',
         isLiveTimer
           ? 'bg-indigo-500/[0.06]'
           : isHighlighted
@@ -140,7 +144,7 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
       )}
     >
       {/* Col 0: Multi-select checkbox (or live indicator) */}
-      <div className="w-5 lg:w-auto shrink-0 py-2.5 flex items-start justify-center pt-[13px]">
+      <div className={cn('w-5 shrink-0 py-2.5 flex items-start justify-center pt-[13px]', !compact && 'md:w-auto')}>
         {isLiveTimer ? (
           <span
             className={cn(
@@ -168,7 +172,7 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
       </div>
 
       {/* Col 1: Single Start Time Point (No Endtime) */}
-      <div className="w-11 lg:w-auto shrink-0 py-2.5 flex items-start justify-end">
+      <div className={cn('w-11 shrink-0 py-2.5 flex items-start justify-end', !compact && 'md:w-auto')}>
         {isEditingTime ? (
           <input
             type="text"
@@ -221,18 +225,20 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
         />
       </div>
 
-      {/* Mobile/Tablet Wrapper (< lg) vs Desktop Flat Grid Cells (lg:contents) */}
+      {/* Mobile/Compact Wrapper vs Tablet/Desktop Flat Grid Cells (md:contents) */}
       <div
         className={cn(
-          'flex-1 min-w-0 py-2.5 flex flex-col gap-1.5 lg:contents',
-          hasRowBelow && 'border-b border-slate-800/45 lg:border-b-0'
+          'flex-1 min-w-0 py-2.5 flex flex-col gap-1.5',
+          !compact && 'md:contents',
+          hasRowBelow && (compact ? 'border-b border-slate-800/45' : 'border-b border-slate-800/45 md:border-b-0')
         )}
       >
         {/* Col 3: Task Name */}
         <div
           className={cn(
-            'min-w-0 lg:py-2.5 lg:flex lg:items-center',
-            hasRowBelow && 'lg:border-b lg:border-slate-800/45'
+            'min-w-0',
+            !compact && 'md:py-2.5 md:flex md:flex-col md:justify-center md:gap-0.5',
+            hasRowBelow && !compact && 'md:border-b md:border-slate-800/45'
           )}
         >
           <div className="flex items-center gap-1.5 min-w-0 w-full">
@@ -379,13 +385,41 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
               </button>
             )}
           </div>
+
+          {/* Inline secondary Note/Output summary on iPad portrait (md) / Note+Output hidden columns */}
+          {!compact && (entry.note || entry.output) && (
+            <div className="hidden md:flex xl:hidden flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-6 text-[11px] leading-tight min-w-0">
+              {entry.note && (
+                <button
+                  type="button"
+                  onClick={(e) => actionsRef.current?.focusListCell(entry, 'note', e.currentTarget)}
+                  className="lg:hidden truncate text-slate-400 hover:text-slate-200 cursor-text max-w-full"
+                  title={entry.note}
+                >
+                  {entry.note}
+                </button>
+              )}
+              {entry.output && (
+                <button
+                  type="button"
+                  onClick={(e) => actionsRef.current?.focusListCell(entry, 'output', e.currentTarget)}
+                  className="inline-flex items-center gap-1 truncate ld-indigo hover:underline cursor-text max-w-full"
+                  title={entry.output}
+                >
+                  <BookOpenCheck size={10} className="shrink-0 opacity-85" />
+                  <span className="truncate">{entry.output}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Col 4: Category (& optional #Tag) */}
         <div
           className={cn(
-            'min-w-0 flex items-center lg:py-2.5',
-            hasRowBelow && 'lg:border-b lg:border-slate-800/45'
+            'min-w-0 flex items-center',
+            !compact && 'md:py-2.5',
+            hasRowBelow && !compact && 'md:border-b md:border-slate-800/45'
           )}
         >
           <button
@@ -421,8 +455,12 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
         {/* Col 5: Note (Goal / Think) — Inline Editable */}
         <div
           className={cn(
-            'min-w-0 flex items-center lg:py-2.5',
-            hasRowBelow && 'lg:border-b lg:border-slate-800/45'
+            'min-w-0 flex items-center',
+            !compact &&
+              (isEditingNote
+                ? 'md:col-span-full md:order-last md:flex md:py-1.5 md:px-1 md:border-b md:border-slate-800/45 lg:col-span-1 lg:order-none lg:py-2.5 lg:px-0 lg:border-b-0'
+                : 'md:hidden lg:flex lg:py-2.5'),
+            hasRowBelow && !compact && 'lg:border-b lg:border-slate-800/45'
           )}
         >
           {isEditingNote ? (
@@ -473,7 +511,7 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
                   : entry.note || 'Click to add Goal / Think note (Enter for next row, Tab for Output)'
               }
             >
-              <span className="lg:hidden text-[10px] font-bold uppercase text-slate-500 shrink-0">
+              <span className={cn('text-[10px] font-bold uppercase text-slate-500 shrink-0', !compact && 'lg:hidden')}>
                 Note:
               </span>
               <span className="truncate">{entry.note || '—'}</span>
@@ -484,8 +522,12 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
         {/* Col 6: Output (Deliverable) — Inline Editable */}
         <div
           className={cn(
-            'min-w-0 flex items-center lg:py-2.5',
-            hasRowBelow && 'lg:border-b lg:border-slate-800/45'
+            'min-w-0 flex items-center',
+            !compact &&
+              (isEditingOutput
+                ? 'md:col-span-full md:order-last md:flex md:py-1.5 md:px-1 md:border-b md:border-slate-800/45 xl:col-span-1 xl:order-none xl:py-2.5 xl:px-0 xl:border-b-0'
+                : 'md:hidden xl:flex xl:py-2.5'),
+            hasRowBelow && !compact && 'xl:border-b xl:border-slate-800/45'
           )}
         >
           {isEditingOutput ? (
@@ -536,7 +578,7 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
                   : entry.output || 'Click to add Output (Enter for next row)'
               }
             >
-              <span className="lg:hidden text-[10px] font-bold uppercase text-slate-500 shrink-0">
+              <span className={cn('text-[10px] font-bold uppercase text-slate-500 shrink-0', !compact && 'xl:hidden')}>
                 Out:
               </span>
               {entry.output && <BookOpenCheck size={11} className="shrink-0 opacity-85" />}
@@ -548,8 +590,9 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
         {/* Col 7: Duration */}
         <div
           className={cn(
-            'flex items-center justify-between lg:justify-end lg:py-2.5 font-mono text-xs font-semibold tabular-nums',
-            hasRowBelow && 'lg:border-b lg:border-slate-800/45'
+            'flex items-center justify-between font-mono text-xs font-semibold tabular-nums',
+            !compact && 'md:justify-end md:py-2.5',
+            hasRowBelow && !compact && 'md:border-b md:border-slate-800/45'
           )}
         >
           <div className="flex items-center gap-1">
@@ -589,8 +632,8 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
             )}
           </div>
 
-          {/* Mobile Actions */}
-          <div className="flex lg:hidden items-center gap-0.5">
+          {/* Mobile / Compact Actions */}
+          <div className={cn('flex items-center gap-0.5', !compact && 'md:hidden')}>
             {isLiveTimer ? (
               <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 ld-indigo text-[10px] font-sans font-bold uppercase tracking-wider">
                 {isLive ? 'Live' : 'Pending'}
@@ -638,11 +681,11 @@ export const LedgerListRow = React.memo<LedgerListRowProps>(({
           </div>
         </div>
 
-        {/* Col 8: Desktop Actions */}
+        {/* Col 8: Tablet/Desktop Actions */}
         <div
           className={cn(
-            'hidden lg:flex items-center justify-end gap-0.5 py-2.5',
-            hasRowBelow && 'border-b border-slate-800/45'
+            compact ? 'hidden' : 'hidden md:flex items-center justify-end gap-0.5 py-2.5',
+            hasRowBelow && !compact && 'border-b border-slate-800/45'
           )}
         >
           {isLiveTimer ? (

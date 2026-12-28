@@ -343,7 +343,6 @@ export const Timer = React.memo<TimerProps>(({
       if (isStopwatchRest) {
         // Stopwatch rest is owned by App: it starts the next Count-up task.
         setIsResting(false);
-        setStudyNote('');
         setDuration(focusDuration);
         setTimeLeft(focusDuration * 60);
         if (onRestComplete) {
@@ -359,7 +358,6 @@ export const Timer = React.memo<TimerProps>(({
         setLastCompletedSession({ ...prevCompleted, timestamp: restEndMs });
       }
       setIsResting(false);
-      setStudyNote('');
       setDuration(focusDuration);
       setTimeLeft(focusDuration * 60);
       
@@ -444,7 +442,6 @@ export const Timer = React.memo<TimerProps>(({
           duration: session.duration,
           dungeonName: currentDungeon?.name || 'Free Study'
         });
-        setStudyNote('');
         const hasSessionRewards =
           (session.coinsEarned || 0) > 0 || (session.xpEarned || 0) > 0;
         const generated = hasSessionRewards
@@ -746,7 +743,6 @@ export const Timer = React.memo<TimerProps>(({
     setDuration(focusDuration);
     setTimeLeft(focusDuration * 60);
     setLoopCount(0);
-    setStudyNote('');
     useTimerStore.getState().setRemainingMs(null);
     useTimerStore.getState().setRunStartTime(null);
     useTimerStore.getState().setPausedAt(null);

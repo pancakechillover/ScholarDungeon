@@ -259,11 +259,11 @@ useMemo(() => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -15 }}
             transition={{ duration: 0.15 }}
-            className="w-full p-6 lg:p-8 space-y-8"
+            className="w-full sd-page-pad pb-6 lg:pb-8 space-y-8"
           >
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="md:col-span-2 flex flex-col space-y-6 md:h-full">
-          <div className="bg-slate-900 rounded-3xl border border-slate-800 p-8 relative overflow-hidden">
+          <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 sm:p-7 relative overflow-hidden">
             <div className="absolute top-0 right-0 p-8 opacity-10">
             <Sword size={120} />
           </div>
@@ -277,8 +277,8 @@ useMemo(() => {
           </p>
           
           <div className={cn(
-            "p-3 sm:p-6 rounded-2xl border mt-4 overflow-visible relative z-10 transition-colors",
-            "bg-slate-950/50 border-slate-800/60 shadow-lg"
+            "p-3 sm:p-5 rounded-lg border mt-4 overflow-visible relative z-10 transition-colors",
+            "bg-slate-950/45 border-slate-800/70"
           )}>
             <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-4">
               <span className={cn(
@@ -372,7 +372,7 @@ useMemo(() => {
                   >
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-widest mb-1 transition-colors",
-                      isTo ? (isDarkTheme ? "text-indigo-300 font-extrabold" : "text-indigo-500 font-extrabold") : (isPast ? ("text-slate-600 group-hover:text-slate-500") : ("text-slate-500 group-hover:text-slate-400"))
+                      isTo ? (isDarkTheme ? "text-indigo-300 font-extrabold" : "text-indigo-500 font-extrabold") : (isPast ? ("text-slate-500 group-hover:text-slate-400") : ("text-slate-500 group-hover:text-slate-400"))
                     )}>
                       {format(day, 'EEE')}
                     </span>
@@ -482,7 +482,7 @@ useMemo(() => {
           </PopoverPortal>
         </div>
 
-        <div className="bg-slate-900 rounded-3xl border border-slate-800 p-8 relative overflow-hidden group flex-1 flex flex-col justify-center min-h-[140px]">
+        <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 sm:p-7 relative overflow-hidden group flex-1 flex flex-col justify-center min-h-[140px]">
           <Bot className="absolute -bottom-6 right-8 text-indigo-500/20 w-32 h-32 group-hover:scale-110 transition-transform" />
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex-1">
@@ -493,7 +493,7 @@ useMemo(() => {
             </div>
             <button 
                onClick={() => setShowSageConsult(true)}
-               className="py-4 px-8 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl text-sm font-black uppercase tracking-widest transition-all border border-indigo-500/30 flex items-center justify-center gap-3 whitespace-nowrap"
+               className="py-3 px-6 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-black uppercase tracking-widest transition-colors border border-indigo-500/30 flex items-center justify-center gap-2.5 whitespace-nowrap"
             >
               Assemble Council
               <ChevronRight size={18} />
@@ -511,7 +511,7 @@ useMemo(() => {
               setShowTodayView(true);
               window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
             }}
-            className="w-full text-left bg-slate-900 rounded-3xl border border-slate-800 p-6 hover:border-indigo-500/30 hover:shadow-[0_0_20px_rgba(99,102,241,0.1)] hover:-translate-y-1 cursor-pointer transition-all group overflow-hidden relative"
+            className="w-full text-left bg-slate-900 rounded-xl border border-slate-800 p-5 sm:p-6 hover:border-indigo-500/40 cursor-pointer transition-colors group overflow-hidden relative"
           >
             <div className="absolute top-0 right-0 p-6 transition-opacity">
               <div className="w-8 h-8 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
@@ -578,7 +578,7 @@ useMemo(() => {
               const dailyGoalInMinutes = dailyGoal;
                 return (
                   <div 
-                    className="h-full bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.3)] transition-all" 
+                    className="h-full bg-indigo-500 transition-all" 
                     style={{ width: `${dailyGoalInMinutes ? Math.min((todayEffectiveMinutes / dailyGoalInMinutes) * 100, 100) : 0}%` }}
                   />
                 );
@@ -619,7 +619,7 @@ useMemo(() => {
                 openGuideBook(0);
               }
             }}
-            className="w-full text-left bg-slate-900 rounded-3xl border border-slate-800 p-6 hover:border-indigo-500/30 hover:shadow-[0_0_20px_rgba(99,102,241,0.1)] hover:-translate-y-1 cursor-pointer transition-all group overflow-hidden relative"
+            className="w-full text-left bg-slate-900 rounded-xl border border-slate-800 p-5 sm:p-6 hover:border-indigo-500/40 cursor-pointer transition-colors group overflow-hidden relative"
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
@@ -985,8 +985,8 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
         className={cn(
-          "w-full max-w-4xl rounded-none md:rounded-[2.25rem] border-0 md:border overflow-hidden shadow-2xl flex h-full md:h-[85vh] relative",
-          "bg-slate-900 border-slate-800 shadow-[0_0_50px_rgba(30,41,59,0.5)]"
+          "w-full max-w-4xl rounded-none md:rounded-xl border-0 md:border overflow-hidden shadow-2xl flex h-full md:h-[85vh] relative",
+          "bg-slate-900 border-slate-800"
         )}
       >
         {/* Sidebar Mobile Backdrop */}
@@ -1040,7 +1040,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                       }
                     }}
                     className={cn(
-                      "w-full text-left p-3 rounded-2xl transition-all group flex items-start gap-3",
+                      "w-full text-left p-3 rounded-lg transition-colors group flex items-start gap-3",
                       editingConvoId !== convo.id ? "cursor-pointer" : "",
                       activeConversationId === convo.id
                         ? "bg-indigo-500/15 border border-indigo-500/30"
@@ -1067,7 +1067,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                           {convo.title}
                         </div>
                       )}
-                      <div className={cn("text-[10px] mt-1", "text-slate-600")}>
+                      <div className={cn("text-[10px] mt-1", "text-slate-500")}>
                         {new Date(convo.updatedAt).toLocaleDateString()}
                       </div>
                     </div>
@@ -1172,7 +1172,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
           {history.map((msg, idx) => (
             <div key={idx} className={cn("flex flex-col group", msg.role === 'user' ? "items-end" : "items-start")}>
               <div className={cn(
-                "max-w-[92%] sm:max-w-[82%] p-3.5 sm:p-4 rounded-2xl text-xs sm:text-sm font-medium leading-relaxed shadow-lg relative",
+                "max-w-[92%] sm:max-w-[82%] p-3.5 sm:p-4 rounded-xl text-xs sm:text-sm font-medium leading-relaxed relative",
                 msg.role === 'user' 
                   ? "bg-indigo-600 border border-indigo-500 text-white rounded-tr-none" 
                   : cn(
@@ -1261,7 +1261,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                           )}
                           
                           {parsedSettings && setState && (
-                            <div className={cn("my-4 p-4 border rounded-2xl flex flex-col items-start gap-3", "bg-slate-900 border-indigo-500/30")}>
+                            <div className={cn("my-4 p-4 border rounded-xl flex flex-col items-start gap-3", "bg-slate-900 border-indigo-500/30")}>
                               <h4 className={cn("font-black tracking-wide flex items-center gap-2", "text-indigo-400")}>
                                 <SettingsIcon size={16} /> Balance Settings Update
                               </h4>
@@ -1305,7 +1305,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                 "flex items-center gap-3 mt-1.5 px-2",
                 msg.role === 'user' ? "flex-row-reverse" : "flex-row"
               )}>
-                <span className="text-[9px] font-bold text-slate-600 uppercase tracking-widest shrink-0">
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest shrink-0">
                   {msg.role === 'user' ? 'Scholar' : 'Emerald Sage'} • {format(new Date(msg.timestamp), 'HH:mm')}
                 </span>
                 
@@ -1336,7 +1336,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
           )}
 
           {error && (
-            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-2xl text-red-400 text-xs font-bold font-mono">
+            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold font-mono">
               {error}
             </div>
           )}
@@ -1352,7 +1352,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                 initial={{ opacity: 0, y: 10, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                className={cn("absolute bottom-full left-4 md:left-6 mb-4 w-[280px] sm:w-72 rounded-2xl md:rounded-3xl shadow-2xl p-2 z-50 overflow-hidden",
+                className={cn("absolute bottom-full left-4 md:left-6 mb-4 w-[280px] sm:w-72 rounded-xl shadow-2xl p-2 z-50 overflow-hidden",
                   "bg-slate-900 border border-slate-800"
                 )}
               >
@@ -1385,7 +1385,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                           setShowPromptSelector(false);
                           inputRef.current?.focus();
                         }}
-                        className={cn("w-full text-left p-4 rounded-[1.25rem] transition-colors group",
+                        className={cn("w-full text-left p-3 rounded-lg transition-colors group",
                           "hover:bg-indigo-500/10"
                         )}
                       >
@@ -1445,7 +1445,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
               <button 
                 onClick={() => setShowPromptSelector(!showPromptSelector)}
                 className={cn(
-                  "flex-shrink-0 w-11 h-11 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl border-2 transition-all flex items-center justify-center",
+                  "flex-shrink-0 w-11 h-11 sm:w-14 sm:h-14 rounded-lg border transition-colors flex items-center justify-center",
                   showPromptSelector 
                     ? "bg-indigo-600 border-indigo-500 text-white" 
                     : ("bg-slate-950 border-slate-800 text-slate-500 hover:border-indigo-500/50 hover:text-indigo-400")
@@ -1462,7 +1462,7 @@ const SageConsultModal: React.FC<SageConsultModalProps> = ({ state, setState, on
                   onChange={(e) => setUserInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
                   placeholder="Ask the Sage..."
-                  className={cn("w-full h-11 sm:h-14 border-2 rounded-xl sm:rounded-2xl px-4 sm:px-6 pr-12 sm:pr-16 outline-none transition-all font-medium text-xs sm:text-sm",
+                  className={cn("w-full h-11 sm:h-14 border rounded-lg px-4 sm:px-6 pr-12 sm:pr-16 outline-none transition-colors font-medium text-xs sm:text-sm",
                     "bg-slate-950 border-slate-800 text-slate-200 focus:border-indigo-500 placeholder:text-slate-600"
                   )}
                 />

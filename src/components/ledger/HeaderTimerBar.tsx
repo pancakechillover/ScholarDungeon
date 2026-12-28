@@ -278,7 +278,6 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     }
     const dungeonId = selection.id;
     onSelectExpedition(dungeonId);
-    setStudyNote('');
     const resolved = resolveTagAndCategoryFromDungeon(
       dungeonId,
       dungeons,
@@ -288,7 +287,6 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     );
     patchStopwatch({
       expeditionId: dungeonId,
-      event: '',
       categoryId: resolved.categoryId,
       tagId: resolved.tagId,
       tagAutoAssigned: false,

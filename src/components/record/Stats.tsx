@@ -1131,27 +1131,30 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
 
 
   return (
-    <div ref={statsContainerRef} className="w-full space-y-6 sm:space-y-8" onClick={() => {}} style={{ cursor: 'auto' }}>
+    <div ref={statsContainerRef} className="w-full space-y-4" onClick={() => {}} style={{ cursor: 'auto' }}>
       <PageHeader 
         title="Record"
         description="Your journey through the dungeon"
         icon={BarChart2}
         action={
-          <div id="stats-header-actions" className="flex gap-2">
+          <div id="stats-header-actions" className="flex items-center gap-1">
             <button
               onClick={() => setShowViewSettings(true)}
-              className="p-2 sm:px-4 sm:py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700/50 text-slate-400 hover:text-white transition-all flex items-center justify-center gap-2 shrink-0"
+              className="h-8 px-2.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              title="Layout settings"
             >
-              <LayoutTemplate size={18} />
-              <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Layout</span>
+              <LayoutTemplate size={14} />
+              <span className="hidden sm:inline text-xs font-semibold">Layout</span>
             </button>
+            <span className="h-3.5 w-px bg-slate-800 mx-0.5 shrink-0" aria-hidden="true" />
             <button 
               id="share-button"
               onClick={() => setShowShareModal(true)}
-              className="p-2 sm:px-4 sm:py-2.5 bg-indigo-600/10 hover:bg-indigo-600 rounded-xl border border-indigo-500/20 text-indigo-400 hover:text-white transition-all flex items-center justify-center gap-2 group shrink-0"
+              className="h-8 px-2.5 rounded-md bg-indigo-500/12 hover:bg-indigo-600 ld-indigo hover:text-white transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              title="Share report"
             >
-              <Share2 size={18} className="group-hover:scale-110 transition-transform" />
-              <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Share</span>
+              <Share2 size={14} />
+              <span className="hidden sm:inline text-xs font-semibold">Share</span>
             </button>
           </div>
         }

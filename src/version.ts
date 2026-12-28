@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.0.0';
+export const APP_VERSION = 'v2.0.9';
 export const LAST_UPDATE_DATE = '2026-12-28';
-export const LAST_UPDATE_TIME = '17:26:00';
+export const LAST_UPDATE_TIME = '23:46:50';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,96 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.0.9',
+    date: '2026-12-28',
+    time: '23:46:50',
+    title: 'Version 2.0.9 - Finalize Mobile 16/12 & Desktop 24/16 Page Padding',
+    items: [
+      { category: 'UI', description: 'Set unified .sd-page-pad mobile outer padding to 16px/12px (--sd-page-px: 1rem, --sd-page-pt: 0.75rem) while keeping tablet 20px/16px and desktop 24px/16px across all 7 top-level pages.' }
+    ]
+  },
+  {
+    version: 'v2.0.8',
+    date: '2026-12-28',
+    time: '23:38:24',
+    title: 'Version 2.0.8 - UI Audit Batch 2: Tighten Radii, Glows & Nested Chrome',
+    items: [
+      { category: 'UI', description: 'Tightened oversized rounded-3xl / rounded-[2.25rem] / rounded-[3rem] containers down to crisp rounded-xl/lg across DashboardView (keeping layout intact), DungeonManager, and Shop.' },
+      { category: 'UI', description: 'Removed decorative hover lifts, glowing shadows, shadow-inner, double-bordered shelf frames, and animate-pulse card borders; aligned Shop tab switcher to flat subtle active pill styling.' },
+      { category: 'Accessibility', description: 'Lifted low-contrast readable text-slate-600 labels in DashboardView, DungeonManager, and Shop to text-slate-500.' }
+    ]
+  },
+  {
+    version: 'v2.0.7',
+    date: '2026-12-28',
+    time: '20:50:03',
+    title: 'Version 2.0.7 - Unified Page Outer Padding Tokens',
+    items: [
+      { category: 'UI', description: 'Added shared --sd-page-px / --sd-page-pt CSS variables and .sd-page-pad utility (defaulting to Balanced 24px/16px desktop) across all 7 top-level tabs (Sanctum, Expedition, Explore, Ledger, Merchant, Record, Settings) so page headers align cleanly without jumping on tab switch.' }
+    ]
+  },
+  {
+    version: 'v2.0.6',
+    date: '2026-12-28',
+    time: '20:09:11',
+    title: 'Version 2.0.6 - Tune Banner Title Size & Inline Expedition Toolbar',
+    items: [
+      { category: 'UI', description: 'Stepped banner headings down one notch (PageHeader/Ledger text-lg sm:text-2xl, full-page views text-lg sm:text-xl) while keeping the bold uppercase italic brand typography.' },
+      { category: 'UI', description: 'Moved Expedition action buttons inline onto the PageHeader row like Ledger, converted to flat borderless ghost buttons separated by a hairline divider.' }
+    ]
+  },
+  {
+    version: 'v2.0.5',
+    date: '2026-12-28',
+    time: '20:05:04',
+    title: 'Version 2.0.5 - Restore Original Bold Italic Banner Typography',
+    items: [
+      { category: 'UI', description: 'Restored the original bold uppercase italic heading style and icon sizes across all compact single-row banners (PageHeader, Ledger, Settings, Journal, Start/End of Day) while keeping compact spacing, subtitle-free chrome, and borderless right-side controls.' }
+    ]
+  },
+  {
+    version: 'v2.0.4',
+    date: '2026-12-28',
+    time: '20:00:27',
+    title: 'Version 2.0.4 - Restore Banner Title Sizes & Dashboard Hero',
+    items: [
+      { category: 'UI', description: 'Restored original heading font sizes across restrained single-row banners (PageHeader text-xl sm:text-3xl, Ledger/Settings/Journal/Start & End of Day text-xl sm:text-2xl) while keeping clean upright typography and compact chrome.' },
+      { category: 'UI', description: 'Restored DashboardView (Sanctum home) back to its original hero layout and spacing.' }
+    ]
+  },
+  {
+    version: 'v2.0.3',
+    date: '2026-12-28',
+    time: '19:54:25',
+    title: 'Version 2.0.3 - UI Audit Batch 1: Theme Contrast & Restrained Page Banners',
+    items: [
+      { category: 'UI', description: 'Refactored Ledger Calendar and Split into a full-viewport App-Shell layout (Scheme B) with a single-row toolbar, merged collapsible Logged/controls bar, and borderless ghost controls separated by hairline dividers.' },
+      { category: 'UI', description: 'Standardized PageHeader and all top-level page banners (Dashboard, Expedition, Explore, Ledger List/Analytics, Merchant, Record, Settings, Journal, Start/End of Day, Reward Log) into compact single-row upright headers without oversized uppercase italic titles or marketing subtitles.' },
+      { category: 'Accessibility', description: 'Added WCAG AA text contrast overrides in index.css for daylight/warm/candy themes (fixing indigo-100/200/300, slate-500/600, pastel hues, and .ld-* accent tokens without changing brand hues) and fixed the invalid text-slate-55 class typo in Settings.' }
+    ]
+  },
+  {
+    version: 'v2.0.2',
+    date: '2026-12-28',
+    time: '18:24:50',
+    title: 'Version 2.0.2 - Ledger Tablet & Desktop UX Overhaul',
+    items: [
+      { category: 'UI', description: 'Merged the Ledger Calendar header and 24-hour grid into a single 100dvh scroll container with a sticky day header, sticky left time axis, tighter minimum column widths, and a spacious controls bar featuring Zoom % reset, Night-Owl axis label, and Jump to Now.' },
+      { category: 'UI', description: 'Added Unclassified and Focus-only quick filter chips to the Calendar Logged summary ribbon, upgraded tablet/touch time-block forms to a portal bottom sheet, and lowered the Ledger List table breakpoint from lg to md with adaptive columns.' },
+      { category: 'Feature', description: 'Added a desktop right-side docked Block Inspector (xl+), a side-by-side Split view (shortcut 4) syncing Calendar day selection and List highlighting, double-click 30m slot creation, keyboard shortcuts (Up/Down, Alt+Up/Down, Delete), and haptic/floating-pill touch drag feedback.' }
+    ]
+  },
+  {
+    version: 'v2.0.1',
+    date: '2026-12-28',
+    time: '17:38:00',
+    title: 'Version 2.0.1 - Persistent Header Input & Stronger Time Block Auto-Tagging',
+    items: [
+      { category: 'Timer', description: 'Preserved the top header timer input text (both free-task name and Expedition goal) across session completes, stops, rests, resets, mode switches, and Expedition toggles via clearSessionNotes({ keepGoal: true }).' },
+      { category: 'Bug Fix', description: 'Fixed sticky IME composition state in Calendar Time Block popovers, auto-selected/updated matching tags when opening or renaming Edit Time Block entries, and added live keyword auto-tagging plus Expedition tag inheritance to the Ledger List Quick-Add bar.' }
+    ]
+  },
   {
     version: 'v2.0.0',
     date: '2026-12-28',

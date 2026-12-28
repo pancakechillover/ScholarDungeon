@@ -198,163 +198,157 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -20 }}
-      className="w-full p-4 sm:p-6 lg:p-8 flex flex-col gap-6"
+      className="w-full sd-page-pad pb-6 lg:pb-8 flex flex-col gap-4"
     >
       <PageHeader 
         className="mb-0"
-
         title="Expedition"
         description="Manage your study goals"
         icon={Sword}
-      >
-        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 mt-1 -mx-2 px-2 py-2 bg-slate-950">
-          <div className="flex items-center gap-2">
-            {(
-              <button
-                onClick={undoDungeonDrag}
-                disabled={!canUndoDrag}
-                className={cn(
-                  "flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all shadow-lg shrink-0",
-                  canUndoDrag
-                    ? "bg-indigo-600 text-white hover:bg-indigo-500 shadow-indigo-500/20"
-                    : "bg-slate-800 text-slate-600 cursor-not-allowed opacity-50"
-                )}
-                title="Undo Last Operation"
-              >
-                <Undo2 size={16} className="sm:w-[18px] sm:h-[18px]" />
-              </button>
-            )}
+        action={
+          <div className="flex flex-wrap items-center gap-0.5">
+            <button
+              onClick={undoDungeonDrag}
+              disabled={!canUndoDrag}
+              className={cn(
+                "flex items-center justify-center w-8 h-8 rounded-md transition-colors shrink-0",
+                canUndoDrag
+                  ? "text-indigo-400 hover:bg-slate-800/70 hover:text-indigo-300 cursor-pointer"
+                  : "text-slate-600 cursor-not-allowed opacity-45"
+              )}
+              title="Undo Last Operation"
+              aria-label="Undo Last Operation"
+            >
+              <Undo2 size={16} />
+            </button>
 
             <button
               onClick={() => setIsDungeonEditMode(!isDungeonEditMode)}
               className={cn(
-                "flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all shadow-lg shrink-0",
+                "flex items-center justify-center w-8 h-8 rounded-md transition-colors shrink-0 cursor-pointer",
                 isDungeonEditMode 
-                  ? "bg-indigo-600 text-white shadow-indigo-500/20" 
-                  : "bg-slate-800 text-slate-400 hover:text-white"
+                  ? "bg-indigo-500/15 ld-indigo" 
+                  : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70"
               )}
               title={isDungeonEditMode ? "Done selecting" : "Select tasks for batch actions"}
+              aria-label={isDungeonEditMode ? "Done selecting" : "Select tasks for batch actions"}
             >
-              <CheckSquare size={16} className="sm:w-[18px] sm:h-[18px]" />
+              <CheckSquare size={16} />
             </button>
 
-            {(
-              <button
-                onClick={() => setIsAddingMajor(true)}
-                className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition-all shadow-lg shadow-indigo-500/20 shrink-0"
-                title="CREATE EXPEDITION GOAL"
-              >
-                <Plus size={18} />
-              </button>
-            )}
+            <button
+              onClick={() => setIsAddingMajor(true)}
+              className="flex items-center justify-center w-8 h-8 bg-indigo-600 hover:bg-indigo-500 text-white rounded-md transition-colors shrink-0 cursor-pointer mx-0.5"
+              title="CREATE EXPEDITION GOAL"
+              aria-label="Create expedition goal"
+            >
+              <Plus size={16} />
+            </button>
 
-            {(
-              <button
-                onClick={() => setIsTagManagerOpen(true)}
-                className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all bg-slate-800 border-slate-700 text-slate-400 hover:text-white shadow-lg border shrink-0"
-                title="Manage Tags"
-              >
-                <Tags size={18} />
-              </button>
-            )}
+            <span className="h-4 w-px bg-slate-800 mx-1 shrink-0" aria-hidden="true" />
+
+            <button
+              onClick={() => setIsTagManagerOpen(true)}
+              className="flex items-center justify-center w-8 h-8 rounded-md transition-colors text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 shrink-0 cursor-pointer"
+              title="Manage Tags"
+              aria-label="Manage Tags"
+            >
+              <Tags size={16} />
+            </button>
             
-            {(
+            <button
+              onClick={() => setIsArchiveView(!isArchiveView)}
+              className={cn(
+                "relative flex items-center justify-center w-8 h-8 rounded-md transition-colors shrink-0 cursor-pointer",
+                isArchiveView
+                  ? "bg-indigo-500/15 ld-indigo"
+                  : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70"
+              )}
+              title={isArchiveView ? `Back to active (${archivedCount} archived)` : `View archive (${archivedCount})`}
+              aria-label={isArchiveView ? "Back to active" : "View archive"}
+            >
+              <Archive size={16} />
+            </button>
+
+            <button
+              onClick={() => setIsImportExportOpen(true)}
+              className="flex items-center justify-center w-8 h-8 rounded-md transition-colors text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 shrink-0 cursor-pointer"
+              title="Import/Export Expeditions"
+              aria-label="Import/Export Expeditions"
+            >
+              <FileText size={16} />
+            </button>
+
+            <div className="relative shrink-0" ref={viewSettingsRef}>
               <button
-                onClick={() => setIsArchiveView(!isArchiveView)}
+                onClick={() => setIsViewSettingsOpen(v => !v)}
                 className={cn(
-                  "relative flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all shadow-lg border shrink-0",
-                  isArchiveView
-                    ? "bg-indigo-600 border-indigo-500 text-white"
-                    : "bg-slate-800 border-slate-700 text-slate-400 hover:text-white"
+                  "flex items-center justify-center w-8 h-8 rounded-md transition-colors shrink-0 cursor-pointer",
+                  isViewSettingsOpen
+                    ? "bg-indigo-500/15 ld-indigo"
+                    : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70"
                 )}
-                title={isArchiveView ? `Back to active (${archivedCount} archived)` : `View archive (${archivedCount})`}
+                title="Expedition View Settings"
+                aria-label="Expedition View Settings"
               >
-                <Archive size={18} />
+                <SlidersHorizontal size={16} />
               </button>
-            )}
 
-            {(
-              <button
-                onClick={() => setIsImportExportOpen(true)}
-                className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all bg-slate-800 border-slate-700 text-slate-400 hover:text-white shadow-lg border shrink-0"
-                title="Import/Export Expeditions"
-              >
-                <FileText size={18} />
-              </button>
-            )}
-
-            {(
-              <div className="relative shrink-0" ref={viewSettingsRef}>
-                <button
-                  onClick={() => setIsViewSettingsOpen(v => !v)}
-                  className={cn(
-                    "flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl transition-all shadow-lg border shrink-0",
-                    isViewSettingsOpen
-                      ? "bg-indigo-600 border-indigo-500 text-white"
-                      : "bg-slate-800 border-slate-700 text-slate-400 hover:text-white"
-                  )}
-                  title="Expedition View Settings"
-                >
-                  <SlidersHorizontal size={18} />
-                </button>
-
-                {isViewSettingsOpen && (
-                  <div className="absolute right-0 top-full mt-2 z-50 w-[248px] max-w-[calc(100vw-24px)] rounded-2xl border border-slate-700/80 bg-slate-900 p-1.5 shadow-2xl animate-popover-enter">
-                    <p className="px-2.5 pt-1 pb-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
-                      View
-                    </p>
-                    {([
-                      {
-                        key: 'hideTags' as const,
-                        label: 'Hide tags',
-                        hint: 'Also hidden in the Agenda',
-                      },
-                      {
-                        key: 'hideCompleted' as const,
-                        label: 'Hide completed tasks',
-                        hint: 'Finished tasks leave the list',
-                      },
-                    ]).map((row) => {
-                      const on = viewPrefs[row.key];
-                      return (
-                        <button
-                          key={row.key}
-                          type="button"
-                          role="switch"
-                          aria-checked={on}
-                          onClick={() => setExpeditionViewPrefs({ [row.key]: !on })}
-                          className="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl text-left transition-colors hover:bg-slate-800/60"
-                        >
-                          <span className="min-w-0">
-                            <span className="block text-xs font-bold text-slate-200">{row.label}</span>
-                            <span className="block text-[10px] font-medium text-slate-500 leading-tight">
-                              {row.hint}
-                            </span>
+              {isViewSettingsOpen && (
+                <div className="absolute right-0 top-full mt-2 z-50 w-[248px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-700/80 bg-slate-900 p-1.5 shadow-2xl animate-popover-enter">
+                  <p className="px-2.5 pt-1 pb-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
+                    View
+                  </p>
+                  {([
+                    {
+                      key: 'hideTags' as const,
+                      label: 'Hide tags',
+                      hint: 'Also hidden in the Agenda',
+                    },
+                    {
+                      key: 'hideCompleted' as const,
+                      label: 'Hide completed tasks',
+                      hint: 'Finished tasks leave the list',
+                    },
+                  ]).map((row) => {
+                    const on = viewPrefs[row.key];
+                    return (
+                      <button
+                        key={row.key}
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        onClick={() => setExpeditionViewPrefs({ [row.key]: !on })}
+                        className="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left transition-colors hover:bg-slate-800/60"
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold text-slate-200">{row.label}</span>
+                          <span className="block text-[10px] font-medium text-slate-500 leading-tight">
+                            {row.hint}
                           </span>
+                        </span>
+                        <span
+                          className={cn(
+                            'relative w-8 h-[18px] rounded-full transition-colors shrink-0',
+                            on ? 'bg-indigo-500' : 'bg-slate-700'
+                          )}
+                        >
                           <span
                             className={cn(
-                              'relative w-8 h-[18px] rounded-full transition-colors shrink-0',
-                              on ? 'bg-indigo-500' : 'bg-slate-700'
+                              'absolute top-[2px] left-[2px] w-3.5 h-3.5 rounded-full bg-white shadow transition-transform',
+                              on ? 'translate-x-[14px]' : 'translate-x-0'
                             )}
-                          >
-                            <span
-                              className={cn(
-                                'absolute top-[2px] left-[2px] w-3.5 h-3.5 rounded-full bg-white shadow transition-transform',
-                                on ? 'translate-x-[14px]' : 'translate-x-0'
-                              )}
-                            />
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </PageHeader>
+        }
+      />
 
       <DungeonManager 
           dungeons={dungeons}

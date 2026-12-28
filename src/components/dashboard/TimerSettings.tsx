@@ -229,7 +229,6 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
     }
     const dungeonId = selection.id;
     onSelectExpedition(dungeonId);
-    setStudyNote('');
     const resolved = resolveTagAndCategoryFromDungeon(
       dungeonId,
       dungeons,
@@ -239,7 +238,6 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
     );
     patchStopwatch({
       expeditionId: dungeonId,
-      event: '',
       categoryId: resolved.categoryId,
       tagId: resolved.tagId,
       tagAutoAssigned: false,

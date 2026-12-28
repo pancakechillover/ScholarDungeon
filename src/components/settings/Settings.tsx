@@ -407,7 +407,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   return (
     <div
       ref={paneRef}
-      className="px-4 sm:px-6 lg:px-8 py-6 lg:h-[var(--pane-h,calc(100svh-73px))] lg:overflow-hidden overscroll-none"
+      className="sd-page-pad pb-6 lg:h-[var(--pane-h,calc(100svh-73px))] lg:overflow-hidden overscroll-none"
       style={paneHeight ? ({ '--pane-h': `${paneHeight}px` } as React.CSSProperties) : undefined}
     >
       <div className="lg:flex lg:gap-10 lg:h-full">
@@ -425,11 +425,10 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
         {activeTab === 'menu' && (
           <div className="space-y-6 lg:hidden">
             <div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-100 tracking-tighter uppercase italic flex items-center gap-3">
-                <SettingsIcon className="text-indigo-500 w-6 h-6 sm:w-8 sm:h-8" />
+              <h2 className="text-lg sm:text-xl font-black text-slate-100 tracking-tighter uppercase italic pr-1 flex items-center gap-2.5" title="Select a settings compartment to customize your experience.">
+                <SettingsIcon className="text-indigo-500 w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
                 <span>Settings Panel</span>
               </h2>
-              <p className="text-slate-400 text-xs sm:text-sm mt-1 font-medium">Select a settings compartment to customize your experience.</p>
             </div>
 
             <form onSubmit={handleSearchSubmit} className="relative max-w-4xl">
@@ -491,24 +490,26 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
           {searchResultsNode}
           <div className={cn('space-y-8', searchResultsNode && 'hidden')}>
             {/* Mobile only — on desktop the rail already shows where you are. */}
-            <div className="lg:hidden flex flex-row items-center justify-between gap-4 border-b border-slate-800/80 pb-6 mb-8">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className={cn("w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center border shrink-0", currentCompartment?.bgColor || "bg-indigo-500/10 border-indigo-500/20")}>
-                  {CurrentIcon && <CurrentIcon className={currentCompartment?.iconColor || "text-indigo-400"} size={22} />}
+            <div className="lg:hidden flex flex-row items-center justify-between gap-3 border-b border-slate-800/80 pb-3 mb-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center border shrink-0", currentCompartment?.bgColor || "bg-indigo-500/10 border-indigo-500/20")}>
+                  {CurrentIcon && <CurrentIcon className={currentCompartment?.iconColor || "text-indigo-400"} size={16} />}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-base sm:text-xl font-black text-slate-55 tracking-tight uppercase italic truncate">
+                  <h2
+                    className="text-base sm:text-lg font-black text-slate-100 tracking-tight uppercase italic pr-1 truncate"
+                    title={currentCompartment?.desc || "Tune the parameters of this compartment."}
+                  >
                     {currentCompartment?.title || "Settings"}
                   </h2>
-                  <p className="text-slate-500 text-[10px] sm:text-xs font-medium sm:line-clamp-1 line-clamp-2">{currentCompartment?.desc || "Tune the parameters of this compartment."}</p>
                 </div>
               </div>
               <button 
                 onClick={() => setTabAndSave('menu')}
-                className="p-2 sm:px-4 sm:py-2 bg-slate-900 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:border-indigo-500 transition-all flex items-center gap-2 group shrink-0"
+                className="h-8 px-2.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
-                <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Back to Menu</span>
+                <ArrowLeft size={15} />
+                <span className="hidden sm:block text-xs font-semibold">Back</span>
               </button>
             </div>
 

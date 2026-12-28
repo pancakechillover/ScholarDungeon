@@ -733,7 +733,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -15 }}
-          className="w-full flex-1 min-h-0 flex flex-col p-4 sm:p-6 lg:p-8"
+          className="w-full flex-1 min-h-0 flex flex-col sd-page-pad pb-6 lg:pb-8"
         >
           <WorkstationView
             state={state}
@@ -752,7 +752,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -20 }}
-          className="w-full flex-1 min-h-0 flex flex-col px-4 sm:px-6 lg:px-8 pt-3.5 sm:pt-4 lg:pt-5 pb-6 gap-3"
+          className="w-full flex-1 min-h-0 flex flex-col sd-page-pad pb-6 gap-3"
         >
           <PageHeader 
             title="Explore"

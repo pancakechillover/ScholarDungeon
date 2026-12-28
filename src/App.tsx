@@ -554,6 +554,7 @@ function App() {
   }, [setActiveTab]);
 
   const [ledgerNavRequest, setLedgerNavRequest] = useState<LedgerNavigationRequest | null>(null);
+  const [isLedgerViewportLocked, setIsLedgerViewportLocked] = useState(false);
   const openLedgerAt = useCallback((target: LedgerNavigationTarget) => {
     setLedgerNavRequest({
       ...target,
@@ -2021,6 +2022,7 @@ function App() {
   // Writing and planning surfaces do not want the global header (level bar,
   // timer, streaks) — it is noise there. Explore keeps its header.
   const hideHeader = isFullPageTab;
+  const lockLedgerViewport = activeTab === 'ledger' && isLedgerViewportLocked;
 
   const navItems = [
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
@@ -2204,7 +2206,6 @@ function App() {
     }
     store.patchStopwatch({
       expeditionId: activeId,
-      ...(swExpId !== activeId ? { event: '' } : {}),
       categoryId: nextCategoryId,
       tagId: nextTagId,
       tagAutoAssigned: false,
@@ -2622,7 +2623,7 @@ function App() {
       logLedgerPauseSegment(plan.pauseSpan.startMs, plan.pauseSpan.endMs, pauseLabel);
     }
     store.setRunStartTime(null);
-    store.clearSessionNotes();
+    store.clearSessionNotes({ keepGoal: true });
     store.setPauseReason('');
 
     if (enableRest) {
@@ -2675,7 +2676,7 @@ function App() {
           logLedgerPauseSegment(stopPlan.pauseSpan.startMs, stopPlan.pauseSpan.endMs, pauseLabel);
         }
       }
-      store.clearSessionNotes();
+      store.clearSessionNotes({ keepGoal: true });
       store.setPauseReason('');
       store.setTimerMode('stopwatch');
       store.patchStopwatch({
@@ -2747,7 +2748,7 @@ function App() {
         settledXp: session.xpEarned || 0,
       });
       if (!options?.keepNotes) {
-        store.clearSessionNotes();
+        store.clearSessionNotes({ keepGoal: true });
       }
       store.setPauseReason('');
     },
@@ -2872,7 +2873,6 @@ function App() {
     if (prevCompleted) {
       store.setLastCompletedSession({ ...prevCompleted, timestamp: nowMs });
     }
-    store.setStudyNote('');
     store.setPauseReason('');
     store.setPausedAt(null);
     store.setRemainingMs(null);
@@ -3067,7 +3067,7 @@ function App() {
           if (stopPlan.pauseSpan) {
             logLedgerPauseSegment(stopPlan.pauseSpan.startMs, stopPlan.pauseSpan.endMs, pauseLabel);
           }
-          store.clearSessionNotes();
+          store.clearSessionNotes({ keepGoal: true });
           store.setPauseReason('');
         }
 
@@ -3154,7 +3154,6 @@ function App() {
     setDuration(focusDuration);
     useTimerStore.getState().setTimeLeft(focusDuration * 60);
     useTimerStore.getState().setRemainingMs(null);
-    useTimerStore.getState().setStudyNote('');
     useTimerStore.getState().setRunStartTime(null);
     useTimerStore.getState().setPausedAt(null);
     setLoopCount(0);
@@ -3231,7 +3230,6 @@ function App() {
     store.setTimeLeft(focusDuration * 60);
     store.setRemainingMs(null);
     store.setPausedAt(null);
-    store.setStudyNote('');
     store.setPauseReason('');
     store.setTimerMode('stopwatch');
 
@@ -3611,7 +3609,7 @@ function App() {
         } else {
           store._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
         }
-        store.clearSessionNotes();
+        store.clearSessionNotes({ keepGoal: true });
       } else {
         if (plan.focusSpan) {
           const settlementDate = getSettlementDay(
@@ -3652,7 +3650,7 @@ function App() {
           }
         }
         resetTimerPip();
-        store.clearSessionNotes();
+        store.clearSessionNotes({ keepGoal: true });
       }
 
       if (plan.tailSpan) {
@@ -3698,7 +3696,7 @@ function App() {
     } else {
       resetTimerPip();
     }
-    store.clearSessionNotes();
+    store.clearSessionNotes({ keepGoal: true });
   }, [longTimerPausePrompt, handleResetStopwatch, resetTimerPip]);
 
   const handleCreateTag = useCallback(
@@ -3809,7 +3807,6 @@ function App() {
             setDuration(focusDuration);
             useTimerStore.getState().setTimeLeft(focusDuration * 60);
             useTimerStore.getState().setRemainingMs(null);
-            useTimerStore.getState().setStudyNote('');
             useTimerStore.getState().setRunStartTime(Date.now());
             useTimerStore.getState().setPausedAt(null);
             setIsTimerActive(true);
@@ -3916,10 +3913,11 @@ function App() {
       {/* Main Content - Adjust margin based on sidebar visibility */}
       <main className={cn(
         "min-h-[100dvh] flex flex-col md:pb-0",
+        lockLedgerViewport && "md:h-[100dvh] md:overflow-hidden",
         hideSidebar ? "m-0 p-0" : (isSidebarCollapsed ? "md:ml-20" : "md:ml-64")
       )}>
         {!isFullscreenExplore && !hideHeader && (
-          <header className="sticky top-0 z-40 bg-slate-950 border-b border-slate-800/90 pl-2 sm:pl-3 lg:pl-4 pr-3 sm:pr-6 lg:pr-8 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
+          <header className="sticky top-0 z-40 shrink-0 bg-slate-950 border-b border-slate-800/90 pl-2 sm:pl-3 lg:pl-4 pr-3 sm:pr-6 lg:pr-8 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
           {/* Left Group: Workstation Check-In + Global Toggl-Style Timer Bar */}
           <div className="flex items-center gap-1 sm:gap-2 flex-1 min-w-0">
             <div className="shrink-0">
@@ -4178,6 +4176,7 @@ function App() {
 
         <div className={cn("relative mx-auto w-full flex-grow flex flex-col min-h-0 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]", activeTab === 'ledger' ? "max-w-none" : "max-w-[1600px]", isFullscreenExplore ? "h-[100dvh] justify-center"
           : isFullPageTab ? "h-[100dvh] pb-0 md:pb-0"
+          : lockLedgerViewport ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-0"
           : "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-8")}>
           <ErrorBoundary key={activeTab} label="This page" onReset={() => setActiveTab('dashboard')}>
           <Suspense fallback={<div className="flex-1 min-h-[260px]" aria-hidden="true" />}>
@@ -4369,6 +4368,7 @@ function App() {
                 onImportLedgerEntries={replaceLedgerEntriesWithoutSessionSync}
                 onRestoreUndoSnapshot={restoreLedgerUndoSnapshot}
                 navigationRequest={ledgerNavRequest}
+                onViewportLockChange={setIsLedgerViewportLocked}
                 onResumeEntry={(entry) => {
                   handleSwitchStopwatch({
                     event: entry.event,

@@ -61,41 +61,43 @@ export const Shop = React.memo<ShopProps>(({
     ?.reduce((acc, i) => acc + (i.count || 0), 0) || 0;
 
   return (
-    <div className="w-full space-y-6 sm:space-y-8">
+    <div className="w-full space-y-4">
       <PageHeader 
         title="Merchant's Outpost"
         description="Exchange your hard-earned gold"
         icon={ShoppingBag}
-      >
-        <div className="flex items-center gap-2.5 mt-4">
-          <button 
-            onClick={onShowCoinGuide}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-900/50 border border-slate-800 rounded-xl text-slate-400 hover:text-indigo-400 transition-colors text-sm font-bold uppercase tracking-widest"
-          >
-            <HelpCircle size={18} />
-            How to get coins
-          </button>
-
-          {onOpenSettings && (
-            <button
-              onClick={onOpenSettings}
-              className="flex items-center justify-center px-3 py-2 bg-slate-900/50 border border-slate-800 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
-              title="Merchant Settings"
+        action={
+          <div className="flex items-center gap-1">
+            <button 
+              onClick={onShowCoinGuide}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors text-xs font-semibold cursor-pointer"
             >
-              <Settings size={18} />
+              <HelpCircle size={14} />
+              <span className="hidden sm:inline">How to get coins</span>
             </button>
-          )}
-        </div>
-      </PageHeader>
 
-      <div className="flex space-x-1 p-1 bg-slate-900 rounded-xl w-full">
+            {onOpenSettings && (
+              <button
+                onClick={onOpenSettings}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors shrink-0 cursor-pointer"
+                title="Merchant Settings"
+                aria-label="Merchant Settings"
+              >
+                <Settings size={15} />
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      <div className="flex space-x-1 p-1 bg-slate-900 border border-slate-800 rounded-lg w-full">
         {(['shop', 'gacha', 'ichiban'] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
             className={cn(
-              "flex-1 px-2 py-2 rounded-lg text-[10px] sm:text-sm font-bold uppercase tracking-widest transition-all",
-              activeTab === tab ? "bg-indigo-600 text-white shadow-lg" : "text-slate-500 hover:text-slate-300"
+              "flex-1 px-2 py-1.5 rounded-md text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors",
+              activeTab === tab ? "bg-indigo-500/15 ld-indigo" : "text-slate-500 hover:text-slate-200 hover:bg-slate-800/50"
             )}
           >
             {tab === 'gacha' ? 'Gacha' : tab === 'ichiban' ? 'ICHIBAN' : tab}
@@ -121,7 +123,7 @@ export const Shop = React.memo<ShopProps>(({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="w-full border-[8px] border-slate-800 rounded-3xl overflow-hidden bg-slate-800"
+              className="w-full border border-slate-800 rounded-xl overflow-hidden bg-slate-900/50"
             >
               <div className="w-full grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-2">
                 {shopItems.map(item => {
@@ -137,7 +139,7 @@ export const Shop = React.memo<ShopProps>(({
                     )}>
                       {/* Item Display on Shelf */}
                       <div className="w-full relative pt-8 pb-3 border-b-[4px] border-slate-800 group-hover:border-indigo-500/50 transition-colors flex flex-col items-center justify-end z-10">
-                        <div className="relative z-10 p-3 bg-indigo-500/10 text-indigo-400 rounded-xl group-hover:-translate-y-2 transition-transform duration-300">
+                        <div className="relative z-10 p-3 bg-indigo-500/10 text-indigo-400 rounded-lg transition-colors duration-200">
                           <IconComponent size={32} />
                         </div>
                       </div>
@@ -204,8 +206,8 @@ export const Shop = React.memo<ShopProps>(({
                         <div className="absolute -top-[14px] left-3 sm:left-4 w-[2px] h-[14px] bg-slate-800 group-hover:bg-indigo-500/30 transition-colors"></div>
                         <div className="absolute -top-[14px] right-3 sm:right-4 w-[2px] h-[14px] bg-slate-800 group-hover:bg-indigo-500/30 transition-colors"></div>
 
-                        <h3 className="text-sm font-bold text-slate-600 mb-1 truncate mt-1">Empty Slot</h3>
-                        <p className="text-[10px] text-slate-600 mb-4 flex-grow line-clamp-2 leading-relaxed">
+                        <h3 className="text-sm font-bold text-slate-500 mb-1 truncate mt-1">Empty Slot</h3>
+                        <p className="text-[10px] text-slate-500 mb-4 flex-grow line-clamp-2 leading-relaxed">
                           No item configured in this shelf slot.
                         </p>
 
@@ -275,7 +277,7 @@ export const Shop = React.memo<ShopProps>(({
             )}
 
             {gachaPool && (
-              <div key={gachaPool.id} className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row">
+              <div key={gachaPool.id} className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col md:flex-row">
                 
                 {/* Visual Area (Left) */}
                 <div className="flex-1 p-8 sm:p-12 flex flex-col items-center justify-center relative min-h-[400px]">
@@ -285,9 +287,9 @@ export const Shop = React.memo<ShopProps>(({
                   </div>
 
                   <div className="relative mb-8 group perspective-1000">
-                    <div className="w-40 h-40 bg-slate-800 rounded-3xl border border-slate-700/50 shadow-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-500 relative z-10">
+                    <div className="w-40 h-40 bg-slate-800 rounded-xl border border-slate-700/60 flex items-center justify-center relative z-10">
                       <SlotMachine size={80} className="text-indigo-400 group-hover:text-amber-400 transition-colors duration-500" />
-                      <div className="absolute inset-0 rounded-3xl border-[3px] border-indigo-500/20 group-hover:border-amber-400/50 animate-pulse transition-colors duration-500 p-2"></div>
+                      <div className="absolute inset-0 rounded-xl border border-indigo-500/25 group-hover:border-amber-400/50 transition-colors p-2"></div>
                     </div>
                   </div>
 
@@ -423,7 +425,7 @@ export const Shop = React.memo<ShopProps>(({
             )}
 
             {ichibanPool && (
-              <div key={ichibanPool.id} className="w-full max-w-6xl mx-auto bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col lg:flex-row">
+              <div key={ichibanPool.id} className="w-full max-w-6xl mx-auto bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col lg:flex-row">
                 
                 {/* Visual Area (Left) */}
                 <div className="flex-1 p-8 sm:p-12 flex flex-col items-center justify-center relative border-b lg:border-b-0 lg:border-r border-slate-800/80 min-h-[400px]">
@@ -433,9 +435,9 @@ export const Shop = React.memo<ShopProps>(({
                   </div>
 
                   <div className="relative mb-8 group perspective-1000">
-                    <div className="w-40 h-40 bg-slate-800 rounded-3xl border border-slate-700/50 shadow-2xl flex items-center justify-center group-hover:scale-105 transition-transform duration-500 relative z-10">
+                    <div className="w-40 h-40 bg-slate-800 rounded-xl border border-slate-700/60 flex items-center justify-center relative z-10">
                       <Gift size={80} className="text-indigo-400 group-hover:text-amber-400 transition-colors duration-500" />
-                      <div className="absolute inset-0 rounded-3xl border-[3px] border-indigo-500/20 group-hover:border-amber-400/50 animate-pulse transition-colors duration-500 p-2"></div>
+                      <div className="absolute inset-0 rounded-xl border border-indigo-500/25 group-hover:border-amber-400/50 transition-colors p-2"></div>
                     </div>
                   </div>
 
@@ -536,7 +538,7 @@ export const Shop = React.memo<ShopProps>(({
                           key={item.rarity + item.name} 
                           className={cn(
                             "p-3 sm:p-4 bg-slate-900 rounded-2xl border transition-all relative overflow-hidden",
-                            isExhausted ? "opacity-50 grayscale border-slate-800" : isLastOne ? "border-rose-500/50 shadow-[0_0_15px_rgba(244,63,94,0.1)]" : "border-slate-700 hover:border-slate-600 shadow-lg shadow-black/20"
+                            isExhausted ? "opacity-50 grayscale border-slate-800" : isLastOne ? "border-rose-500/50" : "border-slate-700/80 hover:border-slate-600"
                           )}
                         >
                           {isExhausted && (
@@ -597,7 +599,7 @@ export const Shop = React.memo<ShopProps>(({
                                  )}
                                  {item.initialCount !== undefined && (
                                    <div className="text-left">
-                                     <div className="text-[10px] font-bold text-slate-600 uppercase tracking-tighter leading-none">Total</div>
+                                     <div className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter leading-none">Total</div>
                                      <div className="text-sm font-bold text-slate-500 leading-none mt-1">{item.initialCount}</div>
                                    </div>
                                  )}
@@ -605,7 +607,7 @@ export const Shop = React.memo<ShopProps>(({
                             )}
                             {isLastOne && (
                                <div className="flex items-center justify-center shrink-0 w-[4.5rem]">
-                                  <Crown size={24} className={cn("drop-shadow-lg", isExhausted ? "text-slate-600" : "text-rose-500 animate-pulse")} />
+                                  <Crown size={24} className={cn(isExhausted ? "text-slate-500" : "text-rose-500")} />
                                </div>
                             )}
                           </div>

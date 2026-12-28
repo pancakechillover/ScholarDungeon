@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   List,
   BarChart3,
+  Columns2,
   BookOpenCheck,
   Sword,
   Pause,
@@ -36,7 +37,6 @@ import type {
   Tag,
   TagColor,
 } from '../../types';
-import { PageHeader } from '../common/PageHeader';
 import { DatePicker } from '../common/DatePicker';
 import { PopoverPortal } from '../common/PopoverPortal';
 import { CategoryTagCascaderPopover } from '../common/CategoryTagCascaderPopover';
@@ -57,6 +57,7 @@ import {
   formatMinutesCompact,
   getActiveLedgerCategories,
   getEntryDurationMinutes,
+  getFreeActivityAutoTagPatch,
   getLedgerEntrySettlementDate,
   getOpenLedgerEntryCutoffMs,
   getSettlementDayStartHour,
@@ -69,6 +70,7 @@ import {
   parseClockInput,
   resolveCategoryFromTag,
   resolveSleepStartIsoBeforeEnd,
+  resolveTagAndCategoryFromDungeon,
   sortLedgerEntries,
   splitLedgerEntryIntoParts,
   updateEntryEndTime,
@@ -124,7 +126,7 @@ const ANALYTICS_RANGE_OPTIONS: [AnalyticsRangeKey, string][] = [
 ];
 
 const LEDGER_PAGE_STATE_KEY = 'scholars_ledger_page_state_v1';
-type LedgerSubView = 'calendar' | 'entries' | 'analytics';
+type LedgerSubView = 'calendar' | 'entries' | 'analytics' | 'split';
 
 interface LedgerPageState {
   selectedDate: string;
@@ -156,7 +158,10 @@ function readLedgerPageState(todayStr: string): LedgerPageState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<LedgerPageState> & { todayAnchor?: unknown };
     const subView: LedgerSubView =
-      parsed.subView === 'calendar' || parsed.subView === 'entries' || parsed.subView === 'analytics'
+      parsed.subView === 'calendar' ||
+      parsed.subView === 'entries' ||
+      parsed.subView === 'analytics' ||
+      parsed.subView === 'split'
         ? parsed.subView
         : fallback.subView;
     const calendarRange: CalendarRangeMode =
@@ -212,6 +217,7 @@ interface LedgerViewProps {
   onImportLedgerEntries?: (nextEntries: LedgerEntry[]) => void;
   onRestoreUndoSnapshot?: (prevEntries: LedgerEntry[], prevHistory?: StudySession[]) => void;
   navigationRequest?: LedgerNavigationRequest | null;
+  onViewportLockChange?: (locked: boolean) => void;
 }
 
 interface SplitDraftSegment {
@@ -256,6 +262,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   onImportLedgerEntries,
   onRestoreUndoSnapshot,
   navigationRequest,
+  onViewportLockChange,
 }) => {
 
   const todayStr = useMemo(
@@ -267,6 +274,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const [initialPageState] = useState<LedgerPageState>(() => readLedgerPageState(todayStr));
   const [selectedDate, setSelectedDate] = useState<string>(initialPageState.selectedDate);
   const [subView, setSubView] = useState<LedgerSubView>(initialPageState.subView);
+  const wantsViewportLock = subView === 'calendar' || subView === 'split';
+  useEffect(() => {
+    onViewportLockChange?.(wantsViewportLock);
+    return () => onViewportLockChange?.(false);
+  }, [onViewportLockChange, wantsViewportLock]);
   const [calendarRange, setCalendarRange] = useState<CalendarRangeMode>(
     initialPageState.calendarRange
   );
@@ -326,6 +338,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const trailingEventInputRef = useRef<HTMLInputElement | null>(null);
   const [newCatId, setNewCatId] = useState<string | null>(null);
   const [newTagId, setNewTagId] = useState<string | undefined>(undefined);
+  const [newTagAutoAssigned, setNewTagAutoAssigned] = useState<boolean>(false);
   const [newOutputInput, setNewOutputInput] = useState<string>('');
   const [newExpeditionId, setNewExpeditionId] = useState<string>('');
   const [newEntryKind, setNewEntryKind] = useState<LedgerEntryKind>('focus');
@@ -565,7 +578,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setBulkCatAnchor(null);
     setRowKindPicker(null);
     setEditingTrailingCell(null);
-    if (pendingFillGapAfterIdRef.current && subView === 'entries') {
+    if (pendingFillGapAfterIdRef.current && (subView === 'entries' || subView === 'split')) {
       setFillingGapAfterId(pendingFillGapAfterIdRef.current);
       setFillingGapVal('');
       pendingFillGapAfterIdRef.current = null;
@@ -935,7 +948,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   );
 
   const handleShiftDate = (delta: number) => {
-    if (subView === 'calendar') {
+    if (subView === 'calendar' || subView === 'split') {
       setSelectedDate((cur) => shiftCalendarAnchor(cur, calendarRange, delta > 0 ? 1 : -1));
       return;
     }
@@ -1248,7 +1261,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const jumpToListEntry = (dateStr: string, entryId?: string) => {
     setSelectedDate(dateStr);
     if (entryId) {
-      setSubView('entries');
+      if (subView !== 'split') {
+        setSubView('entries');
+      }
       setListFilterCat('all');
       setListSearch('');
       setListOnlyMissingOutput(false);
@@ -1257,13 +1272,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       window.setTimeout(() => {
         setHighlightedEntryId((cur) => (cur === entryId ? null : cur));
       }, 2400);
-    } else {
+    } else if (subView !== 'split') {
       setSubView('calendar');
     }
   };
 
   useEffect(() => {
-    if (subView !== 'entries' || !highlightedEntryId) return;
+    if ((subView !== 'entries' && subView !== 'split') || !highlightedEntryId) return;
     let raf2 = 0;
     const raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
@@ -1461,6 +1476,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     setShowNewOutputInput(false);
     setNewCatId(null);
     setNewTagId(undefined);
+    setNewTagAutoAssigned(false);
     setShowNewCatPicker(false);
     setNewTimeInput(
       parsedInput.kind === 'range' ? parsedInput.end : format(new Date(), 'HH:mm')
@@ -1833,9 +1849,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       } else if (e.key === '3') {
         e.preventDefault();
         setSubView('analytics');
+      } else if (e.key === '4') {
+        e.preventDefault();
+        setSubView('split');
       } else if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
-        if (cur.subView === 'entries') {
+        if (cur.subView === 'entries' || cur.subView === 'split') {
           newEventInputRef.current?.focus();
           newEventInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else if (cur.subView === 'calendar') {
@@ -1851,7 +1870,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   }, []);
 
   const datePickerLabel = useMemo(() => {
-    if (subView === 'calendar') {
+    if (subView === 'calendar' || subView === 'split') {
       return formatCalendarRangeTitle(calendarDays);
     }
     if (subView === 'analytics') {
@@ -1959,45 +1978,29 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   return (
-    <div className="w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-28 md:pb-12 space-y-4">
-      <PageHeader
-        title="Ledger"
-        icon={TimelineIcon}
-        className="mb-2"
-        action={
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-indigo-500 transition-colors cursor-pointer"
-              title="Import / Paste"
-              aria-label="Import or paste ledger"
-            >
-              <Upload size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCatManager(true)}
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-indigo-500 transition-colors cursor-pointer"
-              title="Categories & Tags"
-              aria-label="Manage categories and tags"
-            >
-              <SlidersHorizontal size={15} />
-            </button>
+    <div
+      className={cn(
+        'w-full sd-page-pad',
+        wantsViewportLock
+          ? 'pb-28 md:pb-2 md:flex-1 md:min-h-0 flex flex-col gap-2'
+          : 'pb-28 md:pb-10 space-y-3'
+      )}
+    >
+      <div className={cn(wantsViewportLock && 'shrink-0')}>
+      {/* Single-Row Google Calendar-style Top Bar (unified across all 4 Ledger sub-views) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="hidden sm:flex items-center gap-2 pr-1.5 shrink-0" title="Ledger">
+            <TimelineIcon className="text-indigo-500 w-5 h-5 sm:w-[22px] sm:h-[22px] shrink-0" />
+            <span className="text-lg sm:text-2xl font-black text-slate-50 tracking-tighter uppercase italic pr-2 leading-none">Ledger</span>
           </div>
-        }
-      />
-
-      {/* Toggl-Style Top Bar: Date Range Nav + Today on Left | Range Mode + View Switcher on Right */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center justify-center bg-slate-900 border border-slate-800 rounded-lg p-1">
+          <div className="flex items-center justify-center bg-slate-900 border border-slate-800 rounded-md p-0.5">
             <DatePicker
               value={selectedDate}
               onChange={(dStr) => dStr && setSelectedDate(dStr)}
               indicators={dateIndicators}
               timeSettings={state.timeSettings}
-              className="text-xs font-bold text-slate-200 min-w-[144px] text-center hover:text-indigo-400 transition-colors cursor-pointer"
+              className="text-xs font-bold text-slate-200 min-w-[136px] text-center hover:text-indigo-400 transition-colors cursor-pointer"
               nav={{
                 size: 'sm',
                 onPrev: () => handleShiftDate(-1),
@@ -2005,7 +2008,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 onToday: () => setSelectedDate(todayStr),
               }}
             >
-              <div className="flex items-center justify-center gap-1.5 px-2.5 py-1 hover:bg-slate-800/70 rounded-md transition-colors text-slate-100 font-bold">
+              <div className="flex items-center justify-center gap-1.5 px-2 py-1 hover:bg-slate-800/70 rounded transition-colors text-slate-100 font-bold">
                 <Calendar size={13} className="text-indigo-500 shrink-0" />
                 <span className="whitespace-nowrap">{datePickerLabel}</span>
               </div>
@@ -2015,20 +2018,20 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           <button
             type="button"
             onClick={() => setSelectedDate(todayStr)}
-            className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+            className="h-8 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
           >
             Today
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {subView === 'calendar' && (
+        <div className="flex flex-wrap items-center gap-1">
+          {(subView === 'calendar' || subView === 'split') && (
             <>
               <button
                 ref={calendarRangeBtnRef}
                 type="button"
                 onClick={() => setCalendarRangeMenuOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 h-[38px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-semibold text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer"
                 aria-label="Calendar range"
               >
                 <span>
@@ -2092,7 +2095,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 ref={analyticsRangeBtnRef}
                 type="button"
                 onClick={() => setAnalyticsRangeMenuOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 h-[38px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-semibold text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer"
                 aria-label="Analytics range"
               >
                 <Calendar size={13} className="text-indigo-500 shrink-0" />
@@ -2141,105 +2144,169 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </>
           )}
 
-          <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-1 gap-0.5">
+          <span className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" aria-hidden="true" />
+
+          <div className="inline-flex items-center gap-0.5 rounded-md bg-slate-950/60 border border-slate-800/90 p-0.5">
             <button
               type="button"
               onClick={() => setSubView('calendar')}
               className={cn(
-                'inline-flex items-center justify-center w-8 h-7 rounded-md transition-colors cursor-pointer',
+                'inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'calendar'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-indigo-500/15 ld-indigo'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               )}
               title="Calendar (1)"
               aria-label="Calendar view"
             >
-              <CalendarDays size={15} />
+              <CalendarDays size={14} />
             </button>
             <button
               type="button"
               onClick={() => setSubView('entries')}
               className={cn(
-                'inline-flex items-center justify-center w-8 h-7 rounded-md transition-colors cursor-pointer',
+                'inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'entries'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-indigo-500/15 ld-indigo'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               )}
               title="List (2)"
               aria-label="List view"
             >
-              <List size={15} />
+              <List size={14} />
             </button>
             <button
               type="button"
               onClick={() => setSubView('analytics')}
               className={cn(
-                'inline-flex items-center justify-center w-8 h-7 rounded-md transition-colors cursor-pointer',
+                'inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'analytics'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-indigo-500/15 ld-indigo'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               )}
               title="Analytics (3)"
               aria-label="Analytics view"
             >
-              <BarChart3 size={15} />
+              <BarChart3 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('split')}
+              className={cn(
+                'hidden lg:inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
+                subView === 'split'
+                  ? 'bg-indigo-500/15 ld-indigo'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+              )}
+              title="Split View (4)"
+              aria-label="Split view"
+            >
+              <Columns2 size={14} />
+            </button>
+          </div>
+
+          <span className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" aria-hidden="true" />
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer"
+              title="Import / Paste"
+              aria-label="Import or paste ledger"
+            >
+              <Upload size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCatManager(true)}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer"
+              title="Categories & Tags"
+              aria-label="Manage categories and tags"
+            >
+              <SlidersHorizontal size={14} />
             </button>
           </div>
         </div>
       </div>
+      </div>
 
-      {subView === 'calendar' ? (
-        <Suspense fallback={<div className="rounded-xl bg-slate-900 border border-slate-800 min-h-[420px]" aria-hidden="true" />}>
-          <LedgerCalendarView
-            timePerRoom={getSessionUnitMinutes(state)}
-            entries={displayEntries}
-            categories={categories}
-            tags={tags}
-            dungeons={dungeons}
-            majorDungeons={majorDungeons}
-            days={calendarDays}
-            rangeMode={calendarRange}
-            todayStr={todayStr}
-            timeSettings={state.timeSettings}
-            quickCreateNonce={calendarQuickCreateNonce}
-            onSelectDayForList={(dayStr) => {
-              setSelectedDate(dayStr);
-              setSubView('entries');
-            }}
-            onViewReport={() => setSubView('analytics')}
-            onPatchEntry={handlePatchEntry}
-            onSaveBlockEdit={handleSaveCalendarBlockEdit}
-            onSetEntryKind={handleSetEntryKind}
-            onResizeEntry={handleResizeCalendarEntry}
-            onMoveEntry={handleMoveCalendarEntry}
-            onCreateInterval={handleCreateCalendarInterval}
-            onDeleteEntry={handleDeleteEntry}
-            onDuplicateEntry={handleDuplicateEntry}
-            onMergeEntries={handleMergeEntries}
-            onCreateTag={handleCreateTagInline}
-            onSplitEntry={openSplitModal}
-            onResumeEntry={onResumeEntry}
-            onClickLiveEntry={(anchor) => openLiveEntryControl(anchor)}
-            onLocateEntryInList={(dayStr, entryId) => jumpToListEntry(dayStr, entryId)}
-            onNavigateDate={(dir) => handleShiftDate(dir)}
-            onJumpToday={() => setSelectedDate(todayStr)}
-          />
-        </Suspense>
-      ) : subView === 'analytics' ? (
-        <Suspense fallback={<div className="rounded-xl bg-slate-900 border border-slate-800 min-h-[260px]" aria-hidden="true" />}>
-          <LedgerAnalyticsPanel
-            entries={resolvedAnalyticsEntries}
-            categories={categories}
-            tags={tags}
-            selectedDate={selectedDate}
-            range={analyticsRange}
-            timeSettings={state.timeSettings}
-            onSelectDate={(d) => jumpToListEntry(d)}
-            onSelectEntry={(d, entryId) => jumpToListEntry(d, entryId)}
-          />
-        </Suspense>
-      ) : (
-        <div className="space-y-3">
+      {subView === 'calendar' || subView === 'analytics' ? (
+        subView === 'calendar' ? (
+          <div className="md:flex-1 md:min-h-0 flex flex-col">
+            <Suspense fallback={<div className="flex-1 rounded-xl bg-slate-900 border border-slate-800 min-h-[420px]" aria-hidden="true" />}>
+            <LedgerCalendarView
+              timePerRoom={getSessionUnitMinutes(state)}
+              entries={displayEntries}
+              categories={categories}
+              tags={tags}
+              dungeons={dungeons}
+              majorDungeons={majorDungeons}
+              days={calendarDays}
+              rangeMode={calendarRange}
+              todayStr={todayStr}
+              selectedDate={selectedDate}
+              timeSettings={state.timeSettings}
+              quickCreateNonce={calendarQuickCreateNonce}
+              onSelectDayForList={(dayStr: string) => {
+                setSelectedDate(dayStr);
+                setSubView('entries');
+              }}
+              onViewReport={() => setSubView('analytics')}
+              onPatchEntry={handlePatchEntry}
+              onSaveBlockEdit={handleSaveCalendarBlockEdit}
+              onSetEntryKind={handleSetEntryKind}
+              onResizeEntry={handleResizeCalendarEntry}
+              onMoveEntry={handleMoveCalendarEntry}
+              onCreateInterval={handleCreateCalendarInterval}
+              onDeleteEntry={handleDeleteEntry}
+              onDuplicateEntry={handleDuplicateEntry}
+              onMergeEntries={handleMergeEntries}
+              onCreateTag={handleCreateTagInline}
+              onSplitEntry={openSplitModal}
+              onResumeEntry={onResumeEntry}
+              onClickLiveEntry={(anchor: HTMLElement) => openLiveEntryControl(anchor)}
+              onLocateEntryInList={(dayStr: string, entryId: string) => jumpToListEntry(dayStr, entryId)}
+              onNavigateDate={(dir: -1 | 1) => handleShiftDate(dir)}
+              onJumpToday={() => setSelectedDate(todayStr)}
+            />
+            </Suspense>
+          </div>
+        ) : (
+          <Suspense fallback={<div className="rounded-xl bg-slate-900 border border-slate-800 min-h-[260px]" aria-hidden="true" />}>
+            <LedgerAnalyticsPanel
+              entries={resolvedAnalyticsEntries}
+              categories={categories}
+              tags={tags}
+              selectedDate={selectedDate}
+              range={analyticsRange}
+              timeSettings={state.timeSettings}
+              onSelectDate={(d: string) => jumpToListEntry(d)}
+              onSelectEntry={(d: string, entryId: string) => jumpToListEntry(d, entryId)}
+            />
+          </Suspense>
+        )
+      ) : (() => {
+        const isSplit = subView === 'split';
+        const listViewContent = (
+          <div className="space-y-3">
+            {isSplit && (
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Calendar size={13} className="text-indigo-400 shrink-0" />
+                  <span className="text-xs font-bold text-slate-100 truncate">
+                    {format(parseISO(selectedDate), 'EEE, MMM d')}
+                  </span>
+                  {selectedDate === todayStr && (
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 ld-indigo text-[10px] font-bold">
+                      Today
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+                  {dayEntries.length} {dayEntries.length === 1 ? 'entry' : 'entries'}
+                </span>
+              </div>
+            )}
           {/* Compact Single-Strip Day Summary */}
           <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800/80 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
             <div className="px-4 py-2.5 flex items-baseline justify-between sm:block">
@@ -2627,8 +2694,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               </div>
             ) : (
               <div>
-                {/* Column Header Row (Desktop) */}
-                <div className="hidden lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3 px-4 sm:px-6 py-2 border-b border-slate-800/70 bg-slate-950/20 text-[10px] font-bold uppercase tracking-wider text-slate-500 items-center">
+                {/* Column Header Row (Tablet/Desktop) */}
+                <div
+                  className={cn(
+                    isSplit
+                      ? 'hidden'
+                      : 'hidden md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3 px-4 sm:px-6 py-2 border-b border-slate-800/70 bg-slate-950/20 text-[10px] font-bold uppercase tracking-wider text-slate-500 items-center'
+                  )}
+                >
                   <button
                     type="button"
                     onClick={() => {
@@ -2658,8 +2731,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   <span />
                   <span>Task</span>
                   <span>Category</span>
-                  <span>Note (Goal / Think)</span>
-                  <span>Output</span>
+                  <span className="hidden lg:inline">Note (Goal / Think)</span>
+                  <span className="hidden xl:inline">Output</span>
                   <span className="text-right">Dur</span>
                   <span />
                 </div>
@@ -2719,23 +2792,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           editingNoteVal={isEditingNote ? editingNoteVal : ''}
                           editingOutputVal={isEditingOutput ? editingOutputVal : ''}
                           hasResumeHandler={Boolean(onResumeEntry)}
+                          compact={isSplit}
                           actionsRef={listRowActionsRef}
                         />
 
                       {showInlineAnomalyRow && rowAnomaly && (
                         <div
                           className={cn(
-                            'px-4 sm:px-6 flex items-stretch gap-2.5 lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3',
+                            'px-4 flex items-stretch gap-2.5',
+                            !isSplit &&
+                              'sm:px-6 md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3',
                             rowAnomaly.kind === 'gap'
                               ? 'bg-amber-500/[0.06]'
                               : 'bg-rose-500/[0.06]'
                           )}
                         >
                           {/* Col 0 */}
-                          <div className="w-5 lg:w-auto shrink-0" />
+                          <div className={cn('w-5 shrink-0', !isSplit && 'md:w-auto')} />
 
                           {/* Col 1: Gap start time */}
-                          <div className="w-11 lg:w-auto shrink-0 py-1.5 flex items-center justify-end">
+                          <div className={cn('w-11 shrink-0 py-1.5 flex items-center justify-end', !isSplit && 'md:w-auto')}>
                             <span
                               className={cn(
                                 'font-mono text-[11px] font-semibold tabular-nums',
@@ -2760,7 +2836,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           </div>
 
                           {/* Col 3-6: Gap / Overlap Prompt & Inline Fill */}
-                          <div className="flex-1 min-w-0 py-1.5 lg:col-span-4 flex flex-wrap items-center gap-2 border-b border-slate-800/45">
+                          <div
+                            className={cn(
+                              'flex-1 min-w-0 py-1.5 flex flex-wrap items-center gap-2 border-b border-slate-800/45',
+                              !isSplit && 'md:col-span-2 lg:col-span-3 xl:col-span-4'
+                            )}
+                          >
                             {rowAnomaly.kind === 'gap' ? (
                               fillingGapAfterId === entry.id ? (
                                 <form
@@ -2868,7 +2949,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           </div>
 
                           {/* Col 7: Missing / Overlap Minutes */}
-                          <div className="hidden lg:flex items-center justify-end py-1.5 font-mono text-[11px] font-bold tabular-nums border-b border-slate-800/45">
+                          <div
+                            className={cn(
+                              isSplit
+                                ? 'hidden'
+                                : 'hidden md:flex items-center justify-end py-1.5 font-mono text-[11px] font-bold tabular-nums border-b border-slate-800/45'
+                            )}
+                          >
                             <span className={rowAnomaly.kind === 'gap' ? 'ld-amber' : 'ld-rose'}>
                               {rowAnomaly.kind === 'gap' ? '+' : '-'}
                               {formatMinutesCompact(rowAnomaly.diffMinutes)}
@@ -2876,7 +2963,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           </div>
 
                           {/* Col 8 */}
-                          <div className="hidden lg:block py-1.5 border-b border-slate-800/45" />
+                          <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-1.5 border-b border-slate-800/45')} />
                         </div>
                       )}
                       </React.Fragment>
@@ -2887,13 +2974,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   {showTrailingEndAnchor && trailingEndAnchor && (
                     <div
                       data-ledger-trailing-anchor="true"
-                      className="group/row transition-colors px-4 sm:px-6 flex items-stretch gap-2.5 lg:grid lg:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] lg:gap-x-3 hover:bg-slate-800/15"
+                      className={cn(
+                        'group/row transition-colors px-4 flex items-stretch gap-2.5 hover:bg-slate-800/15',
+                        !isSplit &&
+                          'sm:px-6 md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3'
+                      )}
                     >
                       {/* Col 0 */}
-                      <div className="w-5 lg:w-auto shrink-0 py-2.5" />
+                      <div className={cn('w-5 shrink-0 py-2.5', !isSplit && 'md:w-auto')} />
 
                       {/* Col 1: Previous Entry End Time (Inline Editable) */}
-                      <div className="w-11 lg:w-auto shrink-0 py-2.5 flex items-start justify-end">
+                      <div className={cn('w-11 shrink-0 py-2.5 flex items-start justify-end', !isSplit && 'md:w-auto')}>
                         {editingTrailingCell === 'time' ? (
                           <input
                             type="text"
@@ -3011,15 +3102,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       </div>
 
                       {/* Col 4-6: Empty */}
-                      <div className="hidden lg:block py-2.5" />
-                      <div className="hidden lg:block py-2.5" />
-                      <div className="hidden lg:block py-2.5" />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-2.5')} />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-2.5')} />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden xl:block py-2.5')} />
 
                       {/* Col 7: No Duration */}
-                      <div className="hidden lg:block py-2.5" />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-2.5')} />
 
                       {/* Col 8: Empty */}
-                      <div className="hidden lg:block py-2.5" />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-2.5')} />
                     </div>
                   )}
                 </div>
@@ -3068,7 +3159,35 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   ref={newEventInputRef}
                   type="text"
                   value={newEventInput}
-                  onChange={(e) => setNewEventInput(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setNewEventInput(nextVal);
+                    if ((e.nativeEvent as InputEvent).isComposing || newExpeditionId) return;
+                    const patch = getFreeActivityAutoTagPatch(nextVal, categories, tags, {
+                      categoryId: newCatId,
+                      tagId: newTagId,
+                      tagAutoAssigned: newTagAutoAssigned,
+                    });
+                    if (patch) {
+                      setNewCatId(patch.categoryId);
+                      setNewTagId(patch.tagId);
+                      setNewTagAutoAssigned(patch.tagAutoAssigned);
+                    }
+                  }}
+                  onCompositionEnd={(e) => {
+                    const nextVal = e.currentTarget.value;
+                    if (newExpeditionId) return;
+                    const patch = getFreeActivityAutoTagPatch(nextVal, categories, tags, {
+                      categoryId: newCatId,
+                      tagId: newTagId,
+                      tagAutoAssigned: newTagAutoAssigned,
+                    });
+                    if (patch) {
+                      setNewCatId(patch.categoryId);
+                      setNewTagId(patch.tagId);
+                      setNewTagAutoAssigned(patch.tagAutoAssigned);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing) return;
                     if (e.key === 'Enter') {
@@ -3138,8 +3257,20 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     panelWidth={360}
                     onSelect={(selection) => {
                       setNewExpeditionId(selection.id);
-                      if (selection.id && !newEventInput.trim()) {
-                        setNewEventInput(selection.name);
+                      if (selection.id) {
+                        if (!newEventInput.trim()) {
+                          setNewEventInput(selection.name);
+                        }
+                        const resolved = resolveTagAndCategoryFromDungeon(
+                          selection.id,
+                          dungeons,
+                          majorDungeons,
+                          tags,
+                          categories
+                        );
+                        setNewCatId(resolved.categoryId);
+                        setNewTagId(resolved.tagId);
+                        setNewTagAutoAssigned(false);
                       }
                     }}
                     renderTrigger={({ open, toggle, triggerRef }) => (
@@ -3222,8 +3353,56 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               )}
             </div>
           </section>
-        </div>
-      )}
+          </div>
+        );
+
+        if (!isSplit) return listViewContent;
+
+        return (
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(380px,1fr)] gap-3 md:flex-1 md:min-h-0 md:overflow-y-auto xl:overflow-hidden custom-scrollbar items-stretch">
+            <div className="min-w-0 flex flex-col xl:min-h-0">
+              <Suspense fallback={<div className="flex-1 rounded-xl bg-slate-900 border border-slate-800 min-h-[420px]" aria-hidden="true" />}>
+                <LedgerCalendarView
+                  timePerRoom={getSessionUnitMinutes(state)}
+                  entries={displayEntries}
+                  categories={categories}
+                  tags={tags}
+                  dungeons={dungeons}
+                  majorDungeons={majorDungeons}
+                  days={calendarDays}
+                  rangeMode={calendarRange}
+                  todayStr={todayStr}
+                  selectedDate={selectedDate}
+                  splitMode
+                  timeSettings={state.timeSettings}
+                  quickCreateNonce={calendarQuickCreateNonce}
+                  onSelectDayForList={(dayStr: string) => setSelectedDate(dayStr)}
+                  onViewReport={() => setSubView('analytics')}
+                  onPatchEntry={handlePatchEntry}
+                  onSaveBlockEdit={handleSaveCalendarBlockEdit}
+                  onSetEntryKind={handleSetEntryKind}
+                  onResizeEntry={handleResizeCalendarEntry}
+                  onMoveEntry={handleMoveCalendarEntry}
+                  onCreateInterval={handleCreateCalendarInterval}
+                  onDeleteEntry={handleDeleteEntry}
+                  onDuplicateEntry={handleDuplicateEntry}
+                  onMergeEntries={handleMergeEntries}
+                  onCreateTag={handleCreateTagInline}
+                  onSplitEntry={openSplitModal}
+                  onResumeEntry={onResumeEntry}
+                  onClickLiveEntry={(anchor: HTMLElement) => openLiveEntryControl(anchor)}
+                  onLocateEntryInList={(dayStr: string, entryId: string) => jumpToListEntry(dayStr, entryId)}
+                  onNavigateDate={(dir: -1 | 1) => handleShiftDate(dir)}
+                  onJumpToday={() => setSelectedDate(todayStr)}
+                />
+              </Suspense>
+            </div>
+            <div className="min-w-0 xl:min-h-0 xl:overflow-y-auto custom-scrollbar">
+              {listViewContent}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Live Timer Quick-Control Popover (Calendar / List / Ribbon) */}
       <LiveTimerControlPopover
@@ -3275,6 +3454,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           onSelect={({ categoryId, tagId }) => {
             setNewCatId(categoryId);
             setNewTagId(tagId);
+            setNewTagAutoAssigned(false);
           }}
           onCreateTag={handleCreateTagInline}
           onRequestClose={() => setShowNewCatPicker(false)}

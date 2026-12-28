@@ -1,25 +1,17 @@
 {
-  "version": "v2.0.0",
+  "version": "v2.0.9",
   "date": "2026-12-28",
   "latestRelease": {
-    "version": "v2.0.0",
+    "version": "v2.0.9",
     "date": "2026-12-28",
-    "time": "17:26:00",
-    "title": "Version 2.0.0 - Dual Daily Auto-Backups & Start of the Day Dismiss Fix",
+    "time": "23:46:50",
+    "title": "Version 2.0.9 - Finalize Mobile 16/12 & Desktop 24/16 Page Padding",
     "items": [
       {
-        "category": "Feature",
-        "description": "Added automatic daily cross-cloud backups to Redis (Cloud History expanded from 3 to 7 snapshots) and automatic daily local device snapshots in IndexedDB (7 distinct days, scrubbed of secrets), synced with a shared lastAutoBackupDate guard."
-      },
-      {
         "category": "UI",
-        "description": "Upgraded Cloud History into Backups & History with Cloud (7) and Local (7) tabs, item summaries, and credential-preserving restores that propagate across devices via Realtime Sync."
-      },
-      {
-        "category": "Bug Fix",
-        "description": "Marked today as dismissed (lastStartOfDayPrompt) when closing or leaving today's Start of the Day without saving, stopping repeated popups across tabs and synced devices while keeping manual access intact."
+        "description": "Set unified .sd-page-pad mobile outer padding to 16px/12px (--sd-page-px: 1rem, --sd-page-pt: 0.75rem) while keeping tablet 20px/16px and desktop 24px/16px across all 7 top-level pages."
       }
     ]
   },
-  "timestamp": 1798450015993
+  "timestamp": 1798472877046
 }

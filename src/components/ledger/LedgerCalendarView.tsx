@@ -12,6 +12,7 @@ import {
   FileText,
   GitMerge,
   List,
+  LocateFixed,
   Minus,
   Moon,
   MoreHorizontal,
@@ -86,6 +87,8 @@ interface LedgerCalendarViewProps {
   days: string[];
   rangeMode: CalendarRangeMode;
   todayStr: string;
+  selectedDate?: string;
+  splitMode?: boolean;
   timeSettings?: TimeSettings;
   timePerRoom?: number;
   quickCreateNonce?: number;
@@ -218,6 +221,7 @@ function computeBlockDurationMinutes(startHHMM: string, endHHMM: string): number
 
 interface LedgerBlockFormProps {
   kind: 'edit' | 'create';
+  variant?: 'popover' | 'sheet' | 'inspector';
   subtitle?: string;
   value: BlockFormValue;
   onChange: (patch: Partial<BlockFormValue>) => void;
@@ -246,6 +250,7 @@ interface LedgerBlockFormProps {
  */
 const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
   kind,
+  variant = 'popover',
   subtitle,
   value,
   onChange,
@@ -328,7 +333,13 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
         e.preventDefault();
         if (!submitDisabled) onSubmit();
       }}
-      className="w-[324px] sm:w-[356px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-24px)] overflow-y-auto custom-scrollbar rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-4 space-y-3"
+      className={cn(
+        variant === 'sheet'
+          ? 'w-full bg-transparent px-4 pt-1 pb-2 space-y-3'
+          : variant === 'inspector'
+          ? 'w-full rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-3'
+          : 'w-[324px] sm:w-[356px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-24px)] overflow-y-auto custom-scrollbar rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-4 space-y-3'
+      )}
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
@@ -370,9 +381,13 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
         autoFocus={autoFocusTitle}
         value={value.event}
         onChange={(e) => {
-          const composing =
-            isTitleComposingRef.current || Boolean((e.nativeEvent as InputEvent).isComposing);
-          handleTitleChange(e.target.value, composing);
+          const nativeComposing = Boolean((e.nativeEvent as InputEvent).isComposing);
+          // Never leave `isTitleComposingRef` stuck true when touch/iPadOS
+          // keyboards skip `compositionend` after candidate selection.
+          if (!nativeComposing && isTitleComposingRef.current) {
+            isTitleComposingRef.current = false;
+          }
+          handleTitleChange(e.target.value, nativeComposing);
         }}
         onCompositionStart={() => {
           isTitleComposingRef.current = true;
@@ -740,6 +755,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   days,
   rangeMode,
   todayStr,
+  selectedDate,
+  splitMode = false,
   timeSettings,
   timePerRoom,
   quickCreateNonce = 0,
@@ -788,6 +805,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [filterCatKey, setFilterCatKey] = useState<string | null>(null);
+  const [filterFocusOnly, setFilterFocusOnly] = useState<boolean>(false);
+  const [showLegendChips, setShowLegendChips] = useState<boolean>(false);
   const [hoveredSummaryKey, setHoveredSummaryKey] = useState<string | null>(null);
   const [hoverCard, setHoverCard] = useState<HoverCardState | null>(null);
 
@@ -825,7 +844,9 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const sectionRef = useRef<HTMLElement | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const gridHeaderRef = useRef<HTMLDivElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
+  const pendingScrollToNowRef = useRef(false);
 
   // Tablet / mobile touch-mode detection (desktop stays 100% unchanged)
   const [isTouchOrCompact, setIsTouchOrCompact] = useState<boolean>(() => {
@@ -840,6 +861,21 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
   }, []);
+
+  // Desktop wide detection for right-side docked Block Inspector (xl+, fine pointer)
+  const [isDesktopWide, setIsDesktopWide] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(min-width: 1280px) and (pointer: fine)').matches;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1280px) and (pointer: fine)');
+    const sync = () => setIsDesktopWide(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  const useDockedInspector = isDesktopWide && !splitMode;
 
   const touchLongPressRef = useRef<{
     timerId: number;
@@ -872,12 +908,15 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       let pointerOffsetY = 0;
       if (vEl) {
         const rect = vEl.getBoundingClientRect();
+        const headerH = gridHeaderRef.current?.offsetHeight ?? 0;
+        const bodyTop = rect.top + headerH;
+        const bodyHeight = Math.max(1, rect.height - headerH);
         const overBody =
           anchorClientY !== undefined &&
-          anchorClientY >= rect.top &&
+          anchorClientY >= bodyTop &&
           anchorClientY <= rect.bottom;
-        const rawOffsetY = overBody ? (anchorClientY as number) - rect.top : rect.height / 2;
-        pointerOffsetY = Math.max(0, Math.min(rect.height, rawOffsetY));
+        const rawOffsetY = overBody ? (anchorClientY as number) - bodyTop : bodyHeight / 2;
+        pointerOffsetY = Math.max(0, Math.min(bodyHeight, rawOffsetY));
         timeHours = (vEl.scrollTop + pointerOffsetY) / currentPxPerHour;
       }
 
@@ -950,11 +989,16 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         if (contextMenu) setContextMenu(null);
         else if (selectedBlock) setSelectedBlock(null);
         else if (createDraft) setCreateDraft(null);
-        else if (filterCatKey) setFilterCatKey(null);
+        else if (filterCatKey || filterFocusOnly) {
+          setFilterCatKey(null);
+          setFilterFocusOnly(false);
+        }
         return;
       }
 
       if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+
+      if (selectedBlock) return;
 
       if (ev.key === 'ArrowLeft' && onNavigateDate) {
         ev.preventDefault();
@@ -970,7 +1014,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, createDraft, filterCatKey, onJumpToday, onNavigateDate, selectedBlock]);
+  }, [contextMenu, createDraft, filterCatKey, filterFocusOnly, onJumpToday, onNavigateDate, selectedBlock]);
 
   const activeCategories = useMemo(
     () => categories.filter((c) => !c.archived).sort((a, b) => a.order - b.order),
@@ -1073,12 +1117,67 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     el.scrollTop = targetOffsetHours * pxPerHour;
   }, [axisStartHour, columns, days, nowMs, pxPerHour, todayStr]);
 
+  const scrollToCurrentTime = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = scrollContainerRef.current;
+    if (!el) return false;
+    const nowCol = columns.find(
+      (c) => nowMs >= c.dayStartMs && nowMs < c.dayStartMs + 24 * 60 * 60_000
+    );
+    if (!nowCol) return false;
+    const headerH = gridHeaderRef.current?.offsetHeight ?? 0;
+    const bodyH = Math.max(0, el.clientHeight - headerH);
+    const nowOffsetPx = ((nowMs - nowCol.dayStartMs) / 3_600_000) * pxPerHour;
+    el.scrollTo({
+      top: Math.max(0, nowOffsetPx - bodyH * 0.35),
+      behavior,
+    });
+    return true;
+  }, [columns, nowMs, pxPerHour]);
+
+  const handleJumpToNow = useCallback(() => {
+    const now = Date.now();
+    setNowMs(now);
+    const hasNowCol = columns.some(
+      (c) => now >= c.dayStartMs && now < c.dayStartMs + 24 * 60 * 60_000
+    );
+    if (hasNowCol) {
+      scrollToCurrentTime('smooth');
+    } else if (onJumpToday) {
+      pendingScrollToNowRef.current = true;
+      onJumpToday();
+    }
+  }, [columns, onJumpToday, scrollToCurrentTime]);
+
+  useEffect(() => {
+    if (!pendingScrollToNowRef.current) return;
+    if (scrollToCurrentTime('smooth')) {
+      pendingScrollToNowRef.current = false;
+    }
+  }, [columns, scrollToCurrentTime]);
+
+  const orderedVisibleBlocks = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ block: PositionedCalendarBlock; colDayStr: string }> = [];
+    for (const col of columns) {
+      for (const b of col.blocks) {
+        if (seen.has(b.entry.id) || isLiveTimerLedgerEntry(b.entry)) continue;
+        seen.add(b.entry.id);
+        list.push({ block: b, colDayStr: col.dayStr });
+      }
+    }
+    list.sort(
+      (a, b) =>
+        new Date(a.block.entry.startedAt).getTime() - new Date(b.block.entry.startedAt).getTime()
+    );
+    return list;
+  }, [columns]);
+
   const activeEditEntry = useMemo(
     () => (selectedBlock ? entries.find((e) => e.id === selectedBlock.entryId) || null : null),
     [entries, selectedBlock]
   );
 
-  const openBlockPopover = (block: PositionedCalendarBlock, anchor: HTMLElement) => {
+  const openBlockPopover = useCallback((block: PositionedCalendarBlock, anchor: HTMLElement) => {
     if (justDraggedRef.current) {
       justDraggedRef.current = false;
       return;
@@ -1089,20 +1188,115 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     const boundName = block.entry.dungeonId
       ? dungeonNameMap.get(block.entry.dungeonId)
       : undefined;
+    const initialTitle = boundName || block.entry.event;
+    const hasSavedSelection = Boolean(block.entry.categoryId || block.entry.tagId);
+    const inferredForEntry = block.entry.dungeonId
+      ? null
+      : inferCategoryAndTagFromEvent(initialTitle, categories, tags);
+    const matchesInferred = Boolean(
+      inferredForEntry &&
+        (inferredForEntry.categoryId ?? null) === (block.entry.categoryId ?? null) &&
+        inferredForEntry.tagId === block.entry.tagId
+    );
+    const initialCategoryId = hasSavedSelection
+      ? block.entry.categoryId ?? null
+      : inferredForEntry?.categoryId ?? null;
+    const initialTagId = hasSavedSelection
+      ? block.entry.tagId
+      : inferredForEntry?.tagId;
+    const initialAutoAssigned = !block.entry.dungeonId && (!hasSavedSelection || matchesInferred)
+      ? Boolean(initialCategoryId || initialTagId)
+      : false;
+
     setSelectedBlock({ entryId: block.entry.id, anchor });
     setEditForm({
-      event: boundName || block.entry.event,
+      event: initialTitle,
       startHHMM: formatIsoToHHMM(block.entry.startedAt),
       endHHMM: block.entry.endedAt ? formatIsoToHHMM(block.entry.endedAt) : '',
       entryKind: getLedgerEntryKind(block.entry),
-      categoryId: block.entry.categoryId ?? null,
-      tagId: block.entry.tagId,
-      tagAutoAssigned: false,
+      categoryId: initialCategoryId,
+      tagId: initialTagId,
+      tagAutoAssigned: initialAutoAssigned,
       dungeonId: block.entry.dungeonId,
       output: block.entry.output || '',
       note: block.entry.note || '',
     });
-  };
+  }, [categories, dungeonNameMap, tags]);
+
+  // Selected-block keyboard shortcuts: Up/Down select neighbor, Alt+Up/Down nudge ±15m (Shift ±5m), Del deletes
+  useEffect(() => {
+    if (!selectedBlock || !activeEditEntry || isLiveTimerLedgerEntry(activeEditEntry)) return;
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTyping || ev.metaKey || ev.ctrlKey) return;
+
+      if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+        ev.preventDefault();
+        const stepMin = ev.shiftKey ? 5 : 15;
+        const deltaMs = (ev.key === 'ArrowUp' ? -stepMin : stepMin) * 60_000;
+        const origStartMs = new Date(activeEditEntry.startedAt).getTime();
+        const nextStartMs = origStartMs + deltaMs;
+        onMoveEntry(activeEditEntry.id, nextStartMs);
+        const nextStartIso = new Date(nextStartMs).toISOString();
+        const nextEndIso = activeEditEntry.endedAt
+          ? new Date(new Date(activeEditEntry.endedAt).getTime() + deltaMs).toISOString()
+          : '';
+        setEditForm((prev) =>
+          prev
+            ? {
+                ...prev,
+                startHHMM: formatIsoToHHMM(nextStartIso),
+                endHHMM: nextEndIso ? formatIsoToHHMM(nextEndIso) : prev.endHHMM,
+              }
+            : prev
+        );
+        return;
+      }
+
+      if (ev.altKey) return;
+
+      if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+        if (orderedVisibleBlocks.length === 0) return;
+        const curIdx = orderedVisibleBlocks.findIndex(
+          (item) => item.block.entry.id === activeEditEntry.id
+        );
+        if (curIdx === -1) return;
+        const nextIdx =
+          ev.key === 'ArrowUp'
+            ? Math.max(0, curIdx - 1)
+            : Math.min(orderedVisibleBlocks.length - 1, curIdx + 1);
+        if (nextIdx === curIdx) return;
+        ev.preventDefault();
+        const nextItem = orderedVisibleBlocks[nextIdx];
+        const blockEl =
+          sectionRef.current?.querySelector<HTMLElement>(
+            `[data-cal-block="true"][data-entry-id="${CSS.escape(nextItem.block.entry.id)}"]`
+          ) || columnElMapRef.current.get(nextItem.colDayStr);
+        if (blockEl) {
+          blockEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          openBlockPopover(nextItem.block, blockEl);
+        }
+        return;
+      }
+
+      if (ev.key === 'Delete' || ev.key === 'Backspace') {
+        ev.preventDefault();
+        onDeleteEntry(activeEditEntry.id);
+        setSelectedBlock(null);
+        setEditForm(null);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeEditEntry, onDeleteEntry, onMoveEntry, openBlockPopover, orderedVisibleBlocks, selectedBlock]);
 
   // Global pointer listeners for drag-resize (with magnetic neighbor edge snapping)
   useEffect(() => {
@@ -1499,186 +1693,341 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     return ticks;
   }, [axisStartHour, axisTickStepMin]);
 
-  const calendarBaseMinWidth =
-    rangeMode === '7d' ? 1360 : rangeMode === '3d' ? 840 : 460;
+  const calendarBaseMinWidth = splitMode
+    ? rangeMode === '7d'
+      ? 840
+      : rangeMode === '3d'
+      ? 560
+      : 340
+    : rangeMode === '7d'
+    ? 980
+    : rangeMode === '3d'
+    ? 680
+    : 420;
   const minorGridPeriodPx = minorGridStepMin ? (minorGridStepMin / 60) * pxPerHour : 0;
 
   const isDraggingAny = Boolean(resizeDraft?.moved || moveDraft?.moved || slotDrag);
+  const categorizedSegments = useMemo(
+    () => summary.segments.filter((seg) => seg.categoryId !== null),
+    [summary.segments]
+  );
+  const uncatSegment = useMemo(
+    () => summary.segments.find((seg) => seg.categoryId === null) || null,
+    [summary.segments]
+  );
+  const hasAnyFilter = Boolean(filterCatKey || filterFocusOnly);
+  const activeDragBadge = useMemo(() => {
+    if (resizeDraft?.moved) {
+      const durMin = Math.max(1, Math.round((resizeDraft.previewEndMs - resizeDraft.previewStartMs) / 60_000));
+      return {
+        entryId: resizeDraft.entryId,
+        startMs: resizeDraft.previewStartMs,
+        endMs: resizeDraft.previewEndMs,
+        label: `${formatIsoToHHMM(new Date(resizeDraft.previewStartMs).toISOString())} – ${formatIsoToHHMM(new Date(resizeDraft.previewEndMs).toISOString())} · ${formatMinutesCompact(durMin)}`,
+      };
+    }
+    if (moveDraft?.moved) {
+      const durMin = Math.max(1, Math.round((moveDraft.previewEndMs - moveDraft.previewStartMs) / 60_000));
+      return {
+        entryId: moveDraft.entryId,
+        startMs: moveDraft.previewStartMs,
+        endMs: moveDraft.previewEndMs,
+        label: `${formatIsoToHHMM(new Date(moveDraft.previewStartMs).toISOString())} – ${formatIsoToHHMM(new Date(moveDraft.previewEndMs).toISOString())} · ${formatMinutesCompact(durMin)}`,
+      };
+    }
+    return null;
+  }, [moveDraft, resizeDraft]);
 
-  return (
-    <div className="space-y-3">
-      {/* Toggl-style Interactive Logged Category Summary Ribbon (Layout-Locked, Zero Jitter) */}
-      <div className="rounded-xl bg-slate-900 border border-slate-800 px-3.5 sm:px-4 py-2.5 space-y-2">
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
-            Logged
-          </span>
+  const zoomPct = Math.round((pxPerHour / BASE_PX_PER_HOUR) * 100);
+  const ctrlBtnSize = isTouchOrCompact ? 'h-8 min-w-8' : 'h-7 min-w-7';
 
-          <div
-            className="flex-1 min-w-[120px] flex items-center gap-[2px] h-3 rounded-full bg-slate-950/75 overflow-hidden p-[2px]"
-            onMouseLeave={() => setHoveredSummaryKey(null)}
-          >
-            {summary.segments.length === 0 ? (
-              <div className="w-full h-full rounded-full bg-slate-800/70" />
-            ) : (
-              summary.segments.map((seg) => {
-                const segKey = seg.categoryId ?? '__uncat__';
-                const isSelectedFilter = filterCatKey === segKey;
-                const isHovered = hoveredSummaryKey === segKey;
-                const activeHighlightKey = hoveredSummaryKey ?? filterCatKey;
-                const isDimmed = Boolean(activeHighlightKey && activeHighlightKey !== segKey);
-                return (
-                  <button
-                    key={segKey}
-                    type="button"
-                    onClick={() =>
-                      setFilterCatKey((cur) => (cur === segKey ? null : segKey))
-                    }
-                    onMouseEnter={() => setHoveredSummaryKey(segKey)}
-                    style={{
-                      width: `${Math.max(1.2, seg.pct)}%`,
-                      backgroundColor: seg.hex,
-                    }}
-                    className={cn(
-                      'h-full first:rounded-l-full last:rounded-r-full rounded-[2px] transition-opacity duration-150 cursor-pointer focus:outline-none',
-                      isDimmed ? 'opacity-25' : isHovered || isSelectedFilter ? 'opacity-100' : 'opacity-90'
-                    )}
-                    aria-label={`${seg.name}: ${formatMinutesCompact(seg.minutes)} (${Math.round(seg.pct)}%)`}
-                  />
-                );
-              })
-            )}
-          </div>
+  const closeEditForm = () => {
+    setSelectedBlock(null);
+    setEditForm(null);
+  };
+  const closeCreateForm = () => {
+    setCreateDraft(null);
+    setCreateForm(null);
+  };
 
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <span className="text-xs font-extrabold text-slate-100 font-mono tabular-nums text-right">
-              {formatMinutesCompact(summary.totalMinutes)}
-            </span>
-
-            {isTouchOrCompact && (
+  const renderEditBlockForm = (variant: 'popover' | 'sheet' | 'inspector') => {
+    if (!activeEditEntry || !editForm) return null;
+    return (
+      <LedgerBlockForm
+        kind="edit"
+        variant={variant}
+        subtitle={format(parseISO(activeEditEntry.settlementDate), 'EEE, MMM d')}
+        value={editForm}
+        onChange={(patch) => setEditForm((prev) => (prev ? { ...prev, ...patch } : prev))}
+        categories={categories}
+        tags={tags}
+        dungeons={dungeons}
+        majorDungeons={majorDungeons}
+        timePerRoom={timePerRoom}
+        bindingAllowed={isLedgerEntryBindingAllowed(
+          {
+            ...activeEditEntry,
+            ...buildLedgerEntryKindPatch(activeEditEntry, editForm.entryKind),
+            categoryId: editForm.categoryId,
+          },
+          categories
+        )}
+        liveEndOriginal={!activeEditEntry.endedAt}
+        submitLabel="Save"
+        onSubmit={handleSaveBlockEdits}
+        onCreateTag={onCreateTag}
+        onClose={closeEditForm}
+        leftActions={
+          <>
+            {onResumeEntry && (
               <button
                 type="button"
-                onClick={triggerQuickCreateAtOpenSlot}
-                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                title="Add new time block"
+                onClick={() => {
+                  const boundName = activeEditEntry.dungeonId
+                    ? dungeonNameMap.get(activeEditEntry.dungeonId)
+                    : undefined;
+                  onResumeEntry({
+                    event: boundName || activeEditEntry.event,
+                    categoryId: activeEditEntry.categoryId,
+                    tagId: activeEditEntry.tagId,
+                    dungeonId: activeEditEntry.dungeonId,
+                  });
+                  closeEditForm();
+                }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                title="Continue in Stopwatch"
+                aria-label="Continue in Stopwatch"
               >
-                <Plus size={12} />
-                <span>Add</span>
+                <Play size={14} />
               </button>
             )}
-
+            {onLocateEntryInList && (
+              <button
+                type="button"
+                onClick={() => {
+                  onLocateEntryInList(activeEditEntry.settlementDate, activeEditEntry.id);
+                  closeEditForm();
+                }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                title="Locate in List"
+                aria-label="Locate in List"
+              >
+                <List size={14} />
+              </button>
+            )}
+            {isTouchOrCompact && onDuplicateEntry && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDuplicateEntry(activeEditEntry.id);
+                  closeEditForm();
+                }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                title="Duplicate after"
+                aria-label="Duplicate after"
+              >
+                <Copy size={14} />
+              </button>
+            )}
             <button
               type="button"
-              onClick={onViewReport}
-              className="inline-flex items-center gap-0.5 text-xs font-bold text-slate-400 hover:text-indigo-500 transition-colors cursor-pointer"
+              onClick={() => {
+                onSplitEntry(activeEditEntry);
+                closeEditForm();
+              }}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-amber-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
+              title="Split interval"
+              aria-label="Split interval"
             >
-              <span>View Report</span>
-              <ChevronRight size={13} />
+              <Scissors size={14} />
             </button>
-          </div>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteEntry(activeEditEntry.id);
+                closeEditForm();
+              }}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
+              title="Delete entry"
+              aria-label="Delete entry"
+            >
+              <Trash2 size={14} />
+            </button>
+          </>
+        }
+      />
+    );
+  };
 
-        {/* Interactive Compact Category Legend Chips (Synced Hover + Click Filter) */}
-        {summary.segments.length > 0 && (
-          <div
-            className="flex flex-wrap items-center gap-1.5 pt-0.5"
-            onMouseLeave={() => setHoveredSummaryKey(null)}
-          >
-            {summary.segments.map((seg) => {
-              const segKey = seg.categoryId ?? '__uncat__';
-              const isSelected = filterCatKey === segKey;
-              const isHovered = hoveredSummaryKey === segKey;
-              const isDimmed = Boolean(filterCatKey && !isSelected && !isHovered);
-              return (
-                <button
-                  key={segKey}
-                  type="button"
-                  onClick={() => setFilterCatKey((cur) => (cur === segKey ? null : segKey))}
-                  onMouseEnter={() => setHoveredSummaryKey(segKey)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition-colors duration-150 cursor-pointer tabular-nums',
-                    isSelected
-                      ? 'bg-slate-800 border-indigo-500/70 text-slate-100'
-                      : isHovered
-                      ? 'bg-slate-800/80 border-slate-600 text-slate-100'
-                      : isDimmed
-                      ? 'bg-slate-950/20 border-slate-800/40 text-slate-500 opacity-55'
-                      : 'bg-slate-950/40 border-slate-800/80 text-slate-300'
-                  )}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: seg.hex }}
-                  />
-                  <span>{seg.name}</span>
-                  <span className="text-slate-400 font-mono text-[10px]">
-                    {formatMinutesCompact(seg.minutes)}
-                  </span>
-                  <span className="text-slate-500 font-mono text-[10px]">
-                    {Math.round(seg.pct)}%
-                  </span>
-                </button>
-              );
-            })}
-            {filterCatKey && (
-              <button
-                type="button"
-                onClick={() => setFilterCatKey(null)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold text-slate-400 hover:text-slate-100 bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 transition-colors cursor-pointer"
-                title="Clear category filter (Esc)"
-              >
-                <X size={10} />
-                <span>Clear</span>
-              </button>
-            )}
-          </div>
+  const renderCreateBlockForm = (variant: 'popover' | 'sheet' | 'inspector') => {
+    if (!createDraft || !createForm) return null;
+    return (
+      <LedgerBlockForm
+        kind="create"
+        variant={variant}
+        subtitle={format(parseISO(createDraft.dayStr), 'EEE, MMM d')}
+        value={createForm}
+        onChange={(patch) => setCreateForm((prev) => (prev ? { ...prev, ...patch } : prev))}
+        categories={categories}
+        tags={tags}
+        dungeons={dungeons}
+        majorDungeons={majorDungeons}
+        timePerRoom={timePerRoom}
+        bindingAllowed={isLedgerEntryBindingAllowed(
+          {
+            ...buildLedgerEntryKindPatch(
+              { source: 'point', isPause: undefined, dungeonId: undefined },
+              createForm.entryKind
+            ),
+            categoryId: createForm.categoryId,
+          },
+          categories
         )}
-      </div>
+        autoCategoryHint
+        autoFocusTitle
+        submitLabel="Add Block"
+        submitDisabled={!createForm.event.trim() && !createForm.dungeonId}
+        onSubmit={handleConfirmCreateBlock}
+        onCreateTag={onCreateTag}
+        onClose={closeCreateForm}
+      />
+    );
+  };
 
-      {/* Main Toggl-style Calendar Grid Card */}
-      <section
-        ref={sectionRef}
-        className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden select-none shadow-sm"
-      >
-        <div className="overflow-x-auto overflow-y-hidden custom-scrollbar">
-          <div
-            className="w-full"
-            style={{
-              minWidth: `${calendarBaseMinWidth}px`,
-            }}
-          >
-            {/* Sticky Day Columns Header + Zoom & Night-Owl Controls */}
-            <div className="flex border-b border-slate-800 bg-slate-950/50">
-              {/* Left Control Gutter: Zoom + Night-Owl Toggle */}
-              <div className="w-[74px] sm:w-[82px] shrink-0 flex items-center justify-center gap-0.5 px-1 py-2.5 border-r border-slate-800/80">
+  const showInspector =
+    useDockedInspector &&
+    Boolean((selectedBlock && activeEditEntry && editForm) || (createDraft && createForm));
+
+  return (
+    <div className="flex flex-col gap-2 md:flex-1 md:min-h-0">
+      {/* Main Toggl-style Calendar Grid Card + Optional Docked Desktop Inspector (xl+) */}
+      <div className="flex items-stretch gap-2.5 md:flex-1 md:min-h-0">
+        <section
+          ref={sectionRef}
+          className="flex-1 min-w-0 md:min-h-0 flex flex-col rounded-xl bg-slate-900 border border-slate-800 overflow-hidden select-none shadow-sm"
+        >
+          {/* Google/Outlook-style Unified Slim Top Strip: Logged Bar + Controls + Collapsible Filters */}
+          <div className="shrink-0 border-b border-slate-800 bg-slate-950/65 px-2.5 sm:px-3 py-1.5 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Left: Slim Logged Summary Bar + Expand Chips Toggle */}
+              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                 <button
                   type="button"
-                  onClick={() => requestTimelineZoom(pxPerHourRef.current / ZOOM_STEP_FACTOR)}
-                  disabled={pxPerHour <= MIN_PX_PER_HOUR + 0.05}
-                  className="w-5 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 disabled:opacity-30 transition-colors cursor-pointer"
-                  title={`Zoom out timeline (${Math.round((pxPerHour / BASE_PX_PER_HOUR) * 100)}%) · Ctrl + Wheel`}
-                  aria-label="Zoom out timeline"
+                  onClick={() => setShowLegendChips((v) => !v)}
+                  className={cn(
+                    'inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0',
+                    showLegendChips || hasAnyFilter
+                      ? 'bg-indigo-500/15 ld-indigo'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                  )}
+                  aria-expanded={showLegendChips}
+                  title={showLegendChips ? 'Hide category filters' : 'Show category filters & legend'}
                 >
-                  <Minus size={12} />
+                  <span>Logged</span>
+                  {hasAnyFilter && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                  )}
+                  <ChevronDown
+                    size={12}
+                    className={cn('transition-transform duration-150', showLegendChips && 'rotate-180')}
+                  />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => requestTimelineZoom(pxPerHourRef.current * ZOOM_STEP_FACTOR)}
-                  disabled={pxPerHour >= MAX_PX_PER_HOUR - 0.05}
-                  className="w-5 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 disabled:opacity-30 transition-colors cursor-pointer"
-                  title={`Zoom in timeline (${Math.round((pxPerHour / BASE_PX_PER_HOUR) * 100)}%) · Ctrl + Wheel`}
-                  aria-label="Zoom in timeline"
+
+                <div
+                  className="flex-1 min-w-[80px] max-w-[340px] flex items-center gap-[2px] h-2.5 rounded-full bg-slate-950/80 overflow-hidden p-[1.5px]"
+                  onMouseLeave={() => setHoveredSummaryKey(null)}
                 >
-                  <Plus size={12} />
-                </button>
+                  {summary.segments.length === 0 ? (
+                    <div className="w-full h-full rounded-full bg-slate-800/70" />
+                  ) : (
+                    summary.segments.map((seg) => {
+                      const segKey = seg.categoryId ?? '__uncat__';
+                      const isSelectedFilter = filterCatKey === segKey;
+                      const isHovered = hoveredSummaryKey === segKey;
+                      const activeHighlightKey = hoveredSummaryKey ?? filterCatKey;
+                      const isDimmed = Boolean(activeHighlightKey && activeHighlightKey !== segKey);
+                      return (
+                        <button
+                          key={segKey}
+                          type="button"
+                          onClick={() =>
+                            setFilterCatKey((cur) => (cur === segKey ? null : segKey))
+                          }
+                          onMouseEnter={() => setHoveredSummaryKey(segKey)}
+                          style={{
+                            width: `${Math.max(1.2, seg.pct)}%`,
+                            backgroundColor: seg.hex,
+                          }}
+                          className={cn(
+                            'h-full first:rounded-l-full last:rounded-r-full rounded-[2px] transition-opacity duration-150 cursor-pointer focus:outline-none',
+                            isDimmed ? 'opacity-25' : isHovered || isSelectedFilter ? 'opacity-100' : 'opacity-90'
+                          )}
+                          aria-label={`${seg.name}: ${formatMinutesCompact(seg.minutes)} (${Math.round(seg.pct)}%)`}
+                        />
+                      );
+                    })
+                  )}
+                </div>
+
+                <span className="text-[11px] font-extrabold text-slate-100 font-mono tabular-nums shrink-0">
+                  {formatMinutesCompact(summary.totalMinutes)}
+                </span>
+              </div>
+
+              {/* Right: Flat borderless control group separated by hairline dividers */}
+              <div className="flex items-center gap-0.5 shrink-0">
+                <div className="inline-flex items-center rounded-md hover:bg-slate-800/35 transition-colors">
+                  <button
+                    type="button"
+                    onClick={() => requestTimelineZoom(pxPerHourRef.current / ZOOM_STEP_FACTOR)}
+                    disabled={pxPerHour <= MIN_PX_PER_HOUR + 0.05}
+                    className={cn(
+                      ctrlBtnSize,
+                      'px-1.5 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 disabled:opacity-30 transition-colors cursor-pointer'
+                    )}
+                    title={`Zoom out timeline (${zoomPct}%) · Ctrl + Wheel`}
+                    aria-label="Zoom out timeline"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestTimelineZoom(BASE_PX_PER_HOUR)}
+                    className={cn(
+                      ctrlBtnSize,
+                      'px-1.5 rounded-md flex items-center justify-center text-[10.5px] font-mono font-semibold tabular-nums text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer'
+                    )}
+                    title="Reset zoom to 100%"
+                    aria-label="Reset timeline zoom"
+                  >
+                    {zoomPct}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestTimelineZoom(pxPerHourRef.current * ZOOM_STEP_FACTOR)}
+                    disabled={pxPerHour >= MAX_PX_PER_HOUR - 0.05}
+                    className={cn(
+                      ctrlBtnSize,
+                      'px-1.5 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 disabled:opacity-30 transition-colors cursor-pointer'
+                    )}
+                    title={`Zoom in timeline (${zoomPct}%) · Ctrl + Wheel`}
+                    aria-label="Zoom in timeline"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+
+                <span className="h-3.5 w-px bg-slate-800 mx-1 shrink-0" aria-hidden="true" />
+
                 <button
                   type="button"
                   onClick={() => setUseNightOwlAxis((v) => !v)}
                   className={cn(
-                    'w-5 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer',
+                    ctrlBtnSize,
+                    'px-2 rounded-md inline-flex items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors cursor-pointer',
                     useNightOwlAxis
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/80'
+                      ? 'bg-indigo-500/12 ld-indigo'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
                   )}
                   title={
                     useNightOwlAxis
@@ -1687,61 +2036,240 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                   }
                   aria-label="Toggle night-owl day start axis"
                 >
-                  <Moon size={11} />
+                  <Moon size={12} className="shrink-0" />
+                  <span className="font-mono tabular-nums hidden sm:inline">
+                    {useNightOwlAxis ? `${String(nightOwlHour).padStart(2, '0')}:00` : '00:00'}
+                  </span>
                 </button>
-              </div>
 
-              {/* Day Column Headers */}
-              <div className="flex-1 flex">
-                {columns.map((col, idx) => (
+                <button
+                  type="button"
+                  onClick={handleJumpToNow}
+                  className={cn(
+                    ctrlBtnSize,
+                    'px-2 rounded-md inline-flex items-center justify-center gap-1 text-[10.5px] font-semibold text-slate-300 hover:text-indigo-400 hover:bg-slate-800/70 transition-colors cursor-pointer'
+                  )}
+                  title="Jump to current time"
+                  aria-label="Jump to current time"
+                >
+                  <LocateFixed size={12} className="shrink-0" />
+                  <span>Now</span>
+                </button>
+
+                {isTouchOrCompact && (
                   <button
-                    key={col.dayStr}
                     type="button"
-                    onClick={() => onSelectDayForList(col.dayStr)}
+                    onClick={triggerQuickCreateAtOpenSlot}
                     className={cn(
-                      'flex-1 min-w-0 px-2.5 py-2.5 flex items-center justify-center gap-2 hover:bg-slate-800/35 transition-colors cursor-pointer text-left',
-                      idx > 0 && 'border-l border-slate-800/70',
-                      col.isToday && 'bg-indigo-500/[0.06]'
+                      ctrlBtnSize,
+                      'ml-0.5 px-2 rounded-md inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[10.5px] font-semibold transition-colors cursor-pointer'
                     )}
-                    title={`Open ${col.dayStr} in List view`}
+                    title="Add new time block"
                   >
-                    <span
-                      className={cn(
-                        'text-lg sm:text-xl font-black tabular-nums leading-none',
-                        col.isToday
-                          ? 'inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 text-white-pure text-base shadow-sm'
-                          : 'text-slate-100'
-                      )}
-                    >
-                      {col.dayNum}
-                    </span>
-                    <div className="min-w-0 leading-tight">
-                      <div
-                        className={cn(
-                          'text-[11px] font-bold uppercase tracking-wide',
-                          col.isToday ? 'ld-indigo' : 'text-slate-300'
-                        )}
-                      >
-                        {col.weekdayShort}
-                      </div>
-                      <div className="text-[11px] font-mono font-semibold text-slate-400 tabular-nums truncate">
-                        {col.totalMinutes > 0 ? formatMinutesCompact(col.totalMinutes) : '0m'}
-                      </div>
-                    </div>
+                    <Plus size={12} />
+                    <span>Add</span>
                   </button>
-                ))}
+                )}
+
+                <span className="hidden sm:inline-block h-3.5 w-px bg-slate-800 mx-1 shrink-0" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onClick={onViewReport}
+                  className="hidden sm:inline-flex items-center gap-0.5 h-7 px-2 rounded-md text-[11px] font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                  title="View Analytics Report"
+                >
+                  <span>Report</span>
+                  <ChevronRight size={12} />
+                </button>
               </div>
             </div>
 
-            {/* Scrollable 24h Time Grid */}
+            {/* Collapsible Category Legend & Filter Chips (default collapsed for max calendar height) */}
+            {(showLegendChips || hasAnyFilter) && summary.totalMinutes > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800/70"
+                onMouseLeave={() => setHoveredSummaryKey(null)}
+              >
+                {categorizedSegments.map((seg) => {
+                  const segKey = seg.categoryId ?? '__uncat__';
+                  const isSelected = filterCatKey === segKey;
+                  const isHovered = hoveredSummaryKey === segKey;
+                  const isDimmed = Boolean(filterCatKey && !isSelected && !isHovered);
+                  return (
+                    <button
+                      key={segKey}
+                      type="button"
+                      onClick={() => setFilterCatKey((cur) => (cur === segKey ? null : segKey))}
+                      onMouseEnter={() => setHoveredSummaryKey(segKey)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition-colors duration-150 cursor-pointer tabular-nums',
+                        isSelected
+                          ? 'bg-slate-800 border-indigo-500/70 text-slate-100'
+                          : isHovered
+                          ? 'bg-slate-800/80 border-slate-600 text-slate-100'
+                          : isDimmed
+                          ? 'bg-slate-950/20 border-slate-800/40 text-slate-500 opacity-55'
+                          : 'bg-slate-950/40 border-slate-800/80 text-slate-300'
+                      )}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: seg.hex }}
+                      />
+                      <span>{seg.name}</span>
+                      <span className="text-slate-400 font-mono text-[10px]">
+                        {formatMinutesCompact(seg.minutes)}
+                      </span>
+                      <span className="text-slate-500 font-mono text-[10px]">
+                        {Math.round(seg.pct)}%
+                      </span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilterCatKey((cur) => (cur === '__uncat__' ? null : '__uncat__'))
+                  }
+                  onMouseEnter={() => uncatSegment && setHoveredSummaryKey('__uncat__')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition-colors duration-150 cursor-pointer tabular-nums',
+                    filterCatKey === '__uncat__'
+                      ? 'bg-amber-500/15 border-amber-500/60 ld-amber'
+                      : uncatSegment
+                      ? 'bg-slate-950/40 border-slate-800/80 text-slate-300 hover:border-amber-500/40'
+                      : 'bg-slate-950/20 border-slate-800/50 text-slate-500 opacity-65'
+                  )}
+                  title="Filter unclassified blocks"
+                >
+                  <span
+                    className={cn(
+                      'w-2 h-2 rounded-full shrink-0',
+                      uncatSegment ? 'bg-amber-500' : 'bg-slate-600'
+                    )}
+                  />
+                  <span>Unclassified</span>
+                  {uncatSegment && (
+                    <span className="text-slate-400 font-mono text-[10px]">
+                      {formatMinutesCompact(uncatSegment.minutes)}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterFocusOnly((v) => !v)}
+                  className={cn(
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition-colors duration-150 cursor-pointer',
+                    filterFocusOnly
+                      ? 'bg-indigo-500/15 border-indigo-500/60 ld-indigo'
+                      : 'bg-slate-950/40 border-slate-800/80 text-slate-300 hover:border-indigo-500/40'
+                  )}
+                  aria-pressed={filterFocusOnly}
+                  title="Show only Focus blocks (dim Rest and Pause)"
+                >
+                  <Target size={10.5} className="shrink-0" />
+                  <span>Focus</span>
+                </button>
+
+                {hasAnyFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterCatKey(null);
+                      setFilterFocusOnly(false);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold text-slate-400 hover:text-slate-100 bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 transition-colors cursor-pointer"
+                    title="Clear filters (Esc)"
+                  >
+                    <X size={10} />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Unified Single Scroll Container (fills remaining viewport via flex-1 min-h-0) */}
+          <div
+            ref={scrollContainerRef}
+            onScroll={() => hoverCard && setHoverCard(null)}
+            className="flex-1 min-h-[380px] md:min-h-0 max-h-[72dvh] md:max-h-none overflow-auto relative custom-scrollbar"
+          >
             <div
-              ref={scrollContainerRef}
-              onScroll={() => hoverCard && setHoverCard(null)}
-              className="max-h-[calc(100vh-310px)] min-h-[460px] overflow-y-auto overflow-x-hidden relative custom-scrollbar"
+              className="w-full"
+              style={{
+                minWidth: `${calendarBaseMinWidth}px`,
+              }}
             >
+              {/* Sticky Day Columns Header */}
+              <div
+                ref={gridHeaderRef}
+                className="sticky top-0 z-40 flex border-b border-slate-800 bg-slate-950/95 backdrop-blur-sm"
+              >
+                {/* Sticky Top-Left Corner Gutter */}
+                <div className="sticky left-0 z-50 w-[64px] sm:w-[76px] shrink-0 flex items-center justify-center border-r border-slate-800/80 bg-slate-950">
+                  <span className="text-[10px] font-mono font-bold text-slate-500 tabular-nums">
+                    {String(axisStartHour).padStart(2, '0')}:00
+                  </span>
+                </div>
+
+                {/* Day Column Headers */}
+                <div className="flex-1 flex">
+                  {columns.map((col, idx) => {
+                    const isSelectedCol = Boolean(splitMode && selectedDate === col.dayStr);
+                    return (
+                      <button
+                        key={col.dayStr}
+                        type="button"
+                        onClick={() => onSelectDayForList(col.dayStr)}
+                        className={cn(
+                          'flex-1 min-w-0 px-2 py-1.5 flex items-center justify-center gap-1.5 hover:bg-slate-800/45 transition-colors cursor-pointer text-left',
+                          idx > 0 && 'border-l border-slate-800/70',
+                          col.isToday && 'bg-indigo-500/[0.08]',
+                          isSelectedCol && 'ring-1 ring-inset ring-indigo-500/50 bg-indigo-500/[0.12]'
+                        )}
+                        title={
+                          splitMode
+                            ? `Show ${col.dayStr} in side list`
+                            : `Open ${col.dayStr} in List view`
+                        }
+                      >
+                        <span
+                          className={cn(
+                            'text-lg sm:text-xl font-black tabular-nums leading-none',
+                            col.isToday
+                              ? 'inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-600 text-white-pure text-base shadow-sm'
+                              : 'text-slate-100'
+                          )}
+                        >
+                          {col.dayNum}
+                        </span>
+                        <div className="min-w-0 leading-tight">
+                          <div
+                            className={cn(
+                              'text-[11px] font-bold uppercase tracking-wide',
+                              col.isToday ? 'ld-indigo' : 'text-slate-300'
+                            )}
+                          >
+                            {col.weekdayShort}
+                          </div>
+                          <div className="text-[11px] font-mono font-semibold text-slate-400 tabular-nums truncate">
+                            {col.totalMinutes > 0 ? formatMinutesCompact(col.totalMinutes) : '0m'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 24h Time Grid */}
               <div className="flex relative" style={{ height: `${gridHeight}px` }}>
-                {/* Left Hour Labels Gutter */}
-                <div className="w-[74px] sm:w-[82px] shrink-0 relative border-r border-slate-800/80 bg-slate-950/25">
+                {/* Sticky Left Hour Labels Gutter */}
+                <div className="sticky left-0 z-30 w-[64px] sm:w-[76px] shrink-0 border-r border-slate-800/80 bg-slate-900">
                   {axisTicks.map((tick) => (
                     <div
                       key={tick.offsetMin}
@@ -1754,8 +2282,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           tick.isMidnightSeam
                             ? 'text-[10px] font-extrabold ld-indigo'
                             : tick.isHour
-                            ? 'text-[10px] font-semibold text-slate-500'
-                            : 'text-[9px] font-medium text-slate-600'
+                            ? 'text-[10px] font-semibold text-slate-400'
+                            : 'text-[9px] font-medium text-slate-500'
                         )}
                       >
                         {tick.label}
@@ -1864,6 +2392,9 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                             const colBlocks = col.blocks;
                             const timerId = window.setTimeout(() => {
                               touchLongPressRef.current = null;
+                              if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                                navigator.vibrate(12);
+                              }
                               const gap = findCalendarGapAtMinute(colBlocks, snapped, {
                                 snapStepMin,
                                 fallbackDurationMin: 30,
@@ -1900,6 +2431,23 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                             currentMin: snapped,
                             columnEl: colEl,
                           });
+                        }}
+                        onDoubleClick={(ev) => {
+                          if (isTouchOrCompact) return;
+                          const target = ev.target as HTMLElement;
+                          if (
+                            target.closest('[data-cal-block="true"]') ||
+                            target.closest('[data-cal-gap-fill="true"]')
+                          ) {
+                            return;
+                          }
+                          const colEl = ev.currentTarget;
+                          const rect = colEl.getBoundingClientRect();
+                          const relY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
+                          const snapped = snapMinutes((relY / pxPerHour) * 60, snapStepMin);
+                          const startMin = Math.min(23 * 60 + 30, snapped);
+                          const endMin = Math.min(24 * 60, startMin + 30);
+                          openCreateDraftForSpan(col.dayStr, col.dayStartMs, startMin, endMin, colEl);
                         }}
                         className={cn(
                           'flex-1 min-w-0 relative',
@@ -1994,7 +2542,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                             </div>
                           )}
 
-                        {/* Empty-Slot Ghost Draft Preview */}
+                        {/* Empty-Slot Ghost Draft Preview + Floating Pill Above Finger */}
                         {activeGhostRange && activeGhostRange.dayStr === col.dayStr && (
                           <div
                             ref={ghostSlotRef}
@@ -2006,8 +2554,17 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                   pxPerHour
                               )}px`,
                             }}
-                            className="absolute left-1 right-1 z-20 rounded-lg bg-indigo-500/20 border border-indigo-500/80 px-2 py-0.5 pointer-events-none flex items-start justify-between-[1px]"
+                            className="absolute left-1 right-1 z-20 rounded-lg bg-indigo-500/20 border border-indigo-500/80 px-2 py-0.5 pointer-events-none flex items-start justify-between"
                           >
+                            {slotDrag && (
+                              <div className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-mono font-bold tabular-nums shadow-lg">
+                                {minutesToHHMM(axisStartHour * 60 + activeGhostRange.startMin)} –{' '}
+                                {minutesToHHMM(axisStartHour * 60 + activeGhostRange.endMin)} ·{' '}
+                                {formatMinutesCompact(
+                                  activeGhostRange.endMin - activeGhostRange.startMin
+                                )}
+                              </div>
+                            )}
                             <span className="text-[10px] font-mono font-bold ld-indigo tabular-nums">
                               {minutesToHHMM(axisStartHour * 60 + activeGhostRange.startMin)} –{' '}
                               {minutesToHHMM(axisStartHour * 60 + activeGhostRange.endMin)}
@@ -2020,6 +2577,25 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                           </div>
                         )}
 
+                        {/* Floating Drag Time Pill (Move / Resize, positioned above block so finger never covers it) */}
+                        {activeDragBadge &&
+                          activeDragBadge.endMs > col.dayStartMs &&
+                          activeDragBadge.startMs < col.dayStartMs + 24 * 60 * 60_000 && (
+                            <div
+                              style={{
+                                top: `${Math.max(
+                                  24,
+                                  ((Math.max(activeDragBadge.startMs, col.dayStartMs) - col.dayStartMs) /
+                                    3_600_000) *
+                                    pxPerHour
+                                )}px`,
+                              }}
+                              className="absolute left-1/2 -translate-x-1/2 -translate-y-full -mt-1.5 z-[29] pointer-events-none whitespace-nowrap px-2.5 py-1 rounded-full bg-indigo-600 text-white text-[10.5px] font-mono font-bold tabular-nums shadow-xl border border-indigo-400/50"
+                            >
+                              {activeDragBadge.label}
+                            </div>
+                          )}
+
                         {/* Magnetic Neighbor Edge Snap Guide Line */}
                         {resizeDraft?.moved &&
                           resizeDraft.snappedEdgeMs !== null &&
@@ -2029,7 +2605,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                               style={{
                                 top: `${((resizeDraft.snappedEdgeMs - col.dayStartMs) / 3_600_000) * pxPerHour}px`,
                               }}
-                              className="absolute inset-x-0 z-40 pointer-events-none -translate-y-1/2 flex items-center"
+                              className="absolute inset-x-0 z-[28] pointer-events-none -translate-y-1/2 flex items-center"
                             >
                               <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9.5px] font-mono font-bold leading-none tabular-nums shadow-sm shrink-0">
                                 {formatIsoToHHMM(new Date(resizeDraft.snappedEdgeMs).toISOString())}
@@ -2060,7 +2636,8 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
 
                           const entryCatKey = block.entry.categoryId ?? '__uncat__';
                           const isFilteredOut = Boolean(
-                            filterCatKey && filterCatKey !== entryCatKey
+                            (filterCatKey && filterCatKey !== entryCatKey) ||
+                              (filterFocusOnly && blockKind !== 'focus')
                           );
 
                           const boxHeight = Math.max(19, block.visualHeightPx - 1);
@@ -2075,6 +2652,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                             <div
                               key={block.sliceId}
                               data-cal-block="true"
+                              data-entry-id={block.entry.id}
                               onPointerDown={(ev) => {
                                 if (ev.pointerType === 'touch') return;
                                 if (ev.button !== 0 || block.isLive || isLiveTimer) return;
@@ -2167,10 +2745,10 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                   ? 'rounded-t-lg rounded-b-xs'
                                   : 'rounded-lg',
                                 isFilteredOut && 'opacity-20 saturate-50',
-                                isSelected && 'cal-block-selected z-30 shadow-md opacity-100',
+                                isSelected && 'cal-block-selected z-[25] shadow-md opacity-100',
                                 isActiveDrag &&
-                                  'cal-block-selected z-30 shadow-xl opacity-95 cursor-grabbing',
-                                !isSelected && !isActiveDrag && 'hover:z-20'
+                                  'cal-block-selected z-[25] shadow-xl opacity-95 cursor-grabbing',
+                                !isSelected && !isActiveDrag && 'hover:z-[15]'
                               )}
                             >
                               {/* Top Resize Handle */}
@@ -2180,6 +2758,13 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                   onPointerDown={(ev) => {
                                     ev.stopPropagation();
                                     setHoverCard(null);
+                                    if (
+                                      ev.pointerType === 'touch' &&
+                                      typeof navigator !== 'undefined' &&
+                                      typeof navigator.vibrate === 'function'
+                                    ) {
+                                      navigator.vibrate(12);
+                                    }
                                     const sMs = new Date(block.entry.startedAt).getTime();
                                     const eMs = block.entry.endedAt
                                       ? new Date(block.entry.endedAt).getTime()
@@ -2377,6 +2962,13 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
                                   onPointerDown={(ev) => {
                                     ev.stopPropagation();
                                     setHoverCard(null);
+                                    if (
+                                      ev.pointerType === 'touch' &&
+                                      typeof navigator !== 'undefined' &&
+                                      typeof navigator.vibrate === 'function'
+                                    ) {
+                                      navigator.vibrate(12);
+                                    }
                                     const sMs = new Date(block.entry.startedAt).getTime();
                                     const eMs = block.entry.endedAt
                                       ? new Date(block.entry.endedAt).getTime()
@@ -2410,8 +3002,26 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        {/* Desktop Right-Side Docked Block Inspector (xl+, fine pointer, non-split) */}
+        {showInspector && (
+          <aside className="hidden xl:flex xl:flex-col w-[324px] shrink-0 min-h-0 overflow-y-auto custom-scrollbar gap-2">
+            {selectedBlock && activeEditEntry && editForm
+              ? renderEditBlockForm('inspector')
+              : renderCreateBlockForm('inspector')}
+            {selectedBlock && activeEditEntry && !isLiveTimerLedgerEntry(activeEditEntry) && (
+              <div className="px-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] font-mono text-slate-500">
+                <span>↑/↓ block</span>
+                <span>·</span>
+                <span>Alt+↑/↓ ±15m</span>
+                <span>·</span>
+                <span>Del delete</span>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
 
       {/* Rich Floating Hover Tooltip (portal, never clipped by scroll container) */}
       {hoverCard &&
@@ -2706,174 +3316,63 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
           );
         })()}
 
-      {/* Block Edit Popover */}
-      {selectedBlock && activeEditEntry && editForm && (
-        <PopoverPortal
-          anchorElement={selectedBlock.anchor}
-          onRequestClose={() => {
-            setSelectedBlock(null);
-            setEditForm(null);
-          }}
-          preferPlacement="below"
-          showArrow={false}
-        >
-          <LedgerBlockForm
-            kind="edit"
-            subtitle={format(parseISO(activeEditEntry.settlementDate), 'EEE, MMM d')}
-            value={editForm}
-            onChange={(patch) => setEditForm((prev) => (prev ? { ...prev, ...patch } : prev))}
-            categories={categories}
-            tags={tags}
-            dungeons={dungeons}
-            majorDungeons={majorDungeons}
-            timePerRoom={timePerRoom}
-            bindingAllowed={isLedgerEntryBindingAllowed(
-              {
-                ...activeEditEntry,
-                ...buildLedgerEntryKindPatch(activeEditEntry, editForm.entryKind),
-                categoryId: editForm.categoryId,
-              },
-              categories
-            )}
-            liveEndOriginal={!activeEditEntry.endedAt}
-            submitLabel="Save"
-            onSubmit={handleSaveBlockEdits}
-            onCreateTag={onCreateTag}
-            onClose={() => {
-              setSelectedBlock(null);
-              setEditForm(null);
-            }}
-            leftActions={
-              <>
-                {onResumeEntry && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const boundName = activeEditEntry.dungeonId
-                        ? dungeonNameMap.get(activeEditEntry.dungeonId)
-                        : undefined;
-                      onResumeEntry({
-                        event: boundName || activeEditEntry.event,
-                        categoryId: activeEditEntry.categoryId,
-                        tagId: activeEditEntry.tagId,
-                        dungeonId: activeEditEntry.dungeonId,
-                      });
-                      setSelectedBlock(null);
-                      setEditForm(null);
-                    }}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                    title="Continue in Stopwatch"
-                    aria-label="Continue in Stopwatch"
-                  >
-                    <Play size={14} />
-                  </button>
-                )}
-                {onLocateEntryInList && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLocateEntryInList(activeEditEntry.settlementDate, activeEditEntry.id);
-                      setSelectedBlock(null);
-                      setEditForm(null);
-                    }}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                    title="Locate in List"
-                    aria-label="Locate in List"
-                  >
-                    <List size={14} />
-                  </button>
-                )}
-                {isTouchOrCompact && onDuplicateEntry && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDuplicateEntry(activeEditEntry.id);
-                      setSelectedBlock(null);
-                      setEditForm(null);
-                    }}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                    title="Duplicate after"
-                    aria-label="Duplicate after"
-                  >
-                    <Copy size={14} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSplitEntry(activeEditEntry);
-                    setSelectedBlock(null);
-                    setEditForm(null);
-                  }}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-amber-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                  title="Split interval"
-                  aria-label="Split interval"
+      {/* Block Edit: Bottom Sheet (touch/compact) or PopoverPortal (lg..xl non-touch / splitMode) */}
+      {selectedBlock && activeEditEntry && editForm && !useDockedInspector &&
+        (isTouchOrCompact
+          ? createPortal(
+              <div
+                className="fixed inset-0 z-[10020] flex flex-col justify-end bg-slate-950/60 backdrop-blur-[2px]"
+                onClick={closeEditForm}
+              >
+                <div
+                  className="w-full max-w-lg mx-auto max-h-[85dvh] overflow-y-auto custom-scrollbar rounded-t-3xl bg-slate-900 border-t border-slate-800 shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  <Scissors size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteEntry(activeEditEntry.id);
-                    setSelectedBlock(null);
-                    setEditForm(null);
-                  }}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-slate-800/70 transition-colors cursor-pointer"
-                  title="Delete entry"
-                  aria-label="Delete entry"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </>
-            }
-          />
-        </PopoverPortal>
-      )}
+                  <div className="w-10 h-1 rounded-full bg-slate-700 mx-auto mt-2.5 mb-1.5" />
+                  {renderEditBlockForm('sheet')}
+                </div>
+              </div>,
+              document.body
+            )
+          : (
+              <PopoverPortal
+                anchorElement={selectedBlock.anchor}
+                onRequestClose={closeEditForm}
+                preferPlacement="below"
+                showArrow={false}
+              >
+                {renderEditBlockForm('popover')}
+              </PopoverPortal>
+            ))}
 
-      {/* New Calendar Block Creation Popover */}
-      {createDraft && createForm && (
-        <PopoverPortal
-          anchorElement={createDraft.anchorEl}
-          onRequestClose={() => {
-            setCreateDraft(null);
-            setCreateForm(null);
-          }}
-          preferPlacement="below"
-          showArrow={false}
-        >
-          <LedgerBlockForm
-            kind="create"
-            subtitle={format(parseISO(createDraft.dayStr), 'EEE, MMM d')}
-            value={createForm}
-            onChange={(patch) => setCreateForm((prev) => (prev ? { ...prev, ...patch } : prev))}
-            categories={categories}
-            tags={tags}
-            dungeons={dungeons}
-            majorDungeons={majorDungeons}
-            timePerRoom={timePerRoom}
-            bindingAllowed={isLedgerEntryBindingAllowed(
-              {
-                ...buildLedgerEntryKindPatch(
-                  { source: 'point', isPause: undefined, dungeonId: undefined },
-                  createForm.entryKind
-                ),
-                categoryId: createForm.categoryId,
-              },
-              categories
-            )}
-            autoCategoryHint
-            autoFocusTitle
-            submitLabel="Add Block"
-            submitDisabled={!createForm.event.trim() && !createForm.dungeonId}
-            onSubmit={handleConfirmCreateBlock}
-            onCreateTag={onCreateTag}
-            onClose={() => {
-              setCreateDraft(null);
-              setCreateForm(null);
-            }}
-          />
-        </PopoverPortal>
-      )}
+      {/* New Calendar Block Creation: Bottom Sheet (touch/compact) or PopoverPortal (lg..xl non-touch / splitMode) */}
+      {createDraft && createForm && !useDockedInspector &&
+        (isTouchOrCompact
+          ? createPortal(
+              <div
+                className="fixed inset-0 z-[10020] flex flex-col justify-end bg-slate-950/60 backdrop-blur-[2px]"
+                onClick={closeCreateForm}
+              >
+                <div
+                  className="w-full max-w-lg mx-auto max-h-[85dvh] overflow-y-auto custom-scrollbar rounded-t-3xl bg-slate-900 border-t border-slate-800 shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="w-10 h-1 rounded-full bg-slate-700 mx-auto mt-2.5 mb-1.5" />
+                  {renderCreateBlockForm('sheet')}
+                </div>
+              </div>,
+              document.body
+            )
+          : (
+              <PopoverPortal
+                anchorElement={createDraft.anchorEl}
+                onRequestClose={closeCreateForm}
+                preferPlacement="below"
+                showArrow={false}
+              >
+                {renderCreateBlockForm('popover')}
+              </PopoverPortal>
+            ))}
     </div>
   );
 };
