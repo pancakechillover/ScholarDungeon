@@ -900,7 +900,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-10 h-10 rounded-2xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+                className="w-10 h-10 rounded-xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
                 aria-label="Close"
               >
                 <X size={20} />
@@ -915,7 +915,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                 {/* Left Column: Mode, Objective, Time/Schedule & Duration */}
                 <div className="flex flex-col gap-3 min-h-0 lg:h-full">
                   {/* Mode Switcher */}
-                  <div className="bg-slate-800/20 rounded-2xl p-1 border border-slate-700/30 grid grid-cols-2 gap-1 shrink-0">
+                  <div className="bg-slate-800/20 rounded-xl p-1 border border-slate-700/30 grid grid-cols-2 gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => setBackfillMode('single')}
@@ -943,7 +943,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                   </div>
 
                   {/* Objective & Time/Schedule Card */}
-                  <div className="bg-slate-800/20 rounded-2xl p-4 border border-slate-700/30 space-y-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
+                  <div className="bg-slate-800/20 rounded-xl p-4 border border-slate-700/30 space-y-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
                     {/* Objective */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
@@ -1220,7 +1220,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                   </div>
 
                   {/* Duration & Distractions Card */}
-                  <div className="bg-slate-800/20 rounded-2xl p-4 border border-slate-700/30 space-y-3 shrink-0">
+                  <div className="bg-slate-800/20 rounded-xl p-4 border border-slate-700/30 space-y-3 shrink-0">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-300">Duration Preset</span>
                       <div className="flex items-center gap-1.5">
@@ -1403,7 +1403,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                 <div className="flex flex-col gap-3 min-h-0 lg:h-full">
                   {/* Single Mode Study Note Card (Top of Right Column) */}
                   {backfillMode === 'single' && (
-                    <div className="bg-slate-800/20 rounded-2xl p-4 border border-slate-700/30 flex flex-col gap-2 lg:flex-1 lg:min-h-0">
+                    <div className="bg-slate-800/20 rounded-xl p-4 border border-slate-700/30 flex flex-col gap-2 lg:flex-1 lg:min-h-0">
                       <div className="flex items-center justify-between shrink-0">
                         <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
                           <FileText size={14} className="text-indigo-400" />
@@ -1416,7 +1416,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                         onChange={(e) => setSingleNote(e.target.value)}
                         placeholder="What did you work on?"
                         rows={4}
-                        className="w-full flex-1 min-h-[96px] bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-sm text-slate-200 focus:border-indigo-500 outline-none resize-none placeholder:text-slate-600 leading-relaxed"
+                        className="w-full flex-1 min-h-[96px] bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-sm text-slate-200 focus:border-indigo-500 outline-none resize-none placeholder:text-slate-500 leading-relaxed"
                       />
                     </div>
                   )}
@@ -1424,7 +1424,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                   {/* Compact Live Preview */}
                   <div
                     className={cn(
-                      'bg-slate-800/20 rounded-2xl p-4 border border-slate-700/30 flex flex-col gap-2.5',
+                      'bg-slate-800/20 rounded-xl p-4 border border-slate-700/30 flex flex-col gap-2.5',
                       backfillMode === 'series' ? 'lg:flex-1 lg:min-h-0' : 'shrink-0'
                     )}
                   >
@@ -1545,7 +1545,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                   </div>
 
                   {/* Optional Location Selector */}
-                  <div className="rounded-2xl px-4 py-3 border border-slate-700/30 bg-slate-800/20 space-y-2 shrink-0">
+                  <div className="rounded-xl px-4 py-3 border border-slate-700/30 bg-slate-800/20 space-y-2 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
                         <MapPin size={13} className="text-indigo-400" />
@@ -1595,7 +1595,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                     type="button"
                     onClick={() => setGrantRewards((prev) => !prev)}
                     className={cn(
-                      'w-full rounded-2xl px-4 py-3 border text-left flex items-center justify-between gap-3 transition-all shrink-0',
+                      'w-full rounded-xl px-4 py-3 border text-left flex items-center justify-between gap-3 transition-all shrink-0',
                       grantRewards
                         ? 'bg-indigo-500/10 border-indigo-500/40'
                         : 'bg-slate-800/20 border-slate-700/30 hover:border-slate-700'
@@ -1635,7 +1635,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                         : activeSeriesSlots.length === 0
                     }
                     className={cn(
-                      'w-full py-3.5 rounded-2xl font-black uppercase tracking-widest text-sm transition-all flex items-center justify-center gap-2 shrink-0',
+                      'w-full py-3.5 rounded-xl font-black uppercase tracking-widest text-sm transition-all flex items-center justify-center gap-2 shrink-0',
                       (backfillMode === 'single'
                         ? !isSingleRangeInvalid && singleStartInput && singleEndInput
                         : activeSeriesSlots.length > 0)
@@ -1659,7 +1659,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
               <div className="max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch lg:h-full min-h-0">
                 {/* ---------- Left: Source ---------- */}
                 <div className="flex flex-col gap-2.5 min-h-0 lg:h-full">
-                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 p-3 flex flex-col gap-2 flex-1 min-h-0">
+                  <div className="bg-slate-800/20 rounded-xl border border-slate-700/30 p-3 flex flex-col gap-2 flex-1 min-h-0">
                     <div className="flex items-center justify-between gap-2 shrink-0">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
                         <ClipboardPaste size={12} className="text-indigo-400" />
@@ -1742,7 +1742,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                       }}
                       placeholder={'Paste rows from Excel, a CSV, or a Markdown table.\n\n日期\t开始\t结束\t时长\t目标\t分心\n2026-12-01\t09:00\t09:45\t\tDeep Work\t\n2026-12-01\t10:00\t\t25m\t\tinternal'}
                       spellCheck={false}
-                      className="w-full flex-1 min-h-[150px] resize-none bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-[11px] leading-relaxed font-mono text-slate-200 outline-none focus:border-indigo-500 placeholder:text-slate-600"
+                      className="w-full flex-1 min-h-[150px] resize-none bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-[11px] leading-relaxed font-mono text-slate-200 outline-none focus:border-indigo-500 placeholder:text-slate-500"
                     />
 
                     <div className="flex items-center justify-between gap-2 text-[10px] shrink-0">
@@ -1752,7 +1752,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                             <CheckCircle2 size={11} className="text-indigo-400 shrink-0" />
                             <span className="text-slate-400 font-bold uppercase">{importResult.format}</span>
                             <span>· {importResult.sourceColumns.length} columns · {importRows.length} rows</span>
-                            {importFileName && <span className="text-slate-600 truncate">· {importFileName}</span>}
+                            {importFileName && <span className="text-slate-500 truncate">· {importFileName}</span>}
                           </>
                         ) : (
                           <span>Nothing pasted yet</span>
@@ -1762,7 +1762,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                   </div>
 
                   {/* Column mapping (collapsed by default) */}
-                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 p-3 shrink-0">
+                  <div className="bg-slate-800/20 rounded-xl border border-slate-700/30 p-3 shrink-0">
                     <button
                       type="button"
                       onClick={() => setImportShowMap((v) => !v)}
@@ -1772,7 +1772,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                         <ChevronRight size={12} className={cn('transition-transform', importShowMap && 'rotate-90')} />
                         Column mapping
                       </span>
-                      <span className="text-slate-600 normal-case tracking-normal font-medium">
+                      <span className="text-slate-500 normal-case tracking-normal font-medium">
                         {isMapEmpty(importResult.map)
                           ? 'map columns manually'
                           : importResult.hasHeader
@@ -1832,11 +1832,11 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                               <span className="min-w-0 flex-1 truncate text-slate-500" title={col.aliases}>
                                 {col.aliases}
                               </span>
-                              <span className="shrink-0 text-slate-600">{col.note || '—'}</span>
+                              <span className="shrink-0 text-slate-500">{col.note || '—'}</span>
                             </div>
                           ))}
                         </div>
-                        <p className="mt-1.5 text-[9px] leading-tight text-slate-600">
+                        <p className="mt-1.5 text-[9px] leading-tight text-slate-500">
                           Time-log sheets work as-is: 事件 becomes the note, 分类 becomes tags.
                         </p>
                       </div>
@@ -1844,7 +1844,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                   </div>
 
                   {/* Defaults */}
-                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 p-3 flex items-center gap-3 shrink-0">
+                  <div className="bg-slate-800/20 rounded-xl border border-slate-700/30 p-3 flex items-center gap-3 shrink-0">
                     <div className="flex flex-col gap-0.5 shrink-0 w-[124px]">
                       <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Default date</span>
                       <DatePicker
@@ -1871,7 +1871,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
 
                 {/* ---------- Right: Preview ---------- */}
                 <div className="flex flex-col gap-2.5 min-h-0 lg:h-full">
-                  <div className="bg-slate-800/20 rounded-2xl border border-slate-700/30 flex flex-col flex-1 min-h-0 overflow-hidden">
+                  <div className="bg-slate-800/20 rounded-xl border border-slate-700/30 flex flex-col flex-1 min-h-0 overflow-hidden">
                     <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 shrink-0">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Preview</span>
                       {importRows.length > 0 && (
@@ -1896,7 +1896,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
 
                     <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
                       {importRows.length === 0 ? (
-                        <div className="h-full flex flex-col items-center justify-center gap-1.5 text-slate-600 py-10 px-4 text-center">
+                        <div className="h-full flex flex-col items-center justify-center gap-1.5 text-slate-500 py-10 px-4 text-center">
                           <ClipboardPaste size={22} />
                           {importText.trim() ? (
                             <>
@@ -1935,7 +1935,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                                 onClick={() => updateImportRow(row.key, { selected: !row.selected })}
                                 className={cn(
                                   'shrink-0 transition-colors',
-                                  row.selected ? 'text-indigo-400' : 'text-slate-600 hover:text-slate-400'
+                                  row.selected ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-400'
                                 )}
                                 aria-label={row.selected ? 'Skip this row' : 'Include this row'}
                               >
@@ -2031,7 +2031,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                           'shrink-0 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider transition-colors',
                           importSelected.length > 0
                             ? 'bg-indigo-600 text-white hover:bg-indigo-500'
-                            : 'bg-slate-800 text-slate-600 cursor-not-allowed'
+                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                         )}
                       >
                         {importSelected.length > 0
@@ -2049,7 +2049,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
           {activeTab === 'manage' && (
             <div className="flex-1 min-h-0 flex flex-col p-4 sm:p-6 lg:px-8 space-y-4 overflow-hidden max-w-6xl w-full mx-auto">
               {/* Filter Bar */}
-              <div className="bg-slate-800/20 rounded-2xl p-4 border border-slate-700/30 space-y-3 shrink-0">
+              <div className="bg-slate-800/20 rounded-xl p-4 border border-slate-700/30 space-y-3 shrink-0">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                   {/* Search */}
                   <div className="relative md:col-span-5">
@@ -2059,7 +2059,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search objectives or notes..."
-                      className="w-full bg-slate-950/70 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                      className="w-full bg-slate-950/70 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
 
@@ -2215,7 +2215,7 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
 
               {/* Sticky Batch Action Bar when >=1 selected */}
               {selectedStats.count > 0 && (
-                <div className="p-3.5 bg-indigo-500/10 border border-indigo-500/30 rounded-2xl shrink-0 space-y-3">
+                <div className="p-3.5 bg-indigo-500/10 border border-indigo-500/30 rounded-xl shrink-0 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5">
                       <span className="w-2 h-2 rounded-full bg-indigo-400" />

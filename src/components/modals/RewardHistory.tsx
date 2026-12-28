@@ -140,7 +140,7 @@ useMemo(() => {
   if (activeTab === 'menu') {
     if (embedded) {
       return (
-        <div className="bg-slate-900/50 border border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-800/60">
+        <div className="bg-slate-900/50 border border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-800/60">
           <button
             onClick={() => setTabAndSave('all')}
             className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-slate-800/40 transition-colors text-left group"
@@ -152,7 +152,7 @@ useMemo(() => {
               <div className="text-[13px] font-semibold text-slate-100 truncate">All Rewards</div>
               <div className="text-[11px] text-slate-500 truncate">Complete history of all acquisitions.</div>
             </div>
-            <ChevronRight size={15} className="text-slate-600 group-hover:text-slate-400 shrink-0" />
+            <ChevronRight size={15} className="text-slate-500 group-hover:text-slate-400 shrink-0" />
           </button>
 
           <button
@@ -166,7 +166,7 @@ useMemo(() => {
               <div className="text-[13px] font-semibold text-slate-100 truncate">Economy Log</div>
               <div className="text-[11px] text-slate-500 truncate">Transaction history of Gold and XP.</div>
             </div>
-            <ChevronRight size={15} className="text-slate-600 group-hover:text-slate-400 shrink-0" />
+            <ChevronRight size={15} className="text-slate-500 group-hover:text-slate-400 shrink-0" />
           </button>
 
           <button
@@ -180,7 +180,7 @@ useMemo(() => {
               <div className="text-[13px] font-semibold text-slate-100 truncate">Item Inventory</div>
               <div className="text-[11px] text-slate-500 truncate">Manage consumable items and medals.</div>
             </div>
-            <ChevronRight size={15} className="text-slate-600 group-hover:text-slate-400 shrink-0" />
+            <ChevronRight size={15} className="text-slate-500 group-hover:text-slate-400 shrink-0" />
           </button>
         </div>
       );
@@ -194,8 +194,8 @@ useMemo(() => {
           icon={History}
         />
         <div className="grid grid-cols-1 gap-4 max-w-3xl">
-          <button onClick={() => setTabAndSave('all')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-3xl border border-slate-800 hover:border-indigo-500 transition-all text-left group">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 text-indigo-400 group-hover:scale-110 transition-transform shrink-0">
+          <button onClick={() => setTabAndSave('all')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-xl border border-slate-800 hover:border-indigo-500 transition-all text-left group">
+            <div className="w-12 h-12 rounded-xl bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20 text-indigo-400 group-hover:scale-110 transition-transform shrink-0">
               <History size={24} />
             </div>
             <div>
@@ -207,8 +207,8 @@ useMemo(() => {
             </div>
           </button>
 
-          <button onClick={() => setTabAndSave('economy')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-3xl border border-slate-800 hover:border-emerald-500 transition-all text-left group">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 text-emerald-400 group-hover:scale-110 transition-transform shrink-0">
+          <button onClick={() => setTabAndSave('economy')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-xl border border-slate-800 hover:border-emerald-500 transition-all text-left group">
+            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 text-emerald-400 group-hover:scale-110 transition-transform shrink-0">
               <Coins size={24} />
             </div>
             <div>
@@ -220,8 +220,8 @@ useMemo(() => {
             </div>
           </button>
 
-          <button onClick={() => setTabAndSave('inventory')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-3xl border border-slate-800 hover:border-blue-500 transition-all text-left group">
-            <div className="w-12 h-12 rounded-2xl bg-blue-500/10 flex items-center justify-center border border-blue-500/20 text-blue-400 group-hover:scale-110 transition-transform shrink-0">
+          <button onClick={() => setTabAndSave('inventory')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-xl border border-slate-800 hover:border-blue-500 transition-all text-left group">
+            <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center border border-blue-500/20 text-blue-400 group-hover:scale-110 transition-transform shrink-0">
               <Package size={24} />
             </div>
             <div>
@@ -238,7 +238,7 @@ useMemo(() => {
   }
 
   return (
-    <div className="w-full space-y-6 sm:space-y-8">
+    <div className="w-full space-y-4">
       {embedded ? (
         <div className="pb-2">
           <div className="flex items-center justify-between gap-3">
@@ -310,7 +310,7 @@ useMemo(() => {
       {/* Tabs & Search */}
       <div className="flex flex-col lg:flex-row gap-4 max-w-full">
         {activeTab === 'all' && (
-          <div className="flex p-1 bg-slate-900 rounded-2xl border border-slate-800 w-full lg:w-fit overflow-x-auto flex-nowrap shrink-0 snap-x">
+          <div className="flex p-1 bg-slate-900 rounded-xl border border-slate-800 w-full lg:w-fit overflow-x-auto flex-nowrap shrink-0 snap-x">
             <button
               onClick={() => setTabAndSave('all')}
               className={cn(
@@ -350,13 +350,13 @@ useMemo(() => {
                 placeholder="Search rewards..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-2xl pl-12 pr-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all"
+                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-12 pr-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all"
               />
             </div>
             <button
               onClick={() => setShowFilters(!showFilters)}
               className={cn(
-                "px-4 rounded-2xl border transition-all flex items-center gap-2",
+                "px-4 rounded-xl border transition-all flex items-center gap-2",
                 showFilters ? "bg-indigo-600 border-indigo-500 text-white" : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
               )}
             >
@@ -376,7 +376,7 @@ useMemo(() => {
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-slate-900/30 rounded-3xl border border-slate-800/50">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-slate-900/30 rounded-xl border border-slate-800/50">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
                   <Calendar size={12} /> Time Range
@@ -461,7 +461,7 @@ useMemo(() => {
           <InventoryTab appState={appState} history={history} consumeInventoryItem={consumeInventoryItem} />
         </motion.div>
       ) : (
-        <div className="bg-slate-900 rounded-3xl border border-slate-800 overflow-hidden">
+        <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse">
             <thead>
@@ -577,7 +577,7 @@ useMemo(() => {
                           )}
                         </div>
                       ) : (
-                        <div className="text-center text-[10px] text-slate-600 italic pr-1">No Session</div>
+                        <div className="text-center text-[10px] text-slate-500 italic pr-1">No Session</div>
                       )}
                     </td>
                     <td className="px-6 py-4 hidden sm:table-cell">

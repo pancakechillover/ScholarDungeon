@@ -154,7 +154,7 @@ export const StatsWeeklySection: React.FC<StatsWeeklySectionProps> = ({
   };
 
   return (
-    <div id="weekly-activity-section" className="bg-slate-900 p-4 sm:p-6 rounded-3xl border border-slate-800 flex flex-col space-y-6">
+    <div id="weekly-activity-section" className="bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-800 flex flex-col space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800/50 pb-4">
         <div className="flex items-center gap-2">
           <CalendarDays className="text-indigo-400" size={20} />

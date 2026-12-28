@@ -729,7 +729,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const dayRibbonSegments = useMemo(() => {
     if (dayEntries.length === 0) return [];
     const [y, m, d] = selectedDate.split('-').map(Number);
-    const midnightMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+    const dayStartMs = new Date(y, m - 1, d, dayStartHour, 0, 0, 0).getTime();
 
     const segments: Array<{
       id: string;
@@ -747,9 +747,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       const sMs = new Date(e.startedAt).getTime();
       const mins = getEntryDurationMinutes(e, effectiveNowMs, state.timeSettings);
       if (mins <= 0) continue;
-      let offsetMin = (sMs - midnightMs) / 60_000;
-      while (offsetMin < 0) offsetMin += 1440;
-      if (offsetMin >= 1440) offsetMin = offsetMin % 1440;
+      const rawStart = (sMs - dayStartMs) / 60_000;
+      const rawEnd = rawStart + mins;
+      const visStart = Math.max(0, rawStart);
+      const visEnd = Math.min(1440, rawEnd);
+      if (visEnd <= visStart) continue;
 
       const cat = e.categoryId ? catMap.get(e.categoryId) : undefined;
       const hex = getCalendarTone(cat?.color).bar;
@@ -761,11 +763,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       const eventName = boundName || e.event;
       const catName = cat ? cat.name : 'Uncategorized';
 
-      const firstPart = Math.min(mins, 1440 - offsetMin);
       segments.push({
         id: e.id,
-        leftPct: (offsetMin / 1440) * 100,
-        widthPct: Math.max(0.45, (firstPart / 1440) * 100),
+        leftPct: (visStart / 1440) * 100,
+        widthPct: Math.max(0.45, ((visEnd - visStart) / 1440) * 100),
         hex,
         dimmed,
         span,
@@ -773,25 +774,33 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         mins,
         catName,
       });
-
-      const overflow = Math.min(mins - firstPart, 1440);
-      if (overflow > 0.5) {
-        segments.push({
-          id: `${e.id}__wrap`,
-          leftPct: 0,
-          widthPct: Math.max(0.45, (overflow / 1440) * 100),
-          hex,
-          dimmed,
-          span,
-          event: eventName,
-          mins,
-          catName,
-        });
-      }
     }
 
     return segments;
-  }, [dayEntries, selectedDate, catMap, dungeonNameMap, listFilterCat, state.timeSettings, effectiveNowMs]);
+  }, [dayEntries, selectedDate, dayStartHour, catMap, dungeonNameMap, listFilterCat, state.timeSettings, effectiveNowMs]);
+
+  const ribbonTicks = useMemo(() => {
+    const fmt = (offsetH: number) => {
+      const totalH = dayStartHour + offsetH;
+      if (dayStartHour === 0 && offsetH === 24) return '24:00';
+      const hh = String(totalH % 24).padStart(2, '0');
+      return totalH >= 24 ? `${hh}:00+1` : `${hh}:00`;
+    };
+    return [0, 6, 12, 18, 24].map(fmt);
+  }, [dayStartHour]);
+
+  const ribbonMidnightPct = dayStartHour > 0 ? ((24 - dayStartHour) / 24) * 100 : null;
+  const newTimeIsNextDay = useMemo(() => {
+    const ts = state.timeSettings;
+    if (!ts || !(ts.night.start > ts.night.end)) return false;
+    const trimmed = newTimeInput.trim();
+    if (!trimmed) return false;
+    const head = trimmed.split(/\s*[-–—~]\s*/)[0];
+    const parsed = parseClockInput(head);
+    if (!parsed) return false;
+    const h = Number(parsed.split(':')[0]);
+    return Number.isFinite(h) && h < ts.night.end;
+  }, [newTimeInput, state.timeSettings]);
 
   const showToast = (msg: string) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -1982,8 +1991,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       className={cn(
         'w-full sd-page-pad',
         wantsViewportLock
-          ? 'pb-28 md:pb-2 md:flex-1 md:min-h-0 flex flex-col gap-2'
-          : 'pb-28 md:pb-10 space-y-3'
+          ? 'pb-2 md:pb-2 md:flex-1 md:min-h-0 flex flex-col gap-2'
+          : 'space-y-4'
       )}
     >
       <div className={cn(wantsViewportLock && 'shrink-0')}>
@@ -2368,6 +2377,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-bold uppercase tracking-wider text-slate-400">
                   24h Timeline
+                  {dayStartHour > 0 && (
+                    <span className="ml-1.5 font-mono font-semibold text-slate-500 normal-case">
+                      {ribbonTicks[0]}–{ribbonTicks[4]}
+                    </span>
+                  )}
                 </span>
                 {hoveredRibbonSeg ? (
                   <span className="font-semibold text-slate-200 tabular-nums">
@@ -2387,6 +2401,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     className="absolute top-0 bottom-0 w-px bg-slate-700/40 pointer-events-none"
                   />
                 ))}
+                {ribbonMidnightPct !== null && (
+                  <div
+                    style={{ left: `${ribbonMidnightPct}%` }}
+                    className="absolute top-0 bottom-0 border-l border-dashed border-indigo-400/50 pointer-events-none"
+                    title="00:00 midnight"
+                  />
+                )}
                 {dayRibbonSegments.map((seg) => (
                   <button
                     key={seg.id}
@@ -2420,11 +2441,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 ))}
               </div>
               <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                <span>00:00</span>
-                <span>06:00</span>
-                <span>12:00</span>
-                <span>18:00</span>
-                <span>24:00</span>
+                {ribbonTicks.map((tick) => (
+                  <span key={tick}>{tick}</span>
+                ))}
               </div>
             </div>
 
@@ -3120,41 +3139,54 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             {/* Minimal Bottom Quick-Add Bar */}
             <div className="p-3.5 sm:px-6 bg-slate-950/40 border-t border-slate-800 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={newTimeInputRef}
-                  type="text"
-                  value={newTimeInput}
-                  onChange={(e) => setNewTimeInput(e.target.value)}
-                  onBlur={() => {
-                    const parsed = parseTimeOrRangeInput(newTimeInput);
-                    if (parsed?.kind === 'range') {
-                      setNewTimeInput(`${parsed.start}-${parsed.end}`);
-                    } else if (parsed?.kind === 'point') {
-                      setNewTimeInput(parsed.start);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing) return;
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
+                <div className="relative shrink-0">
+                  <input
+                    ref={newTimeInputRef}
+                    type="text"
+                    value={newTimeInput}
+                    onChange={(e) => setNewTimeInput(e.target.value)}
+                    onBlur={() => {
                       const parsed = parseTimeOrRangeInput(newTimeInput);
                       if (parsed?.kind === 'range') {
                         setNewTimeInput(`${parsed.start}-${parsed.end}`);
                       } else if (parsed?.kind === 'point') {
                         setNewTimeInput(parsed.start);
                       }
-                      if (newEventInput.trim() || newExpeditionId) {
-                        handleAddPoint({ continueKeyboardFlow: true });
-                      } else {
-                        newEventInputRef.current?.focus();
-                        newEventInputRef.current?.select();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const parsed = parseTimeOrRangeInput(newTimeInput);
+                        if (parsed?.kind === 'range') {
+                          setNewTimeInput(`${parsed.start}-${parsed.end}`);
+                        } else if (parsed?.kind === 'point') {
+                          setNewTimeInput(parsed.start);
+                        }
+                        if (newEventInput.trim() || newExpeditionId) {
+                          handleAddPoint({ continueKeyboardFlow: true });
+                        } else {
+                          newEventInputRef.current?.focus();
+                          newEventInputRef.current?.select();
+                        }
                       }
-                    }
-                  }}
-                  placeholder="HH:mm"
-                  className="w-24 bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-2 text-xs font-mono font-bold text-slate-100 text-center focus:outline-none focus:border-indigo-500"
-                  title="Start time point (e.g. 14:20 or 1420) or interval (14:20-15:10). Press Enter to jump to activity."
-                />
+                    }}
+                    placeholder="HH:mm"
+                    className={cn(
+                      "w-24 bg-slate-900 border border-slate-700/80 rounded-lg py-2 text-xs font-mono font-bold text-slate-100 text-center focus:outline-none focus:border-indigo-500",
+                      newTimeIsNextDay ? "pl-2 pr-6" : "px-2.5"
+                    )}
+                    title={`Start time point (e.g. 14:20 or 1420) or interval (14:20-15:10).${dayStartHour > 0 ? ` Times before ${String(dayStartHour).padStart(2, '0')}:00 count as next day (+1).` : ''} Press Enter to jump to activity.`}
+                  />
+                  {newTimeIsNextDay && (
+                    <span
+                      className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] font-mono font-bold text-indigo-400"
+                      title="Next calendar day within the current settlement day"
+                    >
+                      +1
+                    </span>
+                  )}
+                </div>
                 <input
                   ref={newEventInputRef}
                   type="text"

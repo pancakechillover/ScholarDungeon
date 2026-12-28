@@ -580,7 +580,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
       {loading && lobbyTeams.length === 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-hidden="true">
           {[0, 1].map((i) => (
-            <div key={i} className="bg-slate-950 p-4 rounded-2xl border border-slate-800 animate-pulse">
+            <div key={i} className="bg-slate-950 p-4 rounded-xl border border-slate-800 animate-pulse">
               <div className="h-5 w-1/3 bg-slate-800 rounded mb-3" />
               <div className="h-3 w-4/5 bg-slate-800/80 rounded mb-2" />
               <div className="h-3 w-2/5 bg-slate-800/60 rounded" />
@@ -588,13 +588,13 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
           ))}
         </div>
       ) : lobbyTeams.length === 0 ? (
-        <div className="text-center p-8 border border-dashed border-slate-700/50 rounded-2xl text-slate-500">
+        <div className="text-center p-8 border border-dashed border-slate-700/50 rounded-xl text-slate-500">
           No public guilds available. Be the first to create one!
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {lobbyTeams.map(t => (
-            <div key={t.id} className="bg-slate-950 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between group hover:border-indigo-500/30 transition-colors">
+            <div key={t.id} className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col justify-between group hover:border-indigo-500/30 transition-colors">
               <div>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-xl inline-flex">{renderGuildIcon(t.avatar, 20)}</span>
@@ -627,7 +627,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
     // We can just try to vote, backend will block if already voted. Actually we can check UI if we want.
     // For simplicity, just show the banner.
     return (
-      <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 mb-6 flex flex-col sm:flex-row gap-4 justify-between items-center">
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 mb-6 flex flex-col sm:flex-row gap-4 justify-between items-center">
         <div>
           <h4 className="text-amber-400 font-bold text-sm flex items-center gap-2 mb-1">
             <AlertCircle size={16} /> Pending Team Goal Change
@@ -653,8 +653,8 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
       <div className="flex items-center justify-center h-[500px]" aria-hidden="true">
         <div className="w-full max-w-md space-y-3 animate-pulse">
           <div className="h-5 w-40 bg-slate-800 rounded mx-auto" />
-          <div className="h-24 bg-slate-800/70 rounded-2xl" />
-          <div className="h-24 bg-slate-800/50 rounded-2xl" />
+          <div className="h-24 bg-slate-800/70 rounded-xl" />
+          <div className="h-24 bg-slate-800/50 rounded-xl" />
         </div>
       </div>
     );
@@ -678,7 +678,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
           <div className="flex items-center gap-4 max-w-full truncate">
-            <div className="w-14 h-14 rounded-2xl bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden text-2xl">
+            <div className="w-14 h-14 rounded-xl bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden text-2xl">
               {renderGuildIcon((team as any).avatar, 28)}
             </div>
             <div className="truncate max-w-full">
@@ -705,7 +705,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
           <div className="w-full lg:w-1/3 flex flex-col gap-4 shrink-0 overflow-y-auto custom-scrollbar pr-2">
             <div 
               onClick={() => setShowDetailedGoal(true)}
-              className="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-center cursor-pointer group hover:border-indigo-500/50 hover:shadow-[0_0_20px_rgba(99,102,241,0.15)] transition-all overflow-hidden relative"
+              className="bg-slate-900 border border-slate-800 rounded-xl p-5 text-center cursor-pointer group hover:border-indigo-500/50 transition-all overflow-hidden relative"
             >
               <div className="absolute inset-0 bg-indigo-500/5 transition-opacity" />
               {isCompleted && <div className="absolute -top-10 -right-10 w-24 h-24 bg-indigo-500/20 blur-2xl rounded-full pointer-events-none" />}
@@ -735,7 +735,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                 <span className="text-sm font-bold text-slate-500 mb-1">/ {target} <span className="text-[10px] uppercase">min</span></span>
               </div>
               
-              <div className="w-full h-4 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative z-10 shadow-inner">
+              <div className="w-full h-4 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative z-10">
                 <div 
                   className="bg-indigo-500 h-full transition-all duration-1000 ease-out relative"
                   style={{ width: `${Math.min(100, (totalProgress / Math.max(1, target)) * 100)}%` }}
@@ -763,7 +763,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
               )}
             </div>
             
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex-1 min-h-[220px] lg:min-h-0 overflow-y-auto custom-scrollbar flex flex-col">
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 flex-1 min-h-[220px] lg:min-h-0 overflow-y-auto custom-scrollbar flex flex-col">
               <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">Members ({team.members.length})</div>
 
               <div className="space-y-3">
@@ -781,7 +781,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                           {renderAvatar(m.avatar, 14)}
                         </div>
                         {isOnline ? (
-                          <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-slate-950 shadow-[0_0_5px_rgba(16,185,129,0.5)] z-10" />
+                          <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-slate-950 z-10" />
                         ) : null}
                       </div>
                       <div className="flex flex-col">
@@ -872,7 +872,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
           </div>
           
           {/* Right: Board */}
-          <div className="w-full lg:w-2/3 bg-slate-950 border border-slate-800 rounded-2xl flex flex-col h-[450px] sm:h-[500px] lg:h-auto lg:flex-1 shrink-0 lg:shrink">
+          <div className="w-full lg:w-2/3 bg-slate-950 border border-slate-800 rounded-xl flex flex-col h-[450px] sm:h-[500px] lg:h-auto lg:flex-1 shrink-0 lg:shrink">
             <div className="flex border-b border-slate-800 p-1">
               <button 
                 onClick={() => setActiveTab('chat')} 
@@ -894,7 +894,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                      <div>
                         <div className="text-[10px] font-bold text-amber-400 uppercase tracking-widest flex items-center gap-1.5 mb-1"><Target size={12}/> Proposal Pending</div>
                         <div className="text-sm text-slate-300 flex items-center gap-2">
-                           <span className="font-bold text-white">Target:</span> {team.currentProposal.targetValue} min <span className="text-slate-600">•</span>
+                           <span className="font-bold text-white">Target:</span> {team.currentProposal.targetValue} min <span className="text-slate-500">•</span>
                            <span className="font-bold text-white">Reward:</span> {team.currentProposal.rewardContent}
                         </div>
                      </div>
@@ -968,7 +968,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                                 isMe ? "flex-row-reverse mr-10" : "flex-row ml-10"
                               )}>
                                 <div className={cn(
-                                  "text-sm p-2.5 sm:p-3 rounded-2xl w-fit max-w-[280px] sm:max-w-[340px] break-words transition-all shadow-xs",
+                                  "text-sm p-2.5 sm:p-3 rounded-xl w-fit max-w-[280px] sm:max-w-[340px] break-words transition-all shadow-xs",
                                   isMe 
                                     ? "bg-indigo-600 text-white rounded-r-md" 
                                     : "bg-slate-800 text-slate-300 rounded-l-md border border-slate-700/50",
@@ -1011,7 +1011,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
                                   </div>
                                   <div className={cn("flex items-center gap-2", isMe ? "flex-row-reverse" : "flex-row")}>
                                     <div className={cn(
-                                      "text-sm p-2.5 sm:p-3 rounded-2xl w-fit max-w-[280px] sm:max-w-[340px] break-words shadow-xs transition-all",
+                                      "text-sm p-2.5 sm:p-3 rounded-xl w-fit max-w-[280px] sm:max-w-[340px] break-words shadow-xs transition-all",
                                       isMe 
                                         ? "bg-indigo-600 text-white rounded-br-none" 
                                         : "bg-slate-800 text-slate-300 rounded-bl-none border border-slate-700/50",
@@ -1114,7 +1114,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 relative overflow-hidden group mb-6">
+    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 sm:p-8 relative overflow-hidden group mb-6">
       <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none group-hover:scale-110 transition-transform duration-700">
         <Users size={120} />
       </div>
@@ -1160,7 +1160,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
-            className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-sm w-full relative shadow-2xl overflow-hidden"
+            className="bg-slate-900 border border-slate-800 rounded-xl p-6 sm:p-8 max-w-sm w-full relative shadow-2xl overflow-hidden"
           >
             <button 
               onClick={() => {
@@ -1174,7 +1174,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
             </button>
             
             <div className="text-center mb-6">
-              <div className="w-16 h-16 rounded-2xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center mx-auto mb-4 border border-indigo-500/30">
+              <div className="w-16 h-16 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center mx-auto mb-4 border border-indigo-500/30">
                 <Lock size={32} />
               </div>
               <h3 className="text-xl font-bold text-white mb-2">Unlock Guild Creation</h3>
@@ -1325,7 +1325,7 @@ export const TeamModule: React.FC<TeamModuleProps> = ({ state, setState, onRequi
 
       {confirmDialog.isOpen && createPortal(
          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/80">
-           <div className="bg-slate-900 border border-slate-800 shadow-xl rounded-3xl p-6 sm:p-8 max-w-sm w-full relative">
+           <div className="bg-slate-900 border border-slate-800 shadow-xl rounded-xl p-6 sm:p-8 max-w-sm w-full relative">
              <h3 className={cn("text-xl font-black italic tracking-widest mb-2 uppercase", 
                confirmDialog.type === 'danger' ? "text-red-500" : 
                confirmDialog.type === 'info' ? "text-indigo-400" : "text-amber-500")}>
@@ -1402,14 +1402,14 @@ const CreateTeamModal = ({ onClose, onCreate }: any) => {
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-slate-900 border border-indigo-500/30 shadow-[0_0_50px_rgba(99,102,241,0.15)] rounded-3xl p-5 sm:p-7 max-w-lg md:max-w-3xl w-full relative overflow-hidden my-auto"
+        className="bg-slate-900 border border-indigo-500/30 rounded-xl p-5 sm:p-7 max-w-lg md:max-w-3xl w-full relative overflow-hidden my-auto"
       >
         <button onClick={onClose} className="absolute top-5 right-5 text-slate-500 hover:text-white transition-colors bg-slate-800/50 p-2 rounded-full z-20">
           <X size={20}/>
         </button>
         
         <div className="flex items-center gap-3.5 mb-5 relative z-10">
-          <div className="w-12 h-12 bg-slate-950 text-indigo-400 flex items-center justify-center rounded-2xl border border-indigo-500/50 shadow-[0_0_15px_rgba(99,102,241,0.3)] shrink-0">
+          <div className="w-12 h-12 bg-slate-950 text-indigo-400 flex items-center justify-center rounded-xl border border-indigo-500/50 shrink-0">
             <Landmark size={24} />
           </div>
           <div>
@@ -1442,7 +1442,7 @@ const CreateTeamModal = ({ onClose, onCreate }: any) => {
                       className={cn(
                         "w-10 h-10 rounded-xl text-lg flex items-center justify-center transition-all bg-slate-950 border",
                         cfg.avatar === iconConfig.id 
-                          ? "border-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.3)] bg-indigo-500/10 scale-110 z-10" 
+                          ? "border-indigo-500 bg-indigo-500/10 scale-110 z-10" 
                           : "border-slate-800 hover:border-slate-600 hover:scale-105"
                       )}
                     >
@@ -1578,7 +1578,7 @@ const TeamMemberProfileModal = ({ member, onClose, isCurrentUserCaptain, isTarge
   if (!member) return null;
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-sm w-full relative overflow-hidden group">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 sm:p-8 max-w-sm w-full relative overflow-hidden group">
         <button onClick={onClose} className="absolute top-4 right-4 text-slate-500 hover:text-white z-20"><X size={20}/></button>
         
         <div className="flex flex-col items-center relative z-10 text-center">
@@ -1611,11 +1611,11 @@ const TeamMemberProfileModal = ({ member, onClose, isCurrentUserCaptain, isTarge
           </p>
           
           <div className="w-full grid grid-cols-2 gap-4 mt-6">
-            <div className="bg-slate-950 border border-slate-800 p-3 rounded-2xl flex flex-col items-center">
+            <div className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex flex-col items-center">
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Total Focus</span>
               <span className="text-lg font-black text-white tabular-nums">{member.totalFocusTime} <span className="text-xs text-slate-500">min</span></span>
             </div>
-            <div className="bg-slate-950 border border-slate-800 p-3 rounded-2xl flex flex-col items-center">
+            <div className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex flex-col items-center">
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Joined</span>
               <span className="text-sm font-bold text-white tabular-nums leading-loose">{new Date(member.joinedAt).toLocaleDateString()}</span>
             </div>
@@ -1677,11 +1677,11 @@ const SettingsModal = ({ team, onClose, onSave, isCaptain, onLeave }: any) => {
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 overflow-y-auto">
-       <div className="bg-slate-900 border-2 border-slate-800 rounded-3xl p-5 sm:p-7 max-w-lg md:max-w-4xl w-full relative my-auto">
+       <div className="bg-slate-900 border-2 border-slate-800 rounded-xl p-5 sm:p-7 max-w-lg md:max-w-4xl w-full relative my-auto">
          <button onClick={onClose} className="absolute top-5 right-5 text-slate-500 hover:text-white bg-slate-800/50 p-2 rounded-full transition-colors z-20"><X size={20}/></button>
          
          <div className="flex items-center gap-3.5 mb-5">
-           <div className="w-12 h-12 bg-slate-800 text-slate-300 flex items-center justify-center rounded-2xl border-2 border-slate-700 shrink-0">
+           <div className="w-12 h-12 bg-slate-800 text-slate-300 flex items-center justify-center rounded-xl border-2 border-slate-700 shrink-0">
              <Settings size={24} />
            </div>
            <div>
@@ -1709,7 +1709,7 @@ const SettingsModal = ({ team, onClose, onSave, isCaptain, onLeave }: any) => {
                          className={cn(
                            "w-10 h-10 rounded-xl text-lg flex items-center justify-center transition-all bg-slate-950 border",
                            cfg.avatar === iconConfig.id 
-                             ? "border-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.3)] bg-indigo-500/10 scale-110 z-10" 
+                             ? "border-indigo-500 bg-indigo-500/10 scale-110 z-10" 
                              : "border-slate-800 hover:border-slate-600 hover:scale-105"
                          )}
                        >
@@ -1720,7 +1720,7 @@ const SettingsModal = ({ team, onClose, onSave, isCaptain, onLeave }: any) => {
                  </div>
                )}
                {/* Guild Secret Key Section */}
-               <div className="bg-slate-950 border border-slate-800/80 rounded-2xl p-4 flex flex-col gap-2">
+               <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-4 flex flex-col gap-2">
                  <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest block font-sans">Guild Secret ID / Invite Key</label>
                  <div className="flex items-center gap-2">
                    <span className="font-mono text-xs text-slate-300 select-all break-all bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-800 flex-1">{team.id}</span>
@@ -1891,14 +1891,14 @@ const JoinTeamModal = ({ onClose, onJoin }: any) => {
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-slate-900 border-2 border-indigo-500/30 shadow-[0_0_50px_rgba(99,102,241,0.15)] rounded-3xl p-8 max-w-sm w-full relative overflow-hidden"
+        className="bg-slate-900 border-2 border-indigo-500/30 rounded-xl p-8 max-w-sm w-full relative overflow-hidden"
       >
         <button onClick={onClose} className="absolute top-4 right-4 text-slate-500 hover:text-white transition-colors p-2 rounded-full z-20">
           <X size={20}/>
         </button>
         
         <div className="flex flex-col items-center mb-6 relative z-10 text-center">
-          <div className="w-14 h-14 bg-indigo-500/20 text-indigo-400 flex items-center justify-center rounded-2xl border border-indigo-500/30 shadow-lg shadow-indigo-500/20 mb-4">
+          <div className="w-14 h-14 bg-indigo-500/20 text-indigo-400 flex items-center justify-center rounded-xl border border-indigo-500/30 shadow-lg shadow-indigo-500/20 mb-4">
             <LogIn size={28} />
           </div>
           <h3 className="text-xl font-black text-white italic uppercase tracking-tighter">Join Guild</h3>
@@ -1950,7 +1950,7 @@ const PlazaModal = ({ onClose }: { onClose: () => void }) => {
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-sm w-full relative overflow-hidden shadow-2xl shadow-black/80"
+        className="bg-slate-900 border border-slate-800 rounded-xl p-6 max-w-sm w-full relative overflow-hidden shadow-2xl shadow-black/80"
       >
         <div className="absolute top-0 right-0 p-6 opacity-5 pointer-events-none text-indigo-400">
           <Landmark size={80} />
@@ -1961,7 +1961,7 @@ const PlazaModal = ({ onClose }: { onClose: () => void }) => {
         </button>
 
         <div className="flex flex-col items-center text-center relative z-10 py-4">
-          <div className="w-16 h-16 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-4 shadow-[0_0_15px_rgba(99,102,241,0.15)]">
+          <div className="w-16 h-16 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-4">
             <Landmark size={28} className="text-indigo-400" />
           </div>
           <h3 className="text-xl font-bold text-white mb-2">Sanctum Plaza</h3>
@@ -2000,7 +2000,7 @@ const DetailedGoalModal = ({ team, state, onClose }: { team: Team, state?: AppSt
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-slate-900 border border-slate-800 shadow-[0_0_80px_rgba(0,0,0,0.1)] rounded-[2rem] p-8 max-w-2xl w-full relative overflow-hidden my-auto"
+        className="bg-slate-900 border border-slate-800 rounded-xl p-8 max-w-2xl w-full relative overflow-hidden my-auto"
       >
         <button onClick={onClose} className="absolute top-6 right-6 text-slate-500 hover:text-white transition-colors bg-slate-800/50 p-2 rounded-full z-20">
           <X size={20}/>
@@ -2010,7 +2010,7 @@ const DetailedGoalModal = ({ team, state, onClose }: { team: Team, state?: AppSt
         <div className="absolute top-[-20%] left-[-10%] w-64 h-64 bg-indigo-500/10 blur-[100px] rounded-full pointer-events-none" />
 
         <div className="relative z-10 flex flex-col items-center text-center mb-8">
-           <div className="w-16 h-16 bg-slate-950 text-indigo-500 flex items-center justify-center rounded-2xl border border-slate-800 shadow-sm mb-4">
+           <div className="w-16 h-16 bg-slate-950 text-indigo-500 flex items-center justify-center rounded-xl border border-slate-800 shadow-sm mb-4">
              <Target size={32} />
            </div>
            <h2 className="text-3xl font-black text-white italic tracking-tighter uppercase mb-2 pr-1.5">Guild Horizon</h2>
@@ -2032,7 +2032,7 @@ const DetailedGoalModal = ({ team, state, onClose }: { team: Team, state?: AppSt
         </div>
 
         <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-slate-950/80 border border-slate-800 rounded-3xl p-6 flex flex-col items-center justify-center relative overflow-hidden group">
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-6 flex flex-col items-center justify-center relative overflow-hidden group">
             {isCompleted && (
                <div className="absolute inset-0 bg-indigo-500/5 mix-blend-screen pointer-events-none" />
             )}
@@ -2069,16 +2069,16 @@ const DetailedGoalModal = ({ team, state, onClose }: { team: Team, state?: AppSt
             </div>
             
             {isCompleted && (
-              <div className="mt-6 absolute bottom-0 left-0 w-full bg-indigo-500 text-white-pure font-black italic tracking-widest uppercase text-xs py-2 flex justify-center items-center gap-2 shadow-[0_0_20px_rgba(99,102,241,0.5)]">
+              <div className="mt-6 absolute bottom-0 left-0 w-full bg-indigo-500 text-white-pure font-black italic tracking-widest uppercase text-xs py-2 flex justify-center items-center gap-2">
                  <Check size={16} /> Target Conquered
               </div>
             )}
           </div>
 
           <div className="flex flex-col gap-4">
-            <div className="bg-slate-950/80 border border-slate-800 rounded-3xl p-6 flex flex-col items-center text-center h-[180px] justify-center relative overflow-hidden group hover:border-indigo-500/30 transition-colors">
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-6 flex flex-col items-center text-center h-[180px] justify-center relative overflow-hidden group hover:border-indigo-500/30 transition-colors">
                <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-transparent transition-opacity transition-opacity pointer-events-none" />
-               <div className="w-12 h-12 bg-indigo-500/10 text-indigo-400 rounded-2xl flex items-center justify-center mb-3 shadow-[0_0_15px_rgba(99,102,241,0.15)] border border-indigo-500/20 relative z-10 shrink-0">
+               <div className="w-12 h-12 bg-indigo-500/10 text-indigo-400 rounded-xl flex items-center justify-center mb-3 border border-indigo-500/20 relative z-10 shrink-0">
                  <Crown size={24} />
                </div>
                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 relative z-10 shrink-0">Guild Vault Reward</div>
@@ -2087,7 +2087,7 @@ const DetailedGoalModal = ({ team, state, onClose }: { team: Team, state?: AppSt
                </div>
             </div>
             
-            <div className="bg-slate-950/80 border border-slate-800 rounded-3xl p-5 flex-1 flex flex-col">
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 flex-1 flex flex-col">
                <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3 text-center">Top Contributors</div>
                <div className="space-y-3 flex-1 overflow-y-auto custom-scrollbar pr-1">
                  {sortedMembers.slice(0, 3).map((m, idx) => (

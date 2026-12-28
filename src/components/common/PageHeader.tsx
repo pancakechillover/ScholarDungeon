@@ -20,8 +20,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   action
 }) => {
   return (
-    <div className={cn("flex flex-col gap-2 mb-3", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 min-h-[34px]">
+    <div className={cn("flex flex-col gap-2", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2 min-h-[32px]">
         <h2
           className="text-lg sm:text-2xl font-black text-slate-50 tracking-tighter uppercase italic pr-3 flex items-center gap-2 min-w-0"
           title={description}

@@ -728,13 +728,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
       {/* Workstation Log Subview or Standard Explore View */}
       {showWorkstationLogView ? (
-        <motion.div
-          key="workstation-view"
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -15 }}
-          className="w-full flex-1 min-h-0 flex flex-col sd-page-pad pb-6 lg:pb-8"
-        >
+        <div className="w-full flex-1 min-h-0 flex flex-col sd-page-pad">
           <WorkstationView
             state={state}
             setState={setState}
@@ -744,25 +738,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
-        </motion.div>
+        </div>
       ) : (
         /* Standard Explore View */
-        <motion.div
-          key="explore"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          className="w-full flex-1 min-h-0 flex flex-col sd-page-pad pb-6 gap-3"
-        >
+        <div className="w-full flex-1 min-h-0 flex flex-col sd-page-pad gap-4">
           <PageHeader 
             title="Explore"
             description="Venture into the unknown and sharpen your mind"
             icon={TimerIcon}
-            className="mb-0"
           />
 
         <div className="w-full shrink-0 flex flex-col @container">
-          <div className="w-full grid grid-cols-1 md:grid-cols-2 @[920px]:grid-cols-[minmax(0,4.6fr)_minmax(244px,2.7fr)_minmax(244px,2.7fr)] gap-4 pb-2 @[920px]:pb-0 @[920px]:h-[calc(100dvh-9.75rem)] @[920px]:min-h-[468px] @[920px]:max-h-[760px]">
+          <div className="w-full grid grid-cols-1 md:grid-cols-2 @[920px]:grid-cols-[minmax(0,4.6fr)_minmax(244px,2.7fr)_minmax(244px,2.7fr)] gap-4 pb-2 @[920px]:pb-0 @[920px]:h-[calc(100dvh-7.85rem)] @[920px]:min-h-[468px] @[920px]:max-h-[860px]">
             {/* Left Column: Main Timer Stage Card */}
             <div className="w-full h-full flex flex-col min-h-0 md:col-span-2 @[920px]:col-span-1">
               <div className="flex flex-col flex-1 min-h-0 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
@@ -954,7 +941,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
         </div>
 
-        <div id="recent-sessions-anchor" className="mt-8 shrink-0 w-full">
+        <div id="recent-sessions-anchor" className="mt-2 shrink-0 w-full">
           <RecentSessions 
             history={state.history}
             liveSession={
@@ -1028,7 +1015,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }}
         />
       )}
-    </motion.div>
+    </div>
     )}
   </>
   );

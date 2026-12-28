@@ -1,17 +1,21 @@
 {
-  "version": "v2.0.9",
-  "date": "2026-12-28",
+  "version": "v2.0.22",
+  "date": "2026-12-29",
   "latestRelease": {
-    "version": "v2.0.9",
-    "date": "2026-12-28",
-    "time": "23:46:50",
-    "title": "Version 2.0.9 - Finalize Mobile 16/12 & Desktop 24/16 Page Padding",
+    "version": "v2.0.22",
+    "date": "2026-12-29",
+    "time": "01:46:00",
+    "title": "Version 2.0.22 - Unified Expedition Picker with Recent & Saved Tab",
     "items": [
       {
         "category": "UI",
-        "description": "Set unified .sd-page-pad mobile outer padding to 16px/12px (--sd-page-px: 1rem, --sd-page-pt: 0.75rem) while keeping tablet 20px/16px and desktop 24px/16px across all 7 top-level pages."
+        "description": "Unified all Expedition pickers with Incomplete / All / Recent tabs and persisted the last selected tab."
+      },
+      {
+        "category": "UI",
+        "description": "Tracked up to 12 recently picked expeditions in localStorage for quick re-selection."
       }
     ]
   },
-  "timestamp": 1798472877046
+  "timestamp": 1798479977307
 }

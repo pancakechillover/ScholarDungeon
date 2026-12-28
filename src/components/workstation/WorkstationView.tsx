@@ -415,7 +415,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
       </div>
 
       {/* Unified Workstation Hub Card: Presence Vitals, Location Distribution & Timeline */}
-      <div className="p-4 sm:p-6 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm space-y-5 transition-colors">
+      <div className="p-4 sm:p-6 rounded-xl bg-slate-900/90 border border-slate-800 shadow-sm space-y-5 transition-colors">
         {/* Card Header & Controls */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div>
@@ -430,7 +430,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
 
           {/* Integrated Efficiency Vitals Pill Strip + Add Record */}
           <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-2 bg-slate-950/80 border border-slate-800/90 rounded-xl px-3 py-1.5 shadow-inner">
+            <div className="flex items-center gap-2 bg-slate-950/80 border border-slate-800/90 rounded-xl px-3 py-1.5">
               {/* Presence */}
               <div className="flex items-center gap-1.5 text-xs">
                 <Clock size={12} className="text-indigo-400 shrink-0" />
@@ -484,7 +484,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
           <div className="space-y-2.5">
             {/* Proportional Segmented Progress Bar */}
             {totalPresenceMinutes > 0 && (
-              <div className="w-full h-2.5 rounded-full bg-slate-800/90 overflow-hidden flex shadow-inner">
+              <div className="w-full h-2.5 rounded-full bg-slate-800/90 overflow-hidden flex">
                 {Object.entries(locationBreakdown)
                   .filter(([_, mins]) => mins > 0)
                   .map(([locName, mins], idx) => {
@@ -722,7 +722,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
       {isIntervalModalOpen && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 animate-in fade-in duration-200">
           <div 
-            className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 text-slate-100 shadow-2xl p-5 sm:p-6 space-y-4"
+            className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 text-slate-100 shadow-2xl p-5 sm:p-6 space-y-4"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">

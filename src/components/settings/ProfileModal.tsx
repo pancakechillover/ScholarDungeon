@@ -186,12 +186,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           initial={{ scale: 0.9, opacity: 0, y: 20 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.9, opacity: 0, y: 20 }}
-          className="bg-slate-950 w-full max-w-xl rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col relative"
+          className="bg-slate-950 w-full max-w-xl rounded-xl border border-slate-800 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col relative"
         >
           <div className="relative p-4 sm:p-8 pr-12 sm:pr-24 flex justify-between items-start shrink-0">
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 w-full">
               <div className="relative group shrink-0">
-                <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-3xl bg-slate-900 flex items-center justify-center text-indigo-400 relative overflow-hidden">
+                <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-xl bg-slate-900 flex items-center justify-center text-indigo-400 relative overflow-hidden">
                   {isEditingProfile ? (
                     <ActiveEditAvatarIcon className="w-10 h-10 sm:w-14 sm:h-14" />
                   ) : (
@@ -199,7 +199,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   )}
                   <div className="absolute inset-0 bg-indigo-500/5 transition-opacity transition-opacity" />
                 </div>
-                <div className="absolute -bottom-2 -right-2 sm:-bottom-3 sm:-right-3 w-8 h-8 sm:w-12 sm:h-12 bg-slate-950 rounded-xl sm:rounded-2xl border-2 sm:border-4 border-slate-950 flex items-center justify-center shadow-lg">
+                <div className="absolute -bottom-2 -right-2 sm:-bottom-3 sm:-right-3 w-8 h-8 sm:w-12 sm:h-12 bg-slate-950 rounded-xl sm:rounded-xl border-2 sm:border-4 border-slate-950 flex items-center justify-center shadow-lg">
                   <span className="text-white font-black text-sm sm:text-lg">
                     {state.level}
                   </span>
@@ -299,7 +299,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             
             <button 
               onClick={onClose}
-              className="absolute top-4 right-4 sm:top-8 sm:right-8 p-2 sm:p-3 bg-slate-900 hover:bg-slate-800 text-slate-500 hover:text-white rounded-xl sm:rounded-2xl transition-all border border-slate-800 shrink-0 z-10"
+              className="absolute top-4 right-4 sm:top-8 sm:right-8 p-2 sm:p-3 bg-slate-900 hover:bg-slate-800 text-slate-500 hover:text-white rounded-xl sm:rounded-xl transition-all border border-slate-800 shrink-0 z-10"
             >
               <X size={20} className="sm:w-6 sm:h-6" />
             </button>
@@ -308,7 +308,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="px-4 sm:px-8 pb-4 sm:pb-8 overflow-y-auto custom-scrollbar space-y-4 sm:space-y-8 relative z-10">
             {/* Main Stats Grid */}
             <div className="grid grid-cols-3 gap-2 sm:gap-4">
-              <div className="p-3 sm:p-5 bg-slate-900/50 rounded-2xl sm:rounded-[2rem] border border-slate-800 hover:border-amber-500/30 transition-colors group">
+              <div className="p-3 sm:p-5 bg-slate-900/50 rounded-xl sm:rounded-xl border border-slate-800 hover:border-amber-500/30 transition-colors group">
                 <div className="flex flex-col sm:flex-row items-center sm:justify-between mb-1 sm:mb-3 gap-1 sm:gap-0">
                   <div className="p-1.5 sm:p-2 bg-amber-500/10 rounded-lg sm:rounded-xl text-amber-500 group-hover:scale-110 transition-transform">
                     <Coins size={16} className="sm:w-5 sm:h-5" />
@@ -320,7 +320,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
               </div>
               
-              <div className="p-3 sm:p-5 bg-slate-900/50 rounded-2xl sm:rounded-[2rem] border border-slate-800 hover:border-indigo-500/30 transition-colors group">
+              <div className="p-3 sm:p-5 bg-slate-900/50 rounded-xl sm:rounded-xl border border-slate-800 hover:border-indigo-500/30 transition-colors group">
                 <div className="flex flex-col sm:flex-row items-center sm:justify-between mb-1 sm:mb-3 gap-1 sm:gap-0">
                   <div className="p-1.5 sm:p-2 bg-indigo-500/10 rounded-lg sm:rounded-xl text-indigo-400 group-hover:scale-110 transition-transform">
                     <Scroll size={16} className="sm:w-5 sm:h-5" />
@@ -334,7 +334,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               <div 
                 onClick={() => setShowStreakModal(true)}
-                className="p-3 sm:p-5 bg-slate-900/50 rounded-2xl sm:rounded-[2rem] border border-slate-800 hover:border-orange-500/30 transition-colors group cursor-pointer relative"
+                className="p-3 sm:p-5 bg-slate-900/50 rounded-xl sm:rounded-xl border border-slate-800 hover:border-orange-500/30 transition-colors group cursor-pointer relative"
               >
                 <div className="flex flex-col sm:flex-row items-center sm:justify-between mb-1 sm:mb-3 gap-1 sm:gap-0">
                   <div className="relative p-1.5 sm:p-2 bg-orange-500/10 rounded-lg sm:rounded-xl text-orange-400 group-hover:scale-110 transition-transform">
@@ -354,7 +354,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
 
             {/* XP & Leveling Card */}
-            <div className="p-4 sm:p-8 bg-slate-900 rounded-2xl sm:rounded-[2.5rem] border border-slate-800 relative overflow-hidden group">
+            <div className="p-4 sm:p-8 bg-slate-900 rounded-xl sm:rounded-xl border border-slate-800 relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-4 sm:p-8 opacity-5 group-hover:opacity-10 transition-opacity">
                 <Zap className="w-20 h-20 sm:w-[120px] sm:h-[120px] text-indigo-500" />
               </div>
@@ -367,7 +367,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                   <div className="text-right">
                     <div className="text-[10px] sm:text-sm font-black text-slate-400 uppercase tracking-widest mb-1">Next Level</div>
-                    <div className="text-base sm:text-xl font-black text-white">{state.xp} <span className="text-slate-600 text-xs sm:text-base">/ {getXPForLevel(state.level)} XP</span></div>
+                    <div className="text-base sm:text-xl font-black text-white">{state.xp} <span className="text-slate-500 text-xs sm:text-base">/ {getXPForLevel(state.level)} XP</span></div>
                   </div>
                 </div>
                 
@@ -375,13 +375,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <motion.div 
                     initial={{ width: 0 }}
                     animate={{ width: `${(state.xp / getXPForLevel(state.level)) * 100}%` }}
-                    className="h-full bg-indigo-500 shadow-[0_0_20px_rgba(99,102,241,0.4)] relative"
+                    className="h-full bg-indigo-500 relative"
                   >
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-pulse" />
                   </motion.div>
                 </div>
 
-                <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 bg-indigo-500/5 rounded-xl sm:rounded-2xl border border-indigo-500/10">
+                <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 bg-indigo-500/5 rounded-xl sm:rounded-xl border border-indigo-500/10">
                   <div className="p-1.5 sm:p-2 bg-indigo-500/20 rounded-lg">
                     <Scroll size={16} className="sm:w-5 sm:h-5 text-indigo-400" />
                   </div>
@@ -408,7 +408,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* Secondary Info */}
             <div className="grid grid-cols-1 gap-4 sm:gap-6 mt-6">
               {/* Sync Status Module */}
-              <div className="p-4 sm:p-5 bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-800">
+              <div className="p-4 sm:p-5 bg-slate-900 rounded-xl sm:rounded-xl border border-slate-800">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <Cloud size={16} className={isCloudActive ? "text-indigo-400" : "text-slate-500"} />
@@ -489,7 +489,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           __setShowCloudSync(true);
                         }
                       }}
-                      className="flex-1 py-3 sm:py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl sm:rounded-2xl font-black uppercase tracking-widest text-[10px] sm:text-xs transition-all shadow-xl shadow-indigo-500/20 flex items-center justify-center gap-2"
+                      className="flex-1 py-3 sm:py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl sm:rounded-xl font-black uppercase tracking-widest text-[10px] sm:text-xs transition-all shadow-xl shadow-indigo-500/20 flex items-center justify-center gap-2"
                     >
                       <LogIn size={16} />
                       Log In
@@ -504,7 +504,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           __setShowCloudSync(true);
                         }
                       }}
-                      className="flex-1 py-3 sm:py-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl sm:rounded-2xl font-black uppercase tracking-widest text-[10px] sm:text-xs transition-all flex items-center justify-center gap-2 border border-slate-800"
+                      className="flex-1 py-3 sm:py-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl sm:rounded-xl font-black uppercase tracking-widest text-[10px] sm:text-xs transition-all flex items-center justify-center gap-2 border border-slate-800"
                     >
                       <UserPlus size={16} />
                       Sign Up
@@ -518,7 +518,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         await onLogout();
                       }
                     }}
-                    className="w-full py-3 sm:py-4 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 rounded-xl sm:rounded-2xl font-black uppercase tracking-widest text-[10px] sm:text-xs transition-all flex items-center justify-center gap-2 border border-rose-500/20"
+                    className="w-full py-3 sm:py-4 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 rounded-xl sm:rounded-xl font-black uppercase tracking-widest text-[10px] sm:text-xs transition-all flex items-center justify-center gap-2 border border-rose-500/20"
                   >
                     <LogOut size={16} />
                     Log Out

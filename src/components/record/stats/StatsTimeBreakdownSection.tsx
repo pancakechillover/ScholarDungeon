@@ -743,7 +743,7 @@ export const StatsTimeBreakdownSection: React.FC<StatsTimeBreakdownSectionProps>
   return (
     <section
       id="time-breakdown-section"
-      className="bg-slate-900 p-4 sm:p-6 rounded-3xl border border-slate-800 flex flex-col space-y-6 transition-all"
+      className="bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-800 flex flex-col space-y-6 transition-all"
     >
       {/* Header Row (matches Daily / Weekly / Routine / Heatmap cards) */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800/50 pb-4">

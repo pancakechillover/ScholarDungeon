@@ -38,7 +38,7 @@ export const TimerSettingsSection = ({
   const checkInAlertEnabled = state.longTimerCheckInAlert !== false;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
 
       {/* Target Timer Settings */}
       <div className="space-y-6 border-slate-800">
@@ -47,7 +47,7 @@ export const TimerSettingsSection = ({
           <h4 className="text-lg font-bold uppercase tracking-widest pr-1">UI Features</h4>
         </div>
 
-        <div className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-800">
+        <div className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
           <div id="setting-banner" className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className={cn("p-2 rounded-xl", state.timerBannerCompactMode ? "bg-indigo-500/10 text-indigo-400" : "bg-slate-800 text-slate-500")}>
@@ -104,7 +104,7 @@ export const TimerSettingsSection = ({
                           : "bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700"
                       )}
                     >
-                      <shortcut.icon size={14} className={isVisible ? "text-indigo-400" : "text-slate-600"} />
+                      <shortcut.icon size={14} className={isVisible ? "text-indigo-400" : "text-slate-500"} />
                       {shortcut.name}
                     </button>
                   );
@@ -173,7 +173,7 @@ export const TimerSettingsSection = ({
         </div>
 
         {/* Auto-Pause Safety Limit */}
-        <div id="setting-auto-pause-limit" className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mt-4">
+        <div id="setting-auto-pause-limit" className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800 mt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className={cn("p-2 rounded-xl shrink-0", autoPauseEnabled ? "bg-amber-500/10 text-amber-500" : "bg-slate-800 text-slate-500")}>
@@ -283,7 +283,7 @@ export const TimerSettingsSection = ({
           )}
         </div>
 
-        <div id="setting-skip-victory" className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mt-4">
+        <div id="setting-skip-victory" className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800 mt-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className={cn("p-2 rounded-xl", state.timerSkipVictoryMode && state.timerSkipVictoryMode !== 'none' ? "bg-amber-500/10 text-amber-400" : "bg-slate-800 text-slate-500")}>
@@ -328,7 +328,7 @@ export const TimerSettingsSection = ({
         </div>
 
         {/* Timer Startup Behavior */}
-        <div id="setting-timer-startup" className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mt-4">
+        <div id="setting-timer-startup" className="flex flex-col gap-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800 mt-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400">
@@ -434,7 +434,7 @@ export const TimerSettingsSection = ({
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* XP SETTINGS */}
-          <div className="space-y-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-800">
+          <div className="space-y-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-500 uppercase">XP per Focused Minute</label>
               <div className="flex p-1 bg-slate-800 rounded-xl">
@@ -488,7 +488,7 @@ export const TimerSettingsSection = ({
           </div>
 
           {/* GOLD SETTINGS */}
-          <div className="space-y-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-800">
+          <div className="space-y-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-500 uppercase">Gold per Focused Minute</label>
               <div className="flex p-1 bg-slate-800 rounded-xl">
@@ -543,7 +543,7 @@ export const TimerSettingsSection = ({
         </div>
 
         {/* Reward chest pace */}
-        <div id="setting-chest-interval" className="p-4 bg-slate-900/50 rounded-2xl border border-slate-800 flex items-start justify-between gap-4">
+        <div id="setting-chest-interval" className="p-4 bg-slate-900/50 rounded-xl border border-slate-800 flex items-start justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <label className="text-xs font-bold text-slate-500 uppercase">Reward Chest Interval</label>
             <p className="text-[11px] text-slate-500 italic pr-1">

@@ -1161,7 +1161,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
       />
 
       <div id="charts-grid" className={cn(
-        "grid gap-8 transition-all",
+        "grid gap-4 lg:gap-5 transition-all",
         (shareConfig.showDaily && shareConfig.showWeekly) ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"
       )}>
         

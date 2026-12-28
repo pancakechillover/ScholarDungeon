@@ -110,7 +110,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
       id="setting-calculator"
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="space-y-8"
+      className="space-y-6"
     >
       <div>
         <div className="flex items-center justify-between mb-2">
@@ -129,7 +129,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
         <p className="text-sm text-slate-400">Balance checking and optimization guides to help you tune your personal journey.</p>
       </div>
 
-      <div className="bg-indigo-500/5 hover:bg-indigo-500/10 transition-colors border border-indigo-500/20 p-6 rounded-3xl text-sm text-indigo-300">
+      <div className="bg-indigo-500/5 hover:bg-indigo-500/10 transition-colors border border-indigo-500/20 p-6 rounded-xl text-sm text-indigo-300">
         <div className="flex items-center gap-2 mb-3">
            <AlertTriangle className="text-indigo-400 w-5 h-5" />
            <strong className="text-indigo-400 font-black uppercase tracking-widest text-sm">General Advice</strong>
@@ -143,7 +143,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
       </div>
 
       {/* Input Config */}
-      <div className="bg-slate-900/40 p-6 rounded-3xl border border-slate-800 shadow-xl relative">
+      <div className="bg-slate-900/40 p-6 rounded-xl border border-slate-800 shadow-xl relative">
         <div className="flex items-center justify-between mb-6">
           <h4 className="flex items-center gap-2 font-black text-white uppercase tracking-widest text-sm">
             <Clock className="text-indigo-400" size={18} />
@@ -153,7 +153,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
             onClick={() => setShowProgressionHelp(!showProgressionHelp)}
             className={cn(
               "p-1.5 rounded-lg transition-all",
-              showProgressionHelp ? "bg-indigo-500/20 text-indigo-400" : "text-slate-600 hover:text-slate-400"
+              showProgressionHelp ? "bg-indigo-500/20 text-indigo-400" : "text-slate-500 hover:text-slate-400"
             )}
           >
             <HelpCircle size={14} />
@@ -167,7 +167,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
                 type="number"
                 value={focusInput}
                 onChange={(e) => setFocusInput(Number(e.target.value))}
-                className="w-full bg-slate-950/80 border-2 border-slate-800 text-indigo-400 px-4 py-4 rounded-2xl focus:border-indigo-500 transition-all font-mono text-2xl font-black text-center shadow-inner"
+                className="w-full bg-slate-950/80 border-2 border-slate-800 text-indigo-400 px-4 py-4 rounded-xl focus:border-indigo-500 transition-all font-mono text-2xl font-black text-center"
               />
               <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-transparent via-indigo-500/20 to-transparent opacity-0 group-focus-within:opacity-100 transition-opacity rounded-b-2xl" />
             </div>
@@ -179,7 +179,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
                 type="number"
                 value={restInput}
                 onChange={(e) => setRestInput(Number(e.target.value))}
-                className="w-full bg-slate-950/80 border-2 border-slate-800 text-emerald-400 px-4 py-4 rounded-2xl focus:border-emerald-500 transition-all font-mono text-2xl font-black text-center shadow-inner"
+                className="w-full bg-slate-950/80 border-2 border-slate-800 text-emerald-400 px-4 py-4 rounded-xl focus:border-emerald-500 transition-all font-mono text-2xl font-black text-center"
               />
               <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-transparent via-emerald-500/20 to-transparent opacity-0 group-focus-within:opacity-100 transition-opacity rounded-b-2xl" />
             </div>
@@ -191,7 +191,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
                 type="number"
                 value={sessionsPerDay}
                 onChange={(e) => setSessionsPerDay(Number(e.target.value))}
-                className="w-full bg-slate-950/80 border-2 border-slate-800 text-amber-400 px-4 py-4 rounded-2xl focus:border-amber-500 transition-all font-mono text-2xl font-black text-center shadow-inner"
+                className="w-full bg-slate-950/80 border-2 border-slate-800 text-amber-400 px-4 py-4 rounded-xl focus:border-amber-500 transition-all font-mono text-2xl font-black text-center"
               />
               <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-transparent via-amber-500/20 to-transparent opacity-0 group-focus-within:opacity-100 transition-opacity rounded-b-2xl" />
             </div>
@@ -201,7 +201,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
 
       {/* Calc 1: Yields */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-slate-900/40 p-6 rounded-3xl border border-slate-800 shadow-xl relative">
+        <div className="bg-slate-900/40 p-6 rounded-xl border border-slate-800 shadow-xl relative">
           <div className="flex items-center justify-between mb-6">
             <h4 className="flex items-center gap-2 font-black text-white uppercase tracking-widest text-sm">
               <Zap className="text-emerald-400" size={18} />
@@ -227,7 +227,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
                 exit={{ opacity: 0, height: 0 }}
                 className="overflow-hidden mb-6"
               >
-                <div className="p-4 bg-indigo-500/5 rounded-2xl border border-indigo-500/10 space-y-3">
+                <div className="p-4 bg-indigo-500/5 rounded-xl border border-indigo-500/10 space-y-3">
                   <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-indigo-400 border-b border-indigo-500/10 pb-2">
                     <Info size={12} />
                     Current Multipliers & Constants
@@ -257,14 +257,14 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
           </AnimatePresence>
           
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 bg-slate-800/30 rounded-2xl border border-slate-800 hover:border-slate-700 transition-colors group">
+            <div className="flex items-center justify-between p-4 bg-slate-800/30 rounded-xl border border-slate-800 hover:border-slate-700 transition-colors group">
               <span className="text-sm font-bold text-slate-300 group-hover:text-emerald-400 transition-colors">XP Gain</span>
               <div className="text-right">
                 <div className="text-emerald-400 font-black font-mono text-lg">+{yields.sessionXP} <span className="text-xs text-slate-500 font-sans opacity-60">/ session</span></div>
                 <div className="text-[10px] text-slate-500 font-bold tracking-widest uppercase mt-0.5">~{yields.dailyXP} / DAY</div>
               </div>
             </div>
-            <div className="flex items-center justify-between p-4 bg-slate-800/30 rounded-2xl border border-slate-800 hover:border-slate-700 transition-colors group">
+            <div className="flex items-center justify-between p-4 bg-slate-800/30 rounded-xl border border-slate-800 hover:border-slate-700 transition-colors group">
               <span className="text-sm font-bold text-slate-300 group-hover:text-amber-400 transition-colors">Gold Gain</span>
               <div className="text-right">
                 <div className="text-amber-400 font-black font-mono text-lg">+{yields.sessionCoins} <span className="text-xs text-slate-500 font-sans opacity-60">/ session</span></div>
@@ -275,7 +275,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
         </div>
 
         {/* Calc 2: Level Progression */}
-        <div className="bg-slate-900/40 p-6 rounded-3xl border border-slate-800 shadow-xl relative">
+        <div className="bg-slate-900/40 p-6 rounded-xl border border-slate-800 shadow-xl relative">
           <div className="flex items-center justify-between mb-6">
             <h4 className="flex items-center gap-2 font-black text-rose-400 uppercase tracking-widest text-sm">
               <Target size={18} />
@@ -301,7 +301,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
                 exit={{ opacity: 0, height: 0 }}
                 className="overflow-hidden mb-6"
               >
-                <div className="p-4 bg-rose-500/5 rounded-2xl border border-rose-500/10 space-y-3">
+                <div className="p-4 bg-rose-500/5 rounded-xl border border-rose-500/10 space-y-3">
                   <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-rose-400 border-b border-rose-500/10 pb-2">
                     <Info size={12} />
                     Progression Estimates
@@ -318,7 +318,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
           
           <div className="space-y-3">
             {lvlStats.map((lvl, index) => (
-              <div key={index} className="flex flex-col p-4 bg-slate-800/30 rounded-2xl border border-slate-800 hover:border-indigo-500/30 transition-all hover:-translate-y-0.5">
+              <div key={index} className="flex flex-col p-4 bg-slate-800/30 rounded-xl border border-slate-800 hover:border-indigo-500/30 transition-all hover:-translate-y-0.5">
                 <div className="flex justify-between items-center mb-2 border-b border-slate-800/50 pb-2">
                   <span className="text-[10px] font-black uppercase tracking-widest text-indigo-400">Next Level {lvl.level}</span>
                   <span className="text-[10px] uppercase tracking-widest text-slate-500 font-mono font-bold">{lvl.xp} XP</span>
@@ -339,7 +339,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
       </div>
 
       {/* Calc 3: Economy & Spending */}
-      <div className="bg-slate-900/40 p-0 rounded-3xl border border-slate-800 shadow-xl overflow-hidden">
+      <div className="bg-slate-900/40 p-0 rounded-xl border border-slate-800 shadow-xl overflow-hidden">
         <div className="p-6 border-b border-slate-800 bg-slate-900/40 flex items-center justify-between">
           <h4 className="flex items-center gap-2 font-black text-white uppercase tracking-widest text-sm">
             <Coins className="text-amber-400" size={18} />
@@ -483,7 +483,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
                </>
              ) : (
                <div className="h-full flex flex-col items-center justify-center opacity-50 pb-8">
-                 <Sparkles strokeWidth={1} className="w-12 h-12 text-slate-600 mb-3" />
+                 <Sparkles strokeWidth={1} className="w-12 h-12 text-slate-500 mb-3" />
                  <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">No Pool Configured</p>
                </div>
              )}
@@ -492,7 +492,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
       </div>
 
       {/* Targeted Item Selector */}
-      <div className="bg-slate-900/40 p-6 rounded-3xl border border-slate-800 shadow-xl relative overflow-hidden group">
+      <div className="bg-slate-900/40 p-6 rounded-xl border border-slate-800 shadow-xl relative overflow-hidden group">
         <div className="flex items-center justify-between mb-6">
           <h4 className="flex items-center gap-2 font-black text-white uppercase tracking-widest text-sm">
             <Target className="text-rose-400" size={18} />
@@ -508,7 +508,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
               <select 
                 value={targetItemId || ''}
                 onChange={(e) => setTargetItemId(e.target.value || null)}
-                className="w-full bg-slate-950/80 border border-slate-700 text-slate-300 px-4 py-3 rounded-2xl focus:border-indigo-500 transition-all appearance-none cursor-pointer"
+                className="w-full bg-slate-950/80 border border-slate-700 text-slate-300 px-4 py-3 rounded-xl focus:border-indigo-500 transition-all appearance-none cursor-pointer"
               >
                 <option value="">None (Total Shop)</option>
                 <optgroup label="Shop Items">
@@ -524,7 +524,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
           </div>
 
           {targetItemId ? (
-            <div className="flex items-center gap-4 p-4 bg-rose-500/5 rounded-2xl border border-rose-500/10">
+            <div className="flex items-center gap-4 p-4 bg-rose-500/5 rounded-xl border border-rose-500/10">
               <div className="flex-1">
                 <div className="text-[10px] text-rose-400/60 font-black uppercase tracking-widest mb-1">Goal: {state.shopItems.find(i => i.id === targetItemId)?.name}</div>
                 <div className="flex justify-between items-center">
@@ -534,7 +534,7 @@ export const CalcSettingsSection: React.FC<CalcSettingsProps> = ({ state, _setSt
               </div>
             </div>
           ) : (
-            <div className="flex items-center justify-center border-2 border-dashed border-slate-800 rounded-2xl p-4 opacity-50 grayscale">
+            <div className="flex items-center justify-center border-2 border-dashed border-slate-800 rounded-xl p-4 opacity-50 grayscale">
               <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Select an item to see specific targets</p>
             </div>
           )}

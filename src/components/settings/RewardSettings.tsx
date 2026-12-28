@@ -143,7 +143,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
+      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
         <table className="w-full text-center text-xs md:text-sm border-collapse">
           <thead>
             <tr className="bg-slate-900/80 border-b border-slate-800 text-slate-500 font-bold uppercase tracking-widest text-[10px]">
@@ -203,7 +203,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                           {card.limitCount}x / {card.limitPeriodDays}d
                         </span>
                       ) : (
-                        <span className="text-[10px] text-slate-600">—</span>
+                        <span className="text-[10px] text-slate-500">—</span>
                       )}
                     </td>
                     <td className="px-4 py-4">
@@ -229,7 +229,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                     )}
                     {isFixedMode && card.type !== 'text' && (
                       <div className="flex justify-center gap-1">
-                        <span className="p-1.5 text-slate-600">
+                        <span className="p-1.5 text-slate-500">
                           <Lock size={12} />
                         </span>
                       </div>
@@ -292,7 +292,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                 initial={{ scale: 0.9, opacity: 0 }} 
                 animate={{ scale: 1, opacity: 1 }} 
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-slate-900 p-8 rounded-[2rem] border border-slate-700 w-full max-w-2xl flex flex-col max-h-[90vh] shadow-2xl"
+                className="bg-slate-900 p-8 rounded-xl border border-slate-700 w-full max-w-2xl flex flex-col max-h-[90vh] shadow-2xl"
               >
                 <div className="flex items-center justify-between mb-6 shrink-0">
                   <div className="flex items-center gap-3">
@@ -322,7 +322,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                         </div>
                       </div>
 
-                      <div className="space-y-3 p-4 bg-slate-800/30 rounded-2xl border border-slate-800/50 shrink-0">
+                      <div className="space-y-3 p-4 bg-slate-800/30 rounded-xl border border-slate-800/50 shrink-0">
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">Rarity Grade</label>
                         <div className="grid grid-cols-2 gap-2">
                           {[
@@ -339,7 +339,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                               onClick={() => setEditing({...editing, rarity: r.id as Rarity})}
                               className={cn(
                                 "py-2 px-3 rounded-xl border-2 text-[10px] font-black uppercase tracking-tighter transition-all",
-                                editing.rarity === r.id ? r.color : "bg-slate-900/50 border-slate-800 text-slate-600 hover:border-slate-700",
+                                editing.rarity === r.id ? r.color : "bg-slate-900/50 border-slate-800 text-slate-500 hover:border-slate-700",
                                 isFixedMode && "opacity-50 cursor-not-allowed"
                               )}
                             >
@@ -368,7 +368,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                               <span>Reward Icon</span>
                               <span className="text-[10px] font-black text-indigo-400 bg-indigo-400/10 px-2 py-0.5 rounded-full border border-indigo-400/20">{editing.icon || 'Gift'}</span>
                             </label>
-                            <div className="flex-1 grid grid-cols-6 gap-2 p-3 bg-slate-950/50 rounded-2xl border border-slate-800/50 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
+                            <div className="flex-1 grid grid-cols-6 gap-2 p-3 bg-slate-950/50 rounded-xl border border-slate-800/50 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
                               {[
                                 'Gift', 'Package', 'Coins', 'Zap', 'Trophy', 'Medal', 'Award', 'Star', 'Heart', 'Apple', 'Citrus', 'Pizza', 'Cookie', 'IceCream', 'Cake', 'Coffee', 'Beer', 'Wine', 'Flower', 'Flower2', 'Sprout', 'Leaf', 'Trees', 'Car', 'Bike', 'Plane', 'Rocket', 'Gamepad2', 'Headphones', 'Camera', 'Music', 'Book', 'CheckCircle2'
                               ].map(iconName => {
@@ -406,7 +406,7 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                           </div>
                         )}
                         {editing.type === 'item' && (
-                          <div className="p-4 bg-indigo-500/5 rounded-2xl border border-indigo-500/20 space-y-4">
+                          <div className="p-4 bg-indigo-500/5 rounded-xl border border-indigo-500/20 space-y-4">
                             <div className="space-y-1.5">
                               <label className="text-[10px] font-bold text-indigo-400/60 uppercase tracking-wider ml-1">Item Function</label>
                               <select value={editing.itemType || 'double_xp'} onChange={e => setEditing({...editing, itemType: e.target.value as any})} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white text-xs">
@@ -444,10 +444,10 @@ export const RewardSettings = ({ pool, onUpdate, onReset, appState, onModeChange
                         </div>
                       </div>
 
-                      <div className="p-4 bg-slate-800/30 rounded-2xl border border-slate-800/50 space-y-3">
+                      <div className="p-4 bg-slate-800/30 rounded-xl border border-slate-800/50 space-y-3">
                         <div className="flex items-center justify-between mb-1 border-b border-white/5 pb-1">
                           <h5 className="text-[9px] font-black text-slate-500 uppercase tracking-[0.2em]">Frequency Control</h5>
-                          <span className="text-[8px] text-slate-600 font-bold uppercase tracking-widest">(Optional)</span>
+                          <span className="text-[8px] text-slate-500 font-bold uppercase tracking-widest">(Optional)</span>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-1.5">

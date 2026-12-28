@@ -543,7 +543,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
       style={viewportHeight !== null ? { height: `${viewportHeight}px` } : undefined}
     >
         {/* Header */}
-        <div className="py-2.5 px-4 sm:px-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/50 flex-shrink-0">
+        <div className="py-2.5 px-[var(--sd-page-px)] border-b border-slate-800 flex items-center justify-between bg-slate-950/50 flex-shrink-0">
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
             <h2 className="text-lg sm:text-xl font-black text-slate-50 tracking-tighter uppercase italic pr-1.5 flex items-center gap-2 leading-none">
               <Moon className="text-indigo-500 shrink-0" size={22} />
@@ -578,11 +578,11 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
           </button>
         </div>
 
-        <div className="p-5 sm:p-8 overflow-y-auto flex-grow custom-scrollbar lg:flex lg:flex-row lg:items-stretch lg:gap-8 space-y-6 lg:space-y-0 relative min-h-0 overscroll-contain">
+        <div className="sd-page-pad pb-6 lg:pb-8 overflow-y-auto flex-grow custom-scrollbar lg:flex lg:flex-row lg:items-stretch lg:gap-5 space-y-4 lg:space-y-0 relative min-h-0 overscroll-contain">
           {/* Left Column */}
-          <div className="space-y-2.5 sm:space-y-3 flex flex-col lg:w-1/2 lg:flex-1 lg:h-full">
+          <div className="space-y-3 flex flex-col lg:w-1/2 lg:flex-1 lg:h-full">
           {/* Daily Progress */}
-          <div className="bg-slate-950/50 rounded-2xl border border-slate-800 p-3 sm:p-4">
+          <div className="bg-slate-950/50 rounded-xl border border-slate-800 p-3 sm:p-4">
             {(() => {
               const dailyGoalInMinutes = dailyStats.dailyGoal;
               return (
@@ -592,12 +592,12 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                       <Target size={16} className="text-indigo-400" /> Daily Progress
                     </h3>
                     <span className="text-xs font-bold text-slate-400">
-                      <DurationText minutes={dailyStats.effectiveMinutes} /> <span className="text-slate-600">/</span> <DurationText minutes={dailyGoalInMinutes} />
+                      <DurationText minutes={dailyStats.effectiveMinutes} /> <span className="text-slate-500">/</span> <DurationText minutes={dailyGoalInMinutes} />
                     </span>
                   </div>
                   <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
                     <div 
-                      className="h-full bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.3)] transition-all" 
+                      className="h-full bg-indigo-500 transition-all" 
                       style={{ width: `${dailyGoalInMinutes > 0 ? Math.min((dailyStats.effectiveMinutes / dailyGoalInMinutes) * 100, 100) : 0}%` }}
                     />
                   </div>
@@ -632,8 +632,8 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                   exit={{ height: 0, opacity: 0 }}
                   className="overflow-hidden"
                 >
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       <StatCard icon={Sword} label={"Time"} value={formatDuration(dailyStats.effectiveMinutes)} color="text-indigo-400" />
                       <StatCard icon={Coins} label="Gold" value={dailyStats.gold} color="text-amber-400" />
                       <StatCard icon={Zap} label="XP" value={dailyStats.xp} color="text-indigo-400" />
@@ -641,7 +641,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                     </div>
 
                     {(dailyStats.levels > 0 || dailyStats.dungeons > 0) && (
-                      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                      <div className="grid grid-cols-2 gap-2.5">
                         {dailyStats.levels > 0 && <StatCard icon={Trophy} label="Levels" value={`+${dailyStats.levels}`} color="text-rose-400" />}
                         {dailyStats.dungeons > 0 && (
                           <StatCard 
@@ -656,9 +656,9 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                   </div>
 
                   {/* High Tier Items & Purchases */}
-                  <div className="mt-4 space-y-2">
+                  <div className="mt-2.5 space-y-2">
                     {dailyStats.highTier.length > 0 && (
-                      <div className="p-3 bg-slate-800/50 rounded-2xl border border-slate-700 flex items-center gap-3">
+                      <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700 flex items-center gap-3">
                         <Package className="text-purple-400" size={18} />
                         <div className="flex-1">
                           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Legendary Finds</p>
@@ -667,7 +667,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                       </div>
                     )}
                     {(dailyStats.bought.length > 0 || dailyStats.gacha.length > 0) && (
-                      <div className="p-3 bg-slate-800/50 rounded-2xl border border-slate-700 flex items-center gap-3">
+                      <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700 flex items-center gap-3">
                         <ShoppingBag className="text-amber-400" size={18} />
                         <div className="flex-1">
                           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Acquisitions</p>
@@ -1057,7 +1057,7 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center p-3 sm:p-3.5 bg-slate-950/50 rounded-2xl border border-slate-800 lg:flex-1 relative overflow-hidden">
+            <div className="flex flex-col items-center justify-center p-3 sm:p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 lg:flex-1 relative overflow-hidden">
               <motion.div 
                 className="flex justify-center gap-1 sm:gap-1.5"
                 animate={isCalculating ? { scale: [1, 1.2, 1], rotate: [0, -3, 3, 0] } : {}}
@@ -1083,9 +1083,9 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
           </div>
 
           {/* Right Column */}
-          <div className="space-y-4 flex flex-col lg:w-1/2 lg:flex-1 min-h-[500px] lg:h-full">
+          <div className="space-y-3 flex flex-col lg:w-1/2 lg:flex-1 min-h-[500px] lg:h-full">
           {/* Daily Reflection */}
-          <div className="bg-slate-800/20 rounded-2xl p-4 sm:p-6 border border-slate-700/30 space-y-3 flex flex-col flex-1 min-h-0">
+          <div className="bg-slate-800/20 rounded-xl p-4 sm:p-5 border border-slate-700/30 space-y-3 flex flex-col flex-1 min-h-0">
             <div className="flex items-center justify-between pb-2 border-b border-slate-700/40 gap-3 min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <MessageSquare size={15} className="text-sky-400 shrink-0" />
@@ -1182,14 +1182,14 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
                   onSave(today.dateString, rating, reflection, mood, title);
                   onNavigateToStats();
                 }}
-                className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-2xl font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 rounded-xl font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <span>Save Reflection</span>
                 <ArrowRight size={16} />
               </button>
               <button
                 onClick={handleSaveAndSleepNow}
-                className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 cursor-pointer"
+                className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-500/20 cursor-pointer"
               >
                 <Moon size={16} />
                 <span>{ledgerAudit.hasOpenSleepEntry ? 'Save & Continue Sleep' : 'Save & Sleep Now'}</span>

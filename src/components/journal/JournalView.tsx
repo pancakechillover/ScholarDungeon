@@ -488,7 +488,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
             value={entrySearch}
             onChange={(e) => setEntrySearch(e.target.value)}
             placeholder="Search"
-            className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-600 outline-none focus:border-indigo-500 transition-colors"
+            className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-500 outline-none focus:border-indigo-500 transition-colors"
           />
           <div className="flex gap-0.5">
             {(['all', 'notes', 'starred'] as const).map((f) => (
@@ -508,7 +508,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
         <div className="flex-1 overflow-y-auto custom-scrollbar py-1">
           {visibleEntries.length === 0 && (
-            <p className="px-4 py-6 text-[11px] text-slate-600 italic text-center">No entries</p>
+            <p className="px-4 py-6 text-[11px] text-slate-500 italic text-center">No entries</p>
           )}
           {visibleEntries.map((d) => {
             const log = state.dailyLogs?.[d];
@@ -552,7 +552,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-slate-900">
         {/* Header — compact single-row bar aligned with Ledger */}
-        <div className="py-2.5 px-4 sm:px-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/50 relative flex-shrink-0">
+        <div className="py-2.5 px-[var(--sd-page-px)] border-b border-slate-800 flex items-center justify-between bg-slate-950/50 relative flex-shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
               <div className="flex items-center gap-2">
@@ -584,7 +584,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <div className="flex items-center bg-slate-950/50 border border-slate-800/80 rounded-2xl p-1 shrink-0 h-10">
+              <div className="flex items-center bg-slate-950/50 border border-slate-800/80 rounded-xl p-1 shrink-0 h-10">
                 <DatePicker
                   value={selectedDateStr}
                   onChange={(val) => val && setSelectedDate(parseISO(val))}
@@ -606,7 +606,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
               <button
                 onClick={() => setShowBatchExport(true)}
-                className="h-10 px-3.5 rounded-2xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2 text-xs font-bold transition-colors shrink-0"
+                className="h-10 px-3.5 rounded-xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2 text-xs font-bold transition-colors shrink-0"
                 title="Batch Export"
               >
                 <Download size={16} />
@@ -615,7 +615,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
               <button
                 onClick={onBack}
-                className="w-10 h-10 rounded-2xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors shrink-0"
+                className="w-10 h-10 rounded-xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors shrink-0"
                 title="Close Journal"
               >
                 <X size={20} />
@@ -625,23 +625,23 @@ export const JournalView: React.FC<JournalViewProps> = ({
         </div>
 
         {/* Main Workspace Body — matches Start/End of the Day spacing while preserving the Tome spread */}
-        <div className="p-4 sm:p-6 lg:p-8 overflow-y-auto flex-grow custom-scrollbar flex flex-col">
+        <div className="sd-page-pad pb-6 lg:pb-8 overflow-y-auto flex-grow custom-scrollbar flex flex-col">
           <div className="w-full max-w-7xl mx-auto flex-1 flex flex-col">
             {/* ========================================================================= */}
             {/* PATCHOULI / OPEN TOME SPREAD (摊开的学者日记圣典)                          */}
             {/* ========================================================================= */}
             <div className="relative pr-0 md:pr-12 flex-1 flex flex-col">
               {/* Tome Main Container */}
-              <div className="relative flex-1 flex flex-col rounded-[2rem] bg-gradient-to-b from-slate-900 via-slate-950/90 to-slate-950 p-2 sm:p-3.5 md:p-5 border border-slate-800/90 shadow-2xl overflow-visible">
+              <div className="relative flex-1 flex flex-col rounded-xl bg-gradient-to-b from-slate-900 via-slate-950/90 to-slate-950 p-2 sm:p-3.5 md:p-5 border border-slate-800/90 shadow-2xl overflow-visible">
                 {/* Decorative Leather Tome Outer Binding Header Ornaments */}
                 <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-indigo-500/30 to-transparent" />
 
                 {/* Book Spread Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 relative flex-1 min-h-[540px] rounded-3xl bg-slate-950/60 border border-slate-800/80 overflow-hidden shadow-inner">
+                <div className="grid grid-cols-1 lg:grid-cols-2 relative flex-1 min-h-[540px] rounded-xl bg-slate-950/60 border border-slate-800/80 overflow-hidden">
                   {/* Central Book Spine Crease & Stitching (Desktop Only, Stationary) */}
                   <div className="hidden lg:block absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-8 pointer-events-none z-20">
                     <div className="w-full h-full bg-gradient-to-r from-black/40 via-slate-950/90 to-black/40 opacity-90" />
-                    <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-slate-800/80 shadow-[0_0_8px_rgba(0,0,0,0.8)]" />
+                    <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-slate-800/80" />
                     {/* Decorative Book Ribbon / Bookmark hanging at the top */}
                     <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-3.5 h-10 bg-indigo-500/80 rounded-b-md shadow-md border-b-2 border-indigo-400" />
                   </div>
@@ -798,7 +798,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                             </div>
 
                             {/* Rating Display Panel */}
-                            <div className="flex flex-col items-center justify-center p-3.5 sm:p-4 bg-slate-950/50 rounded-2xl border border-slate-800 flex-1 relative overflow-hidden">
+                            <div className="flex flex-col items-center justify-center p-3.5 sm:p-4 bg-slate-950/50 rounded-xl border border-slate-800 flex-1 relative overflow-hidden">
                               <motion.div 
                                 className="flex justify-center gap-1 sm:gap-1.5"
                                 animate={isCalculating ? { scale: [1, 1.15, 1], rotate: [0, -3, 3, 0] } : {}}
@@ -832,7 +832,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                             <ChevronLeft size={14} />
                             <span>Previous Entry</span>
                           </button>
-                          <span className="text-[10px] font-mono text-slate-600">
+                          <span className="text-[10px] font-mono text-slate-500">
                             {format(selectedDate, 'MMM dd')}
                           </span>
                         </div>
@@ -883,7 +883,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                         )}
 
                         {/* Daily Reflection Card (Styled like Start/End of the Day) */}
-                        <div className="bg-slate-800/20 rounded-2xl p-4 sm:p-5 border border-slate-700/30 space-y-3 flex flex-col flex-1">
+                        <div className="bg-slate-800/20 rounded-xl p-4 sm:p-5 border border-slate-700/30 space-y-3 flex flex-col flex-1">
                           <div className="flex items-center justify-between pb-2.5 border-b border-slate-700/40 gap-2.5 min-w-0">
                             {/* Left: Icon + Editable Title */}
                             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -937,7 +937,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
                         {/* Right Page Footer */}
                         <div className="pt-3 border-t border-slate-800/60 flex items-center justify-between text-xs text-slate-500 font-mono">
-                          <span className="font-bold text-slate-600 uppercase tracking-widest text-[10px]">
+                          <span className="font-bold text-slate-500 uppercase tracking-widest text-[10px]">
                             {reflection.trim() ? `${wordCount} words` : 'Empty Page'}
                           </span>
                           <button
@@ -1031,7 +1031,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
               {/* Mobile / Small Screen Bookmarks Strip */}
               {bookmarks.length > 0 && (
-                <div className="md:hidden mt-4 p-2.5 bg-slate-900/60 rounded-2xl border border-slate-800/80 flex items-center gap-2 overflow-x-auto custom-scrollbar">
+                <div className="md:hidden mt-4 p-2.5 bg-slate-900/60 rounded-xl border border-slate-800/80 flex items-center gap-2 overflow-x-auto custom-scrollbar">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-400 shrink-0 pr-2 border-r border-slate-800">
                     <Bookmark size={14} className="text-amber-400" />
                     <span>Bookmarks:</span>

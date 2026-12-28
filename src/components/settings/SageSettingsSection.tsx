@@ -17,7 +17,7 @@ interface SageSettingsProps {
 
 export const SageSettingsSection: React.FC<SageSettingsProps> = ({ state, setState }) => {
   return (
-    <div id="setting-sage" className="space-y-8">
+    <div id="setting-sage" className="space-y-6">
       <div>
         <h3 className="text-xl font-black uppercase tracking-widest text-white mb-2">Emerald Sage</h3>
         <p className="text-sm text-slate-400">An AI mentor fueled by your reflections and journey data.</p>
@@ -87,7 +87,7 @@ const SageConfigManager: React.FC<{ state: AppState, setState: React.Dispatch<Re
   };
 
   return (
-    <div className={cn("border rounded-3xl overflow-hidden", "bg-slate-900/40 border-slate-800")}>
+    <div className={cn("border rounded-xl overflow-hidden", "bg-slate-900/40 border-slate-800")}>
       <div className={cn("flex border-b", "border-slate-800")}>
         <button onClick={() => setActiveTab('models')} className={cn("flex-1 py-3 text-[10px] font-black uppercase tracking-widest transition-colors", 
           activeTab === 'models' ? ("bg-indigo-500/10 text-indigo-400 border-b-2 border-indigo-500") : ("text-slate-500 hover:text-slate-300"))}>Models</button>
@@ -110,7 +110,7 @@ const SageConfigManager: React.FC<{ state: AppState, setState: React.Dispatch<Re
                     className={cn(
                       "py-2 px-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border",
                       personalityType === type 
-                        ? ("bg-indigo-600 border-indigo-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]")
+                        ? ("bg-indigo-600 border-indigo-500 text-white")
                         : ("bg-slate-950 border-slate-800 text-slate-500 hover:border-slate-700")
                     )}
                   >
@@ -139,7 +139,7 @@ const SageConfigManager: React.FC<{ state: AppState, setState: React.Dispatch<Re
                   value={personalityPrompts[personalityType] || (personalityType === 'friend' ? defaultFriendPrompt : (personalityType === 'master' ? defaultMasterPrompt : (personalityType === 'sage' ? defaultSagePrompt : '')))}
                   onChange={(e) => updatePersonalityPrompt(personalityType, e.target.value)}
                   placeholder={personalityType === 'custom' ? "Enter your custom AI personality instructions..." : ""}
-                  className={cn("w-full h-40 border rounded-2xl px-4 py-3 text-xs font-medium focus:border-indigo-500 outline-none transition-all resize-none custom-scrollbar leading-relaxed",
+                  className={cn("w-full h-40 border rounded-xl px-4 py-3 text-xs font-medium focus:border-indigo-500 outline-none transition-all resize-none custom-scrollbar leading-relaxed",
                     "bg-slate-950 border-slate-800 text-slate-300"
                   )}
                 />
@@ -154,7 +154,7 @@ const SageConfigManager: React.FC<{ state: AppState, setState: React.Dispatch<Re
         {activeTab === 'models' && (
           <div className="space-y-4">
             {editingModel ? (
-              <div className="space-y-4 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+              <div className="space-y-4 bg-slate-950 p-4 rounded-xl border border-slate-800">
                 <input type="text" placeholder="Profile Name (e.g. GPT-4o)" value={editingModel.name} onChange={(e) => setEditingModel({...editingModel, name: e.target.value})} className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 text-white text-sm" />
                 <select value={editingModel.provider} onChange={(e) => {
                   const newProvider = e.target.value as any;
@@ -244,7 +244,7 @@ const SageConfigManager: React.FC<{ state: AppState, setState: React.Dispatch<Re
         {activeTab === 'prompts' && (
           <div className="space-y-4">
             {editingPrompt ? (
-              <div className={cn("space-y-4 p-4 rounded-2xl border", "bg-slate-950 border-slate-800")}>
+              <div className={cn("space-y-4 p-4 rounded-xl border", "bg-slate-950 border-slate-800")}>
                 <input type="text" placeholder="Prompt Title (e.g. Scold Me)" value={editingPrompt.title} onChange={(e) => setEditingPrompt({...editingPrompt, title: e.target.value})} className={cn("w-full border rounded-xl px-4 py-2 text-sm", "bg-slate-900 border-slate-800 text-white")} />
                 <textarea placeholder="Enter custom prompt content..." value={editingPrompt.prompt} onChange={(e) => setEditingPrompt({...editingPrompt, prompt: e.target.value})} className={cn("w-full h-32 border rounded-xl px-4 py-2 text-sm resize-none custom-scrollbar", "bg-slate-900 border-slate-800 text-white")} />
                 <div className="flex gap-2">
@@ -328,7 +328,7 @@ const SageLoadingTimer = ({ startTime, _isDarkTheme: __isDarkTheme, onCancel }: 
   }, [startTime]);
 
   return (
-    <div className={cn("p-4 rounded-2xl rounded-tl-none flex items-center gap-3 border",
+    <div className={cn("p-4 rounded-xl rounded-tl-none flex items-center gap-3 border",
       "bg-slate-900/80 border-indigo-500/20"
     )}>
        <RefreshCw className={cn("animate-spin", "text-indigo-400")} size={16} />
@@ -624,9 +624,9 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
-      <div className="flex justify-between items-center bg-indigo-500/10 border border-indigo-500/20 p-6 rounded-3xl">
+      <div className="flex justify-between items-center bg-indigo-500/10 border border-indigo-500/20 p-6 rounded-xl">
         <div className="flex items-center gap-4">
-          <div className="p-3 bg-indigo-500/20 rounded-2xl border border-indigo-500/30">
+          <div className="p-3 bg-indigo-500/20 rounded-xl border border-indigo-500/30">
              <Bot className="text-indigo-400" size={24} />
           </div>
           <div>
@@ -667,7 +667,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
         )}
       </AnimatePresence>
 
-      <div className={cn("relative flex flex-row rounded-3xl border overflow-hidden min-h-[500px] h-[600px]", "bg-slate-950/50 border-slate-800")}>
+      <div className={cn("relative flex flex-row rounded-xl border overflow-hidden min-h-[500px] h-[600px]", "bg-slate-950/50 border-slate-800")}>
         
         {/* Sidebar Mobile Backdrop */}
         <AnimatePresence>
@@ -717,7 +717,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
                       }
                     }}
                     className={cn(
-                      "w-full text-left p-3 rounded-2xl transition-all group flex items-start gap-3",
+                      "w-full text-left p-3 rounded-xl transition-all group flex items-start gap-3",
                       editingConvoId !== convo.id ? "cursor-pointer" : "",
                       activeConversationId === convo.id
                         ? "bg-indigo-500/15 border border-indigo-500/30"
@@ -744,7 +744,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
                           {convo.title}
                         </div>
                       )}
-                      <div className={cn("text-[10px] mt-1", "text-slate-600")}>
+                      <div className={cn("text-[10px] mt-1", "text-slate-500")}>
                         {new Date(convo.updatedAt).toLocaleDateString()}
                       </div>
                     </div>
@@ -823,7 +823,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
           {history.map((msg, idx) => (
             <div key={idx} className={cn("flex flex-col group", msg.role === 'user' ? "items-end" : "items-start")}>
               <div className={cn(
-                "max-w-[85%] p-4 rounded-2xl text-sm font-medium leading-relaxed shadow-lg relative",
+                "max-w-[85%] p-4 rounded-xl text-sm font-medium leading-relaxed shadow-lg relative",
                 msg.role === 'user' 
                   ? "bg-indigo-600 border border-indigo-500 text-white rounded-tr-none" 
                   : cn(
@@ -854,7 +854,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
                 "flex items-center gap-3 mt-1.5 px-2",
                 msg.role === 'user' ? "flex-row-reverse" : "flex-row"
               )}>
-                <span className="text-[9px] font-bold text-slate-600 uppercase tracking-widest shrink-0">
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest shrink-0">
                   {msg.role === 'user' ? 'Scholar' : 'Emerald Sage'} • {new Date(msg.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}
                 </span>
                 
@@ -885,7 +885,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
           )}
 
           {error && (
-            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-2xl text-red-400 text-xs font-bold font-mono">
+            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold font-mono">
               {error}
             </div>
           )}
@@ -900,7 +900,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
                 initial={{ opacity: 0, y: 10, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                className={cn("absolute bottom-full left-4 mb-2 w-64 rounded-2xl shadow-2xl p-2 z-20 overflow-hidden",
+                className={cn("absolute bottom-full left-4 mb-2 w-64 rounded-xl shadow-2xl p-2 z-20 overflow-hidden",
                   "bg-slate-900 border border-slate-800"
                 )}
               >
@@ -948,7 +948,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
                   ) : (
                     <div className="p-6 text-center">
                        <p className={cn("text-[10px] font-bold uppercase tracking-widest",
-                         "text-slate-600"
+                         "text-slate-500"
                        )}>Library is empty</p>
                     </div>
                   )}
@@ -961,7 +961,7 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
               <button 
                 onClick={() => setShowPromptSelector(!showPromptSelector)}
                 className={cn(
-                  "flex-shrink-0 w-12 h-14 rounded-2xl border transition-all flex items-center justify-center",
+                  "flex-shrink-0 w-12 h-14 rounded-xl border transition-all flex items-center justify-center",
                   showPromptSelector 
                     ? "bg-indigo-600 border-indigo-500 text-white" 
                     : ("bg-slate-950 border-slate-800 text-slate-500 hover:border-indigo-500/50 hover:text-indigo-400")
@@ -978,8 +978,8 @@ const SageInterface: React.FC<SageInterfaceProps> = ({ state, setState }) => {
                   onChange={(e) => setUserInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
                   placeholder="Message the Sage..."
-                  className={cn("w-full h-14 border rounded-2xl px-5 outline-none transition-all",
-                    "bg-slate-950 border-slate-800 text-slate-200 focus:border-indigo-500 placeholder:text-slate-600"
+                  className={cn("w-full h-14 border rounded-xl px-5 outline-none transition-all",
+                    "bg-slate-950 border-slate-800 text-slate-200 focus:border-indigo-500 placeholder:text-slate-500"
                   )}
                 />
                 <button 

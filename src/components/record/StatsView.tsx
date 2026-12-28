@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { Stats } from './Stats';
 import { AppState, Dungeon, MajorDungeon, StudySession } from '../../types';
 import type { LedgerNavigationTarget } from '../../lib/ledgerUtils';
@@ -39,16 +38,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
   onOpenLedger
 }) => {
   return (
-    <div className="w-full sd-page-pad pb-6 lg:pb-8">
-      <AnimatePresence mode="wait">
-        {(
-          <motion.div
-            key="stats-overview"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="w-full"
-          >
+    <div className="w-full sd-page-pad">
+      <div className="w-full">
             <Stats 
               state={state} 
               setState={setState}
@@ -65,9 +56,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               onOpenJournal={(dateStr) => onOpenJournalPage?.(dateStr)}
               onOpenLedger={onOpenLedger}
             />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </div>
     </div>
   );
 };

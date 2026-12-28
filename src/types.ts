@@ -355,6 +355,7 @@ export interface AppState {
   coinPerMinuteMax?: number;
   theme?: string;
   autoTheme?: boolean;
+  followSystemTheme?: boolean;
   dayTheme?: string;
   nightTheme?: string;
   autoThemeNightStart?: string; // HH:mm

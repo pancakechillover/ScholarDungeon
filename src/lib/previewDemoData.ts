@@ -1351,7 +1351,7 @@ export function buildPreviewDemoData(
     coinsPerFocusMinute: 1,
     rewardChestIntervalMinutes: 25,
     theme: 'daylight',
-    autoTheme: false,
+    autoTheme: true,
     dayTheme: 'daylight',
     nightTheme: 'night',
     autoThemeDayStart: '08:00',

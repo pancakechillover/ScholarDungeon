@@ -7,10 +7,50 @@ import {
   Search,
   Sparkles,
   Check,
-  X
+  X,
+  History
 } from 'lucide-react';
 import { Dungeon, MajorDungeon } from '../../types';
 import { cn, getDungeonHierarchyStats, isDungeonRoutinePaused } from '../../lib/utils';
+
+type PickerFilterMode = 'all' | 'active' | 'recent';
+
+const PICKER_MODE_KEY = 'sd_expedition_picker_mode';
+const PICKER_RECENT_KEY = 'sd_expedition_picker_recent';
+const MAX_RECENT_EXPEDITIONS = 12;
+
+function readPickerMode(): PickerFilterMode {
+  try {
+    const raw = localStorage.getItem(PICKER_MODE_KEY);
+    if (raw === 'all' || raw === 'active' || raw === 'recent') return raw;
+  } catch {}
+  return 'active';
+}
+
+function writePickerMode(mode: PickerFilterMode) {
+  try {
+    localStorage.setItem(PICKER_MODE_KEY, mode);
+  } catch {}
+}
+
+function readRecentIds(): string[] {
+  try {
+    const raw = localStorage.getItem(PICKER_RECENT_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentId(id: string): string[] {
+  const prev = readRecentIds().filter((x) => x !== id);
+  const next = [id, ...prev].slice(0, MAX_RECENT_EXPEDITIONS);
+  try {
+    localStorage.setItem(PICKER_RECENT_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
 
 interface ExpeditionTreePickerProps {
   dungeons: Dungeon[];
@@ -44,30 +84,44 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
-  const [filterMode, setFilterMode] = useState<'all' | 'active'>(includeCompleted ? 'all' : 'active');
+  const [filterMode, setFilterMode] = useState<PickerFilterMode>(() => readPickerMode());
+  const [recentIds, setRecentIds] = useState<string[]>(() => readRecentIds());
+
+  const handleSetFilterMode = (mode: PickerFilterMode) => {
+    setFilterMode(mode);
+    writePickerMode(mode);
+  };
+
+  const handlePick = (sel: { id: string; name: string; parentName?: string; depth?: number }) => {
+    if (sel.id && sel.id !== 'free_study') {
+      setRecentIds(recordRecentId(sel.id));
+    }
+    onSelect(sel);
+    if (onClose) onClose();
+  };
 
   // Filter dungeons based on status and mode
   const activeDungeons = useMemo(() => {
     return dungeons.filter(d => {
       if (d.status === 'archived') return false;
       if (isDungeonRoutinePaused(d.id, dungeons, majorDungeons)) return false;
-      if (!includeCompleted || filterMode === 'active') {
+      if (filterMode === 'active') {
         return d.status !== 'completed';
       }
       return true;
     });
-  }, [dungeons, majorDungeons, includeCompleted, filterMode]);
+  }, [dungeons, majorDungeons, filterMode]);
 
   const activeMajors = useMemo(() => {
     return majorDungeons.filter(m => {
       if (m.status === 'archived') return false;
       if (m.isRoutine && m.isRoutinePaused) return false;
-      if (!includeCompleted || filterMode === 'active') {
+      if (filterMode === 'active') {
         return m.status !== 'completed';
       }
       return true;
     });
-  }, [majorDungeons, includeCompleted, filterMode]);
+  }, [majorDungeons, filterMode]);
 
   // Expand all by default when loaded or searching. The previous effect reset
   // `expandedNodes` on every `activeMajors`/`activeDungeons` reference change —
@@ -167,8 +221,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
               // instead of picking it as an active timer target.
               setExpandedNodes(prev => ({ ...prev, [tier.id]: !prev[tier.id] }));
             } else {
-              onSelect({ id: tier.id, name: tier.name, parentName, depth: tierDepth });
-              if (onClose) onClose();
+              handlePick({ id: tier.id, name: tier.name, parentName, depth: tierDepth });
             }
           }}
         >
@@ -242,6 +295,59 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
     );
   };
 
+  // Resolve recent expedition items against live dungeons/majorDungeons (newest first)
+  const recentItems = useMemo(() => {
+    const out: Array<{
+      id: string;
+      name: string;
+      parentName?: string;
+      depth: number;
+      isMajor: boolean;
+      isCompleted: boolean;
+    }> = [];
+    for (const id of recentIds) {
+      const sub = dungeons.find((d) => d.id === id);
+      if (sub) {
+        if (sub.status === 'archived' || isDungeonRoutinePaused(sub.id, dungeons, majorDungeons)) continue;
+        // Skip summary nodes that currently have children
+        if (dungeons.some((c) => c.parentId === sub.id && c.status !== 'archived')) continue;
+        const parentMajor = sub.parentId ? majorDungeons.find((m) => m.id === sub.parentId) : undefined;
+        const parentSub = !parentMajor && sub.parentId ? dungeons.find((d) => d.id === sub.parentId) : undefined;
+        out.push({
+          id: sub.id,
+          name: sub.name,
+          parentName: parentMajor?.name || parentSub?.name || 'General',
+          depth: getDepth(sub.id),
+          isMajor: false,
+          isCompleted: sub.status === 'completed',
+        });
+        continue;
+      }
+      const maj = majorDungeons.find((m) => m.id === id);
+      if (maj) {
+        if (maj.status === 'archived' || (maj.isRoutine && maj.isRoutinePaused)) continue;
+        if (dungeons.some((c) => c.parentId === maj.id && c.status !== 'archived')) continue;
+        out.push({
+          id: maj.id,
+          name: maj.name,
+          depth: 0,
+          isMajor: true,
+          isCompleted: maj.status === 'completed',
+        });
+      }
+    }
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return out;
+    return out.filter(
+      (it) =>
+        it.name.toLowerCase().includes(q) ||
+        (it.parentName && it.parentName.toLowerCase().includes(q))
+    );
+  }, [recentIds, dungeons, majorDungeons, searchTerm]);
+
+  // Suppress unused warning when caller passes includeCompleted
+  void includeCompleted;
+
   // Find standalone sub-dungeons that don't belong to any major
   const standaloneDungeons = activeDungeons.filter(d => !d.parentId || !majorDungeons.some(m => m.id === d.parentId) && !dungeons.some(p => p.id === d.parentId));
 
@@ -256,7 +362,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
       className={cn(
         embedded
           ? "bg-slate-950/60 border border-slate-800 rounded-xl overflow-hidden flex flex-col"
-          : "bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col z-50",
+          : "bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden flex flex-col z-50",
         className
       )}
     >
@@ -268,51 +374,54 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
         )}
       >
         {!embedded && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 shrink-0">
               <Layers size={14} className="text-indigo-400" />
               <span className="text-xs font-bold text-slate-300 uppercase tracking-wider whitespace-nowrap">
                 Select from Expedition
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {includeCompleted && (
-                <div className="flex items-center gap-0.5 bg-slate-950/80 p-0.5 rounded-lg border border-slate-800 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => setFilterMode('all')}
-                    className={cn(
-                      "px-2 py-0.5 rounded font-semibold transition-all",
-                      filterMode === 'all' ? "bg-indigo-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
-                    )}
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterMode('active')}
-                    className={cn(
-                      "px-2 py-0.5 rounded font-semibold transition-all",
-                      filterMode === 'active' ? "bg-indigo-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
-                    )}
-                  >
-                    Incomplete
-                  </button>
-                </div>
-              )}
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors ml-0.5"
-                  title="Close"
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                title="Close"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
         )}
+
+        {/* Unified persisted filter tabs: All / Incomplete / Recent */}
+        <div className="grid grid-cols-3 gap-0.5 bg-slate-950/80 p-0.5 rounded-lg border border-slate-800 text-[10px]">
+          {([
+            ['active', 'Incomplete'],
+            ['all', 'All'],
+            ['recent', 'Recent'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => handleSetFilterMode(key)}
+              className={cn(
+                "px-2 py-1 rounded-md font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap",
+                filterMode === key
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+              )}
+            >
+              {key === 'recent' && <History size={10} className="shrink-0" />}
+              <span>{label}</span>
+              {key === 'recent' && recentItems.length > 0 && !searchTerm.trim() && (
+                <span className={cn("tabular-nums opacity-75 text-[9px]", filterMode === 'recent' ? "text-indigo-100" : "text-slate-500")}>
+                  {recentItems.length}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
 
         {/* Search Bar */}
         <div className="relative">
@@ -322,7 +431,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search expedition or tier..."
-            className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors theme-caret"
+            className="w-full bg-slate-950/70 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors theme-caret"
             autoFocus={!embedded}
           />
         </div>
@@ -396,7 +505,61 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
           </div>
         )}
 
-        {totalItemCount === 0 ? (
+        {filterMode === 'recent' ? (
+          recentItems.length === 0 ? (
+            <div className="py-8 text-center flex flex-col items-center justify-center">
+              <History size={22} className="text-slate-600 mb-2" />
+              <p className="text-xs text-slate-500 font-medium">No recent expeditions yet</p>
+              <p className="text-[10px] text-slate-500 mt-0.5">Items you select will appear here</p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {recentItems.map((it) => {
+                const isSelected = selectedId === it.id;
+                return (
+                  <div
+                    key={it.id}
+                    className={cn(
+                      "group flex items-center justify-between gap-2 py-1.5 px-2 rounded-lg transition-colors cursor-pointer select-none border",
+                      isSelected
+                        ? "bg-indigo-500/12 border-indigo-500/55 text-slate-100"
+                        : "hover:bg-slate-800/70 hover:border-slate-700/70 border-transparent text-slate-200"
+                    )}
+                    onClick={() => handlePick({ id: it.id, name: it.name, parentName: it.parentName, depth: it.depth })}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          "w-1.5 h-1.5 rounded-full shrink-0",
+                          isSelected ? "bg-indigo-500" : it.isCompleted ? "bg-emerald-500" : "bg-slate-500 group-hover:bg-indigo-500"
+                        )}
+                      />
+                      <span className={cn(
+                        "text-[9.5px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider shrink-0",
+                        it.isMajor
+                          ? "bg-indigo-500/12 ld-indigo border border-indigo-500/25"
+                          : "bg-slate-800 text-slate-400"
+                      )}>
+                        {it.isMajor ? 'GOAL' : `Tier ${it.depth}`}
+                      </span>
+                      <span className={cn("text-xs truncate", isSelected ? "font-bold text-slate-100" : "font-semibold text-slate-200")}>
+                        {it.name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {it.parentName && (
+                        <span className="text-[10px] text-slate-500 truncate max-w-[110px]">
+                          {it.parentName}
+                        </span>
+                      )}
+                      {isSelected && <Check size={13} strokeWidth={2.5} className="ld-indigo shrink-0" />}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : totalItemCount === 0 ? (
           <div className="py-8 text-center flex flex-col items-center justify-center">
             <Target size={24} className="text-slate-600 mb-2" />
             <p className="text-xs text-slate-500 font-medium">No active expeditions found</p>
@@ -430,8 +593,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
                         toggleExpand(major.id, e);
                       } else {
                         // Allow picking major if no tiers
-                        onSelect({ id: major.id, name: major.name, depth: 0 });
-                        if (onClose) onClose();
+                        handlePick({ id: major.id, name: major.name, depth: 0 });
                       }
                     }}
                   >

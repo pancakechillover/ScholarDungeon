@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { MOOD_OPTIONS, DEFAULT_ENABLED_MOODS } from '../../constants';
-import { Trash2, Volume2, VolumeX, Sun, Moon, Smile, Trees, Waves, Target, Eye, Palette, Check, Bell, BellOff, RefreshCw, Sunrise, CloudSun, Lollipop, History, Globe, CalendarCheck, Clock, MapPin, Settings2 } from 'lucide-react';
+import { Trash2, Volume2, VolumeX, Sun, Moon, Monitor, Smile, Trees, Waves, Target, Eye, Palette, Check, Bell, BellOff, RefreshCw, Sunrise, CloudSun, Lollipop, History, Globe, CalendarCheck, Clock, MapPin, Settings2 } from 'lucide-react';
+import { isScheduleNightNow } from '../../hooks/useGameState';
 import { cn } from '../../lib/utils';
 import { playSound } from '../../lib/sound';
 import { ConfirmModal } from '../modals/ConfirmModal';
@@ -51,10 +52,13 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
   ];
   
   const autoTheme = state.autoTheme ?? true;
+  const followSystemTheme = Boolean(state.followSystemTheme);
+  const showAutoSlots = autoTheme || followSystemTheme;
+  const isScheduledAuto = autoTheme && !followSystemTheme;
   const dayTheme = state.dayTheme || 'daylight';
   const nightTheme = state.nightTheme || 'night';
-  const dayStart = state.autoThemeDayStart ?? 8;
-  const nightStart = state.autoThemeNightStart ?? 20;
+  const dayStart = typeof state.autoThemeDayStart === 'string' && state.autoThemeDayStart ? state.autoThemeDayStart : '08:00';
+  const nightStart = typeof state.autoThemeNightStart === 'string' && state.autoThemeNightStart ? state.autoThemeNightStart : '20:00';
   const timezone = state.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const soundEnabled = state.soundEnabled ?? true;
@@ -395,7 +399,7 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div id="setting-themes" className="space-y-6">
         <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
           <Palette size={20} />
@@ -409,16 +413,36 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
               return (
                 <button
                   key={theme.id}
-                  onClick={() => setState(prev => ({ ...prev, theme: theme.id, autoTheme: false }))}
+                  onClick={() => {
+                    setState(prev => {
+                      const followSys = Boolean(prev.followSystemTheme);
+                      const autoSchedule = prev.autoTheme ?? true;
+                      if (followSys) {
+                        const isDark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+                        return isDark
+                          ? { ...prev, theme: theme.id, nightTheme: theme.id }
+                          : { ...prev, theme: theme.id, dayTheme: theme.id };
+                      }
+                      if (autoSchedule) {
+                        const dStart = typeof prev.autoThemeDayStart === 'string' && prev.autoThemeDayStart ? prev.autoThemeDayStart : '08:00';
+                        const nStart = typeof prev.autoThemeNightStart === 'string' && prev.autoThemeNightStart ? prev.autoThemeNightStart : '20:00';
+                        const isNight = isScheduleNightNow(dStart, nStart, prev.timezone);
+                        return isNight
+                          ? { ...prev, theme: theme.id, nightTheme: theme.id }
+                          : { ...prev, theme: theme.id, dayTheme: theme.id };
+                      }
+                      return { ...prev, theme: theme.id };
+                    });
+                  }}
                   className={cn(
-                    "flex flex-col items-center gap-3 p-4 rounded-2xl border-2 transition-all",
+                    "flex flex-col items-center gap-3 p-4 rounded-xl border-2 transition-all",
                     isActive 
-                      ? "bg-indigo-500/10 border-indigo-500 shadow-[0_0_15px_rgba(99,102,241,0.2)]" 
+                      ? "bg-indigo-500/10 border-indigo-500" 
                       : "bg-slate-900 border-slate-800 hover:border-slate-700"
                   )}
                 >
                   <div 
-                    className="w-12 h-12 rounded-full border-2 border-slate-700/50 shadow-inner flex items-center justify-center"
+                    className="w-12 h-12 rounded-full border-2 border-slate-700/50 flex items-center justify-center"
                     style={{ backgroundColor: theme.color }}
                   >
                     <theme.icon size={20} style={{ color: theme.iconColor }} />
@@ -431,54 +455,94 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
             })}
           </div>
 
-          <div id="setting-auto-sync" className="flex items-center justify-between gap-3 py-3.5 border-b border-slate-800/60">
-            <div className="flex items-center gap-3">
-              <div className={cn("p-2 rounded-xl transition-colors", autoTheme ? "bg-indigo-500/10 text-indigo-400" : "bg-slate-800 text-slate-500")}>
-                <History size={20} />
+          <div className="divide-y divide-slate-800/60 border-b border-slate-800/60">
+            <div id="setting-auto-sync" className="flex items-center justify-between gap-3 py-3.5">
+              <div className="flex items-center gap-3">
+                <div className={cn("p-2 rounded-xl transition-colors", isScheduledAuto ? "bg-indigo-500/10 text-indigo-400" : "bg-slate-800 text-slate-500")}>
+                  <History size={20} />
+                </div>
+                <div>
+                  <div className="text-[13px] font-semibold text-slate-100">Auto Sync System</div>
+                  <div className="text-[11px] text-slate-500">Switch Day/Night themes automatically</div>
+                </div>
               </div>
-              <div>
-                <div className="text-[13px] font-semibold text-slate-100">Auto Sync System</div>
-                <div className="text-[11px] text-slate-500">Switch Day/Night themes automatically</div>
-              </div>
-            </div>
-            <button
-              onClick={() => setState(prev => ({ ...prev, autoTheme: !autoTheme }))}
-              className={cn(
-                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
-                autoTheme ? "bg-indigo-500" : "bg-slate-700"
-              )}
-            >
-              <span
+              <button
+                onClick={() => setState(prev => {
+                  const next = !(prev.autoTheme ?? true);
+                  return next
+                    ? { ...prev, autoTheme: true, followSystemTheme: false }
+                    : { ...prev, autoTheme: false };
+                })}
                 className={cn(
-                  "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-                  autoTheme ? "translate-x-6" : "translate-x-1"
+                  "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
+                  isScheduledAuto ? "bg-indigo-500" : "bg-slate-700"
                 )}
-              />
-            </button>
+              >
+                <span
+                  className={cn(
+                    "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
+                    isScheduledAuto ? "translate-x-6" : "translate-x-1"
+                  )}
+                />
+              </button>
+            </div>
+
+            <div id="setting-follow-system-theme" className="flex items-center justify-between gap-3 py-3.5">
+              <div className="flex items-center gap-3">
+                <div className={cn("p-2 rounded-xl transition-colors", followSystemTheme ? "bg-indigo-500/10 text-indigo-400" : "bg-slate-800 text-slate-500")}>
+                  <Monitor size={20} />
+                </div>
+                <div>
+                  <div className="text-[13px] font-semibold text-slate-100">Follow System Theme</div>
+                  <div className="text-[11px] text-slate-500">Switch Light/Dark themes with OS appearance</div>
+                </div>
+              </div>
+              <button
+                onClick={() => setState(prev => {
+                  const next = !Boolean(prev.followSystemTheme);
+                  return next
+                    ? { ...prev, followSystemTheme: true, autoTheme: false }
+                    : { ...prev, followSystemTheme: false };
+                })}
+                className={cn(
+                  "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
+                  followSystemTheme ? "bg-indigo-500" : "bg-slate-700"
+                )}
+              >
+                <span
+                  className={cn(
+                    "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
+                    followSystemTheme ? "translate-x-6" : "translate-x-1"
+                  )}
+                />
+              </button>
+            </div>
           </div>
 
-          {autoTheme && (
+          {showAutoSlots && (
             <motion.div 
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               className="space-y-4"
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-3 bg-slate-900/50 rounded-2xl border border-slate-800 space-y-3">
+                <div className="p-3 bg-slate-900/50 rounded-xl border border-slate-800 space-y-3">
                   {/* Row 1: Header */}
                   <div className="flex items-center gap-2 text-[10px] font-bold text-amber-400 uppercase tracking-widest border-b border-slate-800/50 pb-2">
-                    <Sunrise size={12} /> Day Configuration
+                    <Sunrise size={12} /> {followSystemTheme ? 'Light Mode Theme' : 'Day Configuration'}
                   </div>
                   
-                  {/* Row 2: Time Set */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Transition Time</span>
-                    <TimePicker 
-                      value={dayStart}
-                      onChange={(val) => setState(prev => ({ ...prev, autoThemeDayStart: val }))}
-                      className="bg-slate-950 border-slate-800 text-xs w-24 py-1.5"
-                    />
-                  </div>
+                  {/* Row 2: Time Set (schedule mode only) */}
+                  {isScheduledAuto && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Transition Time</span>
+                      <TimePicker 
+                        value={dayStart}
+                        onChange={(val) => setState(prev => ({ ...prev, autoThemeDayStart: val }))}
+                        className="bg-slate-950 border-slate-800 text-xs w-24 py-1.5"
+                      />
+                    </div>
+                  )}
 
                   {/* Row 3: Themes */}
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -488,7 +552,7 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
                         onClick={() => setState(prev => ({ ...prev, dayTheme: t.id }))}
                         className={cn(
                           "w-8 h-8 rounded-full border-2 transition-all flex items-center justify-center",
-                          dayTheme === t.id ? "border-amber-500 scale-110 shadow-lg shadow-amber-500/20" : "border-slate-800 hover:border-slate-600"
+                          dayTheme === t.id ? "border-amber-500 scale-110" : "border-slate-800 hover:border-slate-600"
                         )}
                         title={t.name}
                         style={{ backgroundColor: t.color }}
@@ -499,21 +563,23 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
                   </div>
                 </div>
 
-                <div className="p-3 bg-slate-900/50 rounded-2xl border border-slate-800 space-y-3">
+                <div className="p-3 bg-slate-900/50 rounded-xl border border-slate-800 space-y-3">
                   {/* Row 1: Header */}
                   <div className="flex items-center gap-2 text-[10px] font-bold text-indigo-400 uppercase tracking-widest border-b border-slate-800/50 pb-2">
-                    <Moon size={12} /> Night Configuration
+                    <Moon size={12} /> {followSystemTheme ? 'Dark Mode Theme' : 'Night Configuration'}
                   </div>
 
-                  {/* Row 2: Time Set */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Transition Time</span>
-                    <TimePicker 
-                      value={nightStart}
-                      onChange={(val) => setState(prev => ({ ...prev, autoThemeNightStart: val }))}
-                      className="bg-slate-950 border-slate-800 text-xs w-24 py-1.5"
-                    />
-                  </div>
+                  {/* Row 2: Time Set (schedule mode only) */}
+                  {isScheduledAuto && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Transition Time</span>
+                      <TimePicker 
+                        value={nightStart}
+                        onChange={(val) => setState(prev => ({ ...prev, autoThemeNightStart: val }))}
+                        className="bg-slate-950 border-slate-800 text-xs w-24 py-1.5"
+                      />
+                    </div>
+                  )}
 
                   {/* Row 3: Themes */}
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -523,7 +589,7 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
                         onClick={() => setState(prev => ({ ...prev, nightTheme: t.id }))}
                         className={cn(
                           "w-8 h-8 rounded-full border-2 transition-all flex items-center justify-center",
-                          nightTheme === t.id ? "border-indigo-500 scale-110 shadow-lg shadow-indigo-500/20" : "border-slate-800 hover:border-slate-600"
+                          nightTheme === t.id ? "border-indigo-500 scale-110" : "border-slate-800 hover:border-slate-600"
                         )}
                         title={t.name}
                         style={{ backgroundColor: t.color }}
@@ -535,32 +601,34 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
                 </div>
               </div>
 
-              <div id="setting-timezone" className="flex items-center gap-3 p-4 bg-slate-900/50 rounded-2xl border border-slate-800">
-                <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-xl shrink-0">
-                  <Globe size={18} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-bold text-white uppercase tracking-widest mb-1 flex flex-col xs:flex-row xs:items-center justify-between gap-1">
-                    <span>Timezone Selection</span>
-                    <span className="text-[9px] text-slate-500 normal-case font-normal truncate">Detected: {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+              {isScheduledAuto && (
+                <div id="setting-timezone" className="flex items-center gap-3 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
+                  <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-xl shrink-0">
+                    <Globe size={18} />
                   </div>
-                  <select
-                    value={timezone}
-                    onChange={(e) => setState(prev => ({ ...prev, timezone: e.target.value }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
-                  >
-                    <option value={Intl.DateTimeFormat().resolvedOptions().timeZone}>Local System Time ({Intl.DateTimeFormat().resolvedOptions().timeZone})</option>
-                    <option value="UTC">UTC (Universal Time)</option>
-                    <option value="America/New_York">New York (EST/EDT)</option>
-                    <option value="America/Los_Angeles">Los Angeles (PST/PDT)</option>
-                    <option value="Europe/London">London (GMT/BST)</option>
-                    <option value="Europe/Paris">Paris (CET/CEST)</option>
-                    <option value="Asia/Tokyo">Tokyo (JST)</option>
-                    <option value="Asia/Shanghai">Shanghai (CST)</option>
-                    <option value="Australia/Sydney">Sydney (AEST/AEDT)</option>
-                  </select>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-bold text-white uppercase tracking-widest mb-1 flex flex-col xs:flex-row xs:items-center justify-between gap-1">
+                      <span>Timezone Selection</span>
+                      <span className="text-[9px] text-slate-500 normal-case font-normal truncate">Detected: {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+                    </div>
+                    <select
+                      value={timezone}
+                      onChange={(e) => setState(prev => ({ ...prev, timezone: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    >
+                      <option value={Intl.DateTimeFormat().resolvedOptions().timeZone}>Local System Time ({Intl.DateTimeFormat().resolvedOptions().timeZone})</option>
+                      <option value="UTC">UTC (Universal Time)</option>
+                      <option value="America/New_York">New York (EST/EDT)</option>
+                      <option value="America/Los_Angeles">Los Angeles (PST/PDT)</option>
+                      <option value="Europe/London">London (GMT/BST)</option>
+                      <option value="Europe/Paris">Paris (CET/CEST)</option>
+                      <option value="Asia/Tokyo">Tokyo (JST)</option>
+                      <option value="Asia/Shanghai">Shanghai (CST)</option>
+                      <option value="Australia/Sydney">Sydney (AEST/AEDT)</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
+              )}
             </motion.div>
           )}
         </div>

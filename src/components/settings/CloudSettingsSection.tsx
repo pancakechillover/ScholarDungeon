@@ -493,7 +493,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
 
   return (
     <>
-      <div className="space-y-8">
+      <div className="space-y-6">
         {/* 1. Storage Providers */}
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
@@ -506,7 +506,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
             <button
               onClick={handleRedisClick}
               className={cn(
-                'relative text-left p-5 rounded-2xl transition-all group overflow-hidden border flex flex-col justify-between h-full w-full',
+                'relative text-left p-5 rounded-xl transition-all group overflow-hidden border flex flex-col justify-between h-full w-full',
                 state.account?.token && state.account?.userId
                   ? 'bg-slate-900 border-emerald-500/50 hover:border-emerald-400'
                   : 'bg-slate-900 border-slate-700 hover:border-indigo-500/50'
@@ -583,7 +583,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               id="setting-webdav"
               onClick={() => setShowWebdavModal(true)}
               className={cn(
-                'relative text-left p-5 rounded-2xl overflow-hidden transition-all group border flex flex-col justify-between h-full w-full',
+                'relative text-left p-5 rounded-xl overflow-hidden transition-all group border flex flex-col justify-between h-full w-full',
                 state.webdavSettings
                   ? 'bg-slate-900 border-emerald-500/50 hover:border-emerald-400'
                   : 'bg-slate-900 border-slate-700 hover:border-indigo-500/50'
@@ -662,7 +662,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
             <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Cloud Sync Status</h4>
           </div>
 
-          <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-4 sm:p-5 relative overflow-hidden group">
+          <div className="bg-slate-900 border border-slate-700/50 rounded-xl p-4 sm:p-5 relative overflow-hidden group">
             <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl -mr-10 -mt-10 transition-colors group-hover:bg-indigo-500/10" />
             <div className="relative z-10 space-y-1">
               <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-2">
@@ -833,7 +833,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
           </div>
 
           {triggerSyncCheck && isCloudActive && (
-            <div className="bg-slate-900 border border-slate-700/50 rounded-2xl p-5 relative overflow-hidden">
+            <div className="bg-slate-900 border border-slate-700/50 rounded-xl p-5 relative overflow-hidden">
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -955,7 +955,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               type="button"
               onClick={() => setState((s) => ({ ...s, autoSyncMode: 'manual' }))}
               className={cn(
-                'p-4 rounded-2xl border text-left transition-all flex flex-col gap-1.5',
+                'p-4 rounded-xl border text-left transition-all flex flex-col gap-1.5',
                 syncMode === 'manual'
                   ? 'bg-indigo-500/15 border-indigo-500 text-indigo-400 shadow-lg shadow-indigo-500/10'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
@@ -975,7 +975,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               type="button"
               onClick={() => setState((s) => ({ ...s, autoSyncMode: 'debounce' }))}
               className={cn(
-                'p-4 rounded-2xl border text-left transition-all flex flex-col gap-1.5',
+                'p-4 rounded-xl border text-left transition-all flex flex-col gap-1.5',
                 syncMode === 'debounce'
                   ? 'bg-indigo-500/15 border-indigo-500 text-indigo-400 shadow-lg shadow-indigo-500/10'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
@@ -1002,7 +1002,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Fellowship Key</h4>
             </div>
 
-            <div className="bg-slate-900 rounded-2xl border border-slate-800 p-6 space-y-4">
+            <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 space-y-4">
               <div>
                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 block mb-2">
                   Guild Identity Code / Team Secret Key
@@ -1025,7 +1025,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
                     <Copy size={16} />
                   </button>
                 </div>
-                <p className="text-[9px] text-slate-600 italic ml-1 mt-1 font-medium">
+                <p className="text-[9px] text-slate-500 italic ml-1 mt-1 font-medium">
                   This is your unique Fellowship Key. Share this with other scholars to invite them to join your guild.
                 </p>
               </div>
@@ -1088,7 +1088,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
             </div>
           </div>
 
-          <div className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
+          <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
             <div className="p-4 border-b border-slate-800 bg-slate-950/30 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
                 Recent 10 Records
@@ -1187,7 +1187,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
                     <tr>
                       <td
                         colSpan={4}
-                        className="px-4 py-12 text-center text-xs text-slate-600 italic"
+                        className="px-4 py-12 text-center text-xs text-slate-500 italic"
                       >
                         Chronicles are empty. No sync history found.
                       </td>
@@ -1207,7 +1207,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-6 bg-slate-900/50 rounded-2xl border border-slate-800 space-y-4">
+            <div className="p-6 bg-slate-900/50 rounded-xl border border-slate-800 space-y-4">
               <div className="flex items-center justify-between text-white font-bold">
                 <div className="flex items-center gap-3">
                   <Download size={20} className="text-blue-400" />
@@ -1241,7 +1241,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
               </div>
             </div>
 
-            <div className="p-6 bg-slate-900/50 rounded-2xl border border-slate-800 space-y-4">
+            <div className="p-6 bg-slate-900/50 rounded-xl border border-slate-800 space-y-4">
               <div className="flex items-center gap-3 text-white font-bold">
                 <Upload size={20} className="text-blue-400" />
                 Import Data
@@ -1291,7 +1291,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
       {showAllDevicesModal &&
         createPortal(
           <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70">
-            <div className="relative w-full max-w-md bg-slate-900 border border-slate-700/80 rounded-2xl p-5 shadow-2xl flex flex-col max-h-[80vh]">
+            <div className="relative w-full max-w-md bg-slate-900 border border-slate-700/80 rounded-xl p-5 shadow-2xl flex flex-col max-h-[80vh]">
               <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400">
@@ -1428,7 +1428,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
       {showWebdavModal &&
         createPortal(
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60">
-            <div className="relative w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl">
+            <div className="relative w-full max-w-sm bg-slate-900 border border-slate-700 rounded-xl p-6 shadow-2xl">
               <button
                 onClick={() => setShowWebdavModal(false)}
                 className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white transition-colors"

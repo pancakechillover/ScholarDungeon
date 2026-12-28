@@ -46,6 +46,7 @@ import { parseSessionNoteToLedgerFields } from './lib/sessionLedgerSync';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession, Tag, TagColor, StudySession } from './types';
 import { SplashScreen } from './components/common/SplashScreen';
 import { UpdateChecker } from './components/common/UpdateChecker';
+import { APP_VERSION } from './version';
 import { useHistoryRoute } from './hooks/useHistoryRoute';
 import { createPreloadedComponent } from './lib/preloaded';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -188,7 +189,13 @@ const readStoredRestStartedAt = (): number | null => {
 const START_OF_DAY_SYNC_WAIT_MS = 5000;
 
 function App() {
-  const [appReady, setAppReady] = useState(false);
+  const [appReady, setAppReady] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem('__sd_skip_splash') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const order = ['ledger', 'explore', 'dungeons', 'shop', 'journal', 'stats', 'settings', 'start-of-day', 'end-of-day'];
@@ -3884,6 +3891,21 @@ function App() {
           ))}
         </div>
 
+        <div className={cn("pb-2.5", isSidebarCollapsed ? "flex justify-center" : "px-7")}>
+          <button
+            type="button"
+            onClick={() => {
+              prefetchView('settings');
+              setActiveTab('settings');
+              setActiveSettingsSection('about');
+            }}
+            className="text-[11px] font-sans font-medium tabular-nums tracking-wide text-slate-500/75 hover:text-slate-300 transition-colors cursor-pointer select-none leading-none"
+            title={`Scholar's Dungeon ${APP_VERSION} — View release notes`}
+          >
+            {APP_VERSION}
+          </button>
+        </div>
+
         <div className="p-4 border-t border-slate-800">
           <button 
             onClick={openProfile}
@@ -3917,9 +3939,9 @@ function App() {
         hideSidebar ? "m-0 p-0" : (isSidebarCollapsed ? "md:ml-20" : "md:ml-64")
       )}>
         {!isFullscreenExplore && !hideHeader && (
-          <header className="sticky top-0 z-40 shrink-0 bg-slate-950 border-b border-slate-800/90 pl-2 sm:pl-3 lg:pl-4 pr-3 sm:pr-6 lg:pr-8 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
+          <header className="sticky top-0 z-40 shrink-0 bg-slate-950 border-b border-slate-800/90 px-[var(--sd-page-px)] py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
           {/* Left Group: Workstation Check-In + Global Toggl-Style Timer Bar */}
-          <div className="flex items-center gap-1 sm:gap-2 flex-1 min-w-0">
+          <div className="flex items-center gap-1 flex-1 min-w-0">
             <div className="shrink-0">
               <WorkstationStatusChip
                 state={state}

@@ -334,7 +334,7 @@ export const StatsSleepTrackerSection: React.FC<StatsSleepTrackerSectionProps> =
   return (
     <div
       id="sleep-tracker-section"
-      className="bg-slate-900 rounded-3xl p-4 sm:p-6 w-full flex flex-col space-y-4"
+      className="bg-slate-900 rounded-3xl p-4 sm:p-5 w-full flex flex-col space-y-4"
     >
       {/* Shared header: one date control drives both charts */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">

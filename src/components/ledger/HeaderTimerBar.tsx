@@ -513,7 +513,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
         {/* Borderless Activity Input (absorbs remaining flexible space) */}
         <div
           className={cn(
-            'flex items-center gap-1.5 px-1.5 h-7 rounded-lg flex-1 min-w-[96px] transition-colors',
+            'flex items-center gap-1.5 pl-1 pr-1.5 h-7 rounded-lg flex-1 min-w-[96px] transition-colors',
             'bg-transparent hover:bg-slate-950/60 focus-within:bg-slate-950',
             isActiveModePaused && 'bg-slate-950/60'
           )}

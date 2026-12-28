@@ -403,7 +403,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
   // leaving is the header Back button or the browser Back button.
   return (
     <div className="bg-slate-900 w-full h-[100dvh] overflow-hidden relative flex flex-col">
-          <div className="py-2.5 px-4 sm:px-6 border-b border-slate-800 flex items-center justify-between bg-slate-950/50 flex-shrink-0">
+          <div className="py-2.5 px-[var(--sd-page-px)] border-b border-slate-800 flex items-center justify-between bg-slate-950/50 flex-shrink-0">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
               <h2 className="text-lg sm:text-xl font-black text-slate-50 tracking-tighter uppercase italic pr-1.5 flex items-center gap-2 leading-none">
                 <Sun className="text-amber-500 shrink-0" size={22} />
@@ -439,9 +439,9 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
             </button>
           </div>
 
-          <div className="p-4 sm:p-6 lg:p-8 overflow-y-auto flex-grow custom-scrollbar lg:grid lg:grid-cols-2 lg:gap-8 space-y-6 lg:space-y-0 relative">
+          <div className="sd-page-pad pb-6 lg:pb-8 overflow-y-auto flex-grow custom-scrollbar lg:grid lg:grid-cols-2 lg:gap-5 space-y-4 lg:space-y-0 relative">
              {/* Left Column */}
-             <div className="space-y-2.5 sm:space-y-3 flex flex-col">
+             <div className="space-y-3 flex flex-col">
              {/* Sleep Tracker */}
              <div className="bg-slate-800/20 rounded-xl p-3 sm:p-4 border border-slate-700/30">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
@@ -551,8 +551,8 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                           <div className={cn(
                             "w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all",
                             day.isPatched 
-                              ? "bg-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.2)]" 
-                              : "bg-orange-500/20 shadow-[0_0_10px_rgba(249,115,22,0.2)]"
+                              ? "bg-amber-500/20" 
+                              : "bg-orange-500/20"
                           )}>
                             <Flame size={14} className={day.isPatched ? "text-amber-400" : "text-orange-400"} />
                           </div>
@@ -562,7 +562,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                               "w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center border overflow-visible relative transition-all group/patch",
                               !day.isCompleted && !day.isToday && !day.isFuture && repairStreak
                                 ? (availableMedals > 0 
-                                  ? "bg-indigo-500/20 border-indigo-500/50 cursor-pointer hover:scale-110 shadow-[0_0_10px_rgba(99,102,241,0.3)] hover:bg-indigo-500"
+                                  ? "bg-indigo-500/20 border-indigo-500/50 cursor-pointer hover:scale-110 hover:bg-indigo-500"
                                   : "bg-slate-800 border-slate-700 cursor-pointer hover:bg-slate-700")
                                 : "bg-slate-800 border-slate-700"
                             )}
@@ -580,7 +580,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                             {!day.isCompleted && !day.isToday && !day.isFuture && repairStreak && availableMedals > 0 ? (
                               <Flame size={12} className="text-indigo-400 group-hover/patch:text-white transition-colors" />
                             ) : (
-                              <span className="text-slate-600 font-bold text-xs">X</span>
+                              <span className="text-slate-500 font-bold text-xs">X</span>
                             )}
                           </div>
                         )}
@@ -698,9 +698,9 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                 <div className="flex-grow overflow-y-auto max-h-[160px] pr-0.5 custom-scrollbar space-y-1.5">
                   {startDayTodos.length === 0 ? (
                     <div className="h-full min-h-[100px] flex flex-col items-center justify-center border border-dashed border-slate-800/60 rounded-xl py-4 bg-slate-950/20 text-center">
-                      <Target size={20} className="text-slate-600 mb-1.5" />
+                      <Target size={20} className="text-slate-500 mb-1.5" />
                       <p className="text-slate-500 text-xs font-medium mr-1">Your agenda is clear.</p>
-                      <p className="text-slate-600 text-[10px] mt-0.5 w-full">Let's set goals to start strong!</p>
+                      <p className="text-slate-500 text-[10px] mt-0.5 w-full">Let's set goals to start strong!</p>
                     </div>
                   ) : (
                     <Reorder.Group
@@ -820,7 +820,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                                 ? "bg-slate-900/10 border-slate-900/30 opacity-50" 
                                 : isCurrentFocus
                                   ? (isDarkTheme 
-                                      ? "bg-indigo-500/15 border-indigo-500/40 ring-1 ring-indigo-500/30 shadow-[0_0_12px_rgba(99,102,241,0.1)]"
+                                      ? "bg-indigo-500/15 border-indigo-500/40 ring-1 ring-indigo-500/30"
                                       : "bg-indigo-500/10 border-indigo-500/40 shadow-sm ring-1 ring-indigo-500/20")
                                   : "bg-slate-950/40 border-slate-800 hover:border-indigo-500/30"
                             )}
@@ -945,7 +945,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                                   className={cn(
                                     "w-7 h-7 rounded-lg transition-all flex items-center justify-center border shrink-0",
                                     isCurrentFocus
-                                      ? "bg-indigo-500 text-white border-indigo-400 shadow-[0_0_12px_rgba(99,102,241,0.4)] hover:bg-indigo-400"
+                                      ? "bg-indigo-500 text-white border-indigo-400 hover:bg-indigo-400"
                                       : (isDarkTheme ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/20 hover:bg-indigo-500/20" : "bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100")
                                   )}
                                   title={isCurrentFocus ? "Currently Focusing (Click to open Explore)" : "Focus in Explore"}
@@ -973,9 +973,9 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
              </div>
 
              {/* Right Column */}
-             <div className="space-y-6 flex flex-col min-h-[500px] h-full">
+             <div className="space-y-3 flex flex-col min-h-[500px] h-full">
              {/* Morning Reflection / Intentions */}
-             <div className="bg-slate-800/20 rounded-2xl p-4 sm:p-6 border border-slate-700/30 space-y-4 flex flex-col flex-1">
+             <div className="bg-slate-800/20 rounded-xl p-4 sm:p-5 border border-slate-700/30 space-y-3 flex flex-col flex-1">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-700/40 gap-3 min-w-0">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <MessageSquare size={15} className="text-sky-400 shrink-0" />
@@ -1032,7 +1032,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
              </div>
 
              {!isTimeValid && (
-               <div className="flex items-center justify-center gap-1.5 text-rose-400 bg-rose-500/10 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex-shrink-0 mt-3">
+               <div className="flex items-center justify-center gap-1.5 text-rose-400 bg-rose-500/10 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex-shrink-0">
                  <X size={14} /> Sleep must be logically before wake (max 16h)
                </div>
              )}
@@ -1041,7 +1041,7 @@ export const StartOfDayView: React.FC<StartOfDayViewProps> = ({
                data-save-shortcut
                disabled={!isTimeValid}
                className={cn(
-                 "w-full py-4 rounded-xl font-bold uppercase tracking-widest text-sm transition-all shadow-lg flex items-center justify-center gap-2 flex-shrink-0",
+                 "w-full py-3.5 rounded-xl font-bold uppercase tracking-widest text-sm transition-all shadow-lg flex items-center justify-center gap-2 flex-shrink-0",
                  isTimeValid
                    ? "bg-emerald-600 hover:bg-emerald-500 text-white hover:shadow-emerald-500/20"
                    : "bg-slate-800 text-slate-500 cursor-not-allowed"

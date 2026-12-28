@@ -78,6 +78,31 @@ const mirrorNoteToTimerBox = (sessionId: string, note: string | undefined) => {
  */
 export const REWARD_HISTORY_LIMIT = 500;
 
+export function isScheduleNightNow(
+  dayStart = '08:00',
+  nightStart = '20:00',
+  timezone?: string,
+  nowInput?: Date
+): boolean {
+  let now = nowInput ? new Date(nowInput.getTime()) : new Date();
+  if (timezone) {
+    try {
+      now = new Date(now.toLocaleString('en-US', { timeZone: timezone }));
+    } catch (e) {
+      console.error('Invalid timezone:', timezone);
+    }
+  }
+  const nowStr = now.toLocaleTimeString('en-GB', { hour12: false, hour: '2-digit', minute: '2-digit' });
+  const safeDay = typeof dayStart === 'string' && dayStart ? dayStart : '08:00';
+  const safeNight = typeof nightStart === 'string' && nightStart ? nightStart : '20:00';
+  if (safeNight > safeDay) {
+    // Normal case (e.g., Day: 08:00-20:00, Night: 20:00-08:00)
+    return nowStr >= safeNight || nowStr < safeDay;
+  }
+  // Reverse case (e.g., Night: 16:00-04:00, Day: 04:00-16:00)
+  return nowStr >= safeNight && nowStr < safeDay;
+}
+
 const capRewardHistory = (items: RewardHistoryItem[]): RewardHistoryItem[] =>
   items.length > REWARD_HISTORY_LIMIT ? items.slice(0, REWARD_HISTORY_LIMIT) : items;
 
@@ -322,6 +347,7 @@ function applyLegacyMigrations(parsed: any, defaultState: AppState, fromVersion 
     parsed.autoThemeNightStart = '20:00';
     parsed.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
+  if (parsed.followSystemTheme === undefined) parsed.followSystemTheme = false;
 
   if (parsed.requireFocusConfirmation === undefined) parsed.requireFocusConfirmation = false;
   if (parsed.timerBannerCompactMode === undefined) parsed.timerBannerCompactMode = false;
@@ -609,6 +635,7 @@ export function useGameState() {
       dailyProgressGoal: 200,
       theme: 'daylight',
       autoTheme: true,
+      followSystemTheme: false,
       dayTheme: 'daylight',
       nightTheme: 'night',
       autoThemeDayStart: '08:00',
@@ -916,50 +943,47 @@ export function useGameState() {
     }
   }, [state.deviceCode]);
 
-  // Auto Theme Logic (Time-based with Timezone)
+  // Auto Theme Logic (Follow System appearance or Time-based with Timezone)
   useEffect(() => {
+    if (state.followSystemTheme) {
+      if (typeof window === 'undefined' || !window.matchMedia) return;
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      const applySystemTheme = (isDark: boolean) => {
+        const targetTheme = isDark ? (state.nightTheme || 'night') : (state.dayTheme || 'daylight');
+        if (state.theme !== targetTheme) {
+          setState(prev => ({ ...prev, theme: targetTheme }));
+        }
+      };
+      applySystemTheme(media.matches);
+      const onChange = (e: MediaQueryListEvent) => applySystemTheme(e.matches);
+      if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onChange);
+        return () => media.removeEventListener('change', onChange);
+      }
+      media.addListener(onChange);
+      return () => media.removeListener(onChange);
+    }
+
     if (!state.autoTheme) return;
 
     const updateTheme = () => {
-      let now = getNow();
-      
-      // Apply timezone offset if custom timezone is set
-      if (state.timezone) {
-        try {
-          const tzDate = new Date(now.toLocaleString('en-US', { timeZone: state.timezone }));
-          now = tzDate;
-        } catch (e) {
-          console.error('Invalid timezone:', state.timezone);
-        }
-      }
-
-      const nowStr = now.toLocaleTimeString('en-GB', { hour12: false, hour: '2-digit', minute: '2-digit' });
-      const dayStart = state.autoThemeDayStart || '08:00';
-      const nightStart = state.autoThemeNightStart || '20:00';
-      
-      let isNight = false;
-      if (nightStart > dayStart) {
-        // Normal case (e.g., Day: 08:00-20:00, Night: 20:00-08:00)
-        isNight = nowStr >= nightStart || nowStr < dayStart;
-      } else {
-        // Reverse case (e.g., Night: 16:00-04:00, Day: 04:00-16:00)
-        isNight = nowStr >= nightStart && nowStr < dayStart;
-      }
-      
+      const dayStart = typeof state.autoThemeDayStart === 'string' && state.autoThemeDayStart ? state.autoThemeDayStart : '08:00';
+      const nightStart = typeof state.autoThemeNightStart === 'string' && state.autoThemeNightStart ? state.autoThemeNightStart : '20:00';
+      const isNight = isScheduleNightNow(dayStart, nightStart, state.timezone, getNow());
       const targetTheme = isNight ? (state.nightTheme || 'night') : (state.dayTheme || 'daylight');
-      
+
       if (state.theme !== targetTheme) {
         setState(prev => ({ ...prev, theme: targetTheme }));
       }
     };
 
     updateTheme();
-    const interval = setInterval(updateTheme, 60000); 
-    
+    const interval = setInterval(updateTheme, 60000);
+
     return () => {
       clearInterval(interval);
     };
-  }, [state.autoTheme, state.dayTheme, state.nightTheme, state.autoThemeDayStart, state.autoThemeNightStart, state.timezone, state.theme]);
+  }, [state.followSystemTheme, state.autoTheme, state.dayTheme, state.nightTheme, state.autoThemeDayStart, state.autoThemeNightStart, state.timezone, state.theme]);
 
   // Daily Reset Logic
   useEffect(() => {

@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import {
   Sword, 
   Plus, 
@@ -8,10 +7,14 @@ import {
   Archive,
   FileText,
   Tags,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ListFilter,
+  X
 } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { DungeonManager } from './DungeonManager';
+import { TagBadge } from '../common/TagBadge';
+import { buildTagNodes } from '../../lib/tags';
 import { AppState, Dungeon, MajorDungeon, DungeonReward, Tag, LedgerCategory } from '../../types';
 import { cn } from '../../lib/utils';
 import { exportExpeditionsToMarkdown, importExpeditionsFromMarkdown } from '../../lib/expeditionMarkdown';
@@ -88,22 +91,39 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
   const [isImportExportOpen, setIsImportExportOpen] = React.useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = React.useState(false);
   const [isViewSettingsOpen, setIsViewSettingsOpen] = React.useState(false);
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = React.useState(false);
+  const [filterTagIds, setFilterTagIds] = React.useState<string[]>([]);
+  const [filterUntagged, setFilterUntagged] = React.useState(false);
   const viewSettingsRef = React.useRef<HTMLDivElement>(null);
+  const filterMenuRef = React.useRef<HTMLDivElement>(null);
   const viewPrefs = useExpeditionViewPrefs();
 
   React.useEffect(() => {
-    if (!isViewSettingsOpen) return;
+    if (!isViewSettingsOpen && !isFilterMenuOpen) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (!viewSettingsRef.current) return;
-      if (!viewSettingsRef.current.contains(e.target as Node)) setIsViewSettingsOpen(false);
+      const target = e.target as Node;
+      if (isViewSettingsOpen && viewSettingsRef.current && !viewSettingsRef.current.contains(target)) {
+        setIsViewSettingsOpen(false);
+      }
+      if (isFilterMenuOpen && filterMenuRef.current && !filterMenuRef.current.contains(target)) {
+        setIsFilterMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsViewSettingsOpen(false);
+        setIsFilterMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside, true);
     document.addEventListener('touchstart', handleOutside, true);
+    document.addEventListener('keydown', handleEsc);
     return () => {
       document.removeEventListener('mousedown', handleOutside, true);
       document.removeEventListener('touchstart', handleOutside, true);
+      document.removeEventListener('keydown', handleEsc);
     };
-  }, [isViewSettingsOpen]);
+  }, [isViewSettingsOpen, isFilterMenuOpen]);
 
   const handleUpdateTags = React.useCallback((tags: Tag[]) => {
     const clean = (Array.isArray(tags) ? tags : []).filter(
@@ -116,6 +136,23 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
     () => getActiveLedgerCategories({ ledgerCategories: state.ledgerCategories }),
     [state.ledgerCategories]
   );
+
+  const visibleTagNodes = React.useMemo(() => {
+    const clean = (Array.isArray(state.tags) ? state.tags : []).filter(
+      (t): t is Tag => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && typeof t.name === 'string')
+    );
+    return buildTagNodes(clean, ledgerCategories).filter((t) => !t.archived);
+  }, [state.tags, ledgerCategories]);
+
+  React.useEffect(() => {
+    const validIds = new Set(visibleTagNodes.map((t) => t.id));
+    setFilterTagIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [visibleTagNodes]);
+
+  const activeFilterCount = filterTagIds.length + (filterUntagged ? 1 : 0);
 
   const tagUsage = React.useMemo(
     () => computeTagUsage({
@@ -193,15 +230,8 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
   // which stacked on top of the section gap and left 43px above the filter
   // bar while every block below it sat on 24px.
   return (
-    <motion.div
-      key="dungeons"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      className="w-full sd-page-pad pb-6 lg:pb-8 flex flex-col gap-4"
-    >
+    <div className="w-full sd-page-pad flex flex-col gap-4">
       <PageHeader 
-        className="mb-0"
         title="Expedition"
         description="Manage your study goals"
         icon={Sword}
@@ -246,6 +276,105 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
             </button>
 
             <span className="h-4 w-px bg-slate-800 mx-1 shrink-0" aria-hidden="true" />
+
+            {!isArchiveView && !viewPrefs.hideTags && (visibleTagNodes.length > 0 || activeFilterCount > 0) && (
+              <div className="relative shrink-0" ref={filterMenuRef}>
+                <button
+                  onClick={() => setIsFilterMenuOpen(v => !v)}
+                  className={cn(
+                    "relative flex items-center justify-center gap-1 h-8 rounded-md transition-colors shrink-0 cursor-pointer",
+                    activeFilterCount > 0 ? "px-2 bg-indigo-500/15 ld-indigo" : "w-8",
+                    isFilterMenuOpen
+                      ? "bg-indigo-500/15 ld-indigo"
+                      : activeFilterCount === 0 && "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70"
+                  )}
+                  title="Filter by Tag"
+                  aria-label="Filter by Tag"
+                  aria-expanded={isFilterMenuOpen}
+                >
+                  <ListFilter size={16} />
+                  {activeFilterCount > 0 && (
+                    <span className="text-[11px] font-bold tabular-nums leading-none">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+
+                {isFilterMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 z-50 w-[290px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-700/80 bg-slate-900 p-3 shadow-2xl animate-popover-enter space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+                        Filter by Tag
+                      </span>
+                      {activeFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => { setFilterTagIds([]); setFilterUntagged(false); }}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-400 hover:text-indigo-300 cursor-pointer"
+                        >
+                          <X size={11} />
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setFilterTagIds([]); setFilterUntagged(false); }}
+                        className={cn(
+                          "h-[26px] px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors border flex items-center shrink-0 cursor-pointer",
+                          activeFilterCount === 0
+                            ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
+                            : "bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200"
+                        )}
+                      >
+                        All
+                      </button>
+                      {visibleTagNodes.map(tag => (
+                        <TagBadge
+                          key={tag.id}
+                          tag={tag}
+                          size="sm"
+                          selected={filterTagIds.includes(tag.id)}
+                          onClick={() =>
+                            setFilterTagIds(prev =>
+                              prev.includes(tag.id) ? prev.filter(id => id !== tag.id) : [...prev, tag.id]
+                            )
+                          }
+                        />
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setFilterUntagged(v => !v)}
+                        title="Tasks with no tag (own or inherited)"
+                        className={cn(
+                          "h-[26px] px-2.5 rounded-lg text-[10px] font-bold transition-colors border flex items-center gap-1 shrink-0 cursor-pointer",
+                          filterUntagged
+                            ? "bg-indigo-500/25 text-white border-indigo-500"
+                            : "bg-slate-950/60 text-slate-400 border-slate-800 border-dashed hover:text-slate-200"
+                        )}
+                      >
+                        Untagged
+                      </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-800/80 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsFilterMenuOpen(false);
+                          setIsTagManagerOpen(true);
+                        }}
+                        className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 hover:text-indigo-300 cursor-pointer"
+                      >
+                        Manage Tags →
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <button
               onClick={() => setIsTagManagerOpen(true)}
@@ -355,6 +484,10 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
           majorDungeons={majorDungeons}
           tags={state.tags || []}
           categories={ledgerCategories}
+          filterTagIds={filterTagIds}
+          onChangeFilterTagIds={setFilterTagIds}
+          filterUntagged={filterUntagged}
+          onChangeFilterUntagged={setFilterUntagged}
           onUpdateTags={handleUpdateTags}
           onOpenTagManager={() => setIsTagManagerOpen(true)}
           currentDungeonId={state.currentDungeonId}
@@ -420,6 +553,6 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
           }));
         }}
       />
-    </motion.div>
+    </div>
   );
 };

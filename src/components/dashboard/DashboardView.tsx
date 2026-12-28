@@ -253,17 +253,10 @@ useMemo(() => {
             />
           </motion.div>
         ) : (
-          <motion.div
-            key="dashboard-content"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.15 }}
-            className="w-full sd-page-pad pb-6 lg:pb-8 space-y-8"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="md:col-span-2 flex flex-col space-y-6 md:h-full">
-          <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 sm:p-7 relative overflow-hidden">
+          <div key="dashboard-content" className="w-full sd-page-pad space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-5">
+        <div className="md:col-span-2 flex flex-col space-y-4 lg:space-y-5 md:h-full">
+          <div className="bg-slate-900 rounded-xl border border-slate-800 p-5 sm:p-6 relative overflow-hidden">
             <div className="absolute top-0 right-0 p-8 opacity-10">
             <Sword size={120} />
           </div>
@@ -277,7 +270,7 @@ useMemo(() => {
           </p>
           
           <div className={cn(
-            "p-3 sm:p-5 rounded-lg border mt-4 overflow-visible relative z-10 transition-colors",
+            "p-3 sm:p-4 rounded-lg border mt-4 overflow-visible relative z-10 transition-colors",
             "bg-slate-950/45 border-slate-800/70"
           )}>
             <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-4">
@@ -482,7 +475,7 @@ useMemo(() => {
           </PopoverPortal>
         </div>
 
-        <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 sm:p-7 relative overflow-hidden group flex-1 flex flex-col justify-center min-h-[140px]">
+        <div className="bg-slate-900 rounded-xl border border-slate-800 p-5 sm:p-6 relative overflow-hidden group flex-1 flex flex-col justify-center min-h-[140px]">
           <Bot className="absolute -bottom-6 right-8 text-indigo-500/20 w-32 h-32 group-hover:scale-110 transition-transform" />
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex-1">
@@ -503,7 +496,7 @@ useMemo(() => {
         
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-4 lg:space-y-5">
           <div 
             role="button"
             tabIndex={0}
@@ -511,9 +504,9 @@ useMemo(() => {
               setShowTodayView(true);
               window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
             }}
-            className="w-full text-left bg-slate-900 rounded-xl border border-slate-800 p-5 sm:p-6 hover:border-indigo-500/40 cursor-pointer transition-colors group overflow-hidden relative"
+            className="w-full text-left bg-slate-900 rounded-xl border border-slate-800 p-4 sm:p-5 hover:border-indigo-500/40 cursor-pointer transition-colors group overflow-hidden relative"
           >
-            <div className="absolute top-0 right-0 p-6 transition-opacity">
+            <div className="absolute top-0 right-0 p-4 sm:p-5 transition-opacity">
               <div className="w-8 h-8 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
                 <ArrowRight size={16} />
               </div>
@@ -619,7 +612,7 @@ useMemo(() => {
                 openGuideBook(0);
               }
             }}
-            className="w-full text-left bg-slate-900 rounded-xl border border-slate-800 p-5 sm:p-6 hover:border-indigo-500/40 cursor-pointer transition-colors group overflow-hidden relative"
+            className="w-full text-left bg-slate-900 rounded-xl border border-slate-800 p-4 sm:p-5 hover:border-indigo-500/40 cursor-pointer transition-colors group overflow-hidden relative"
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
@@ -694,7 +687,7 @@ useMemo(() => {
          />,
          document.body
       )}
-    </motion.div>
+    </div>
     )}
     </AnimatePresence>
     </>

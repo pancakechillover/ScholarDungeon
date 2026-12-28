@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import { Settings } from './Settings';
 import { AppState } from '../../types';
 
@@ -52,13 +51,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onClearExpeditionCoinRewards
 }) => {
   return (
-    <motion.div
-      key="settings"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      className="w-full"
-    >
+    <div className="w-full">
       <Settings 
         state={state}
         setState={setState}
@@ -87,6 +80,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onAdjustSessions={onAdjustSessions}
         onClearExpeditionCoinRewards={onClearExpeditionCoinRewards}
       />
-    </motion.div>
+    </div>
   );
 };

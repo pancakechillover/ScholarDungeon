@@ -382,7 +382,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 <div className="text-[13px] font-semibold text-slate-100 truncate">{item.title}</div>
                 <div className="text-[11px] text-slate-500 truncate">{item.description}</div>
               </div>
-              <ChevronRight size={15} className="text-slate-600 shrink-0" />
+              <ChevronRight size={15} className="text-slate-500 shrink-0" />
             </button>
           );
         })}
@@ -407,13 +407,13 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
   return (
     <div
       ref={paneRef}
-      className="sd-page-pad pb-6 lg:h-[var(--pane-h,calc(100svh-73px))] lg:overflow-hidden overscroll-none"
+      className="sd-page-pad lg:h-[var(--pane-h,calc(100svh-73px))] lg:overflow-hidden overscroll-none"
       style={paneHeight ? ({ '--pane-h': `${paneHeight}px` } as React.CSSProperties) : undefined}
     >
-      <div className="lg:flex lg:gap-10 lg:h-full">
+      <div className="lg:flex lg:gap-8 lg:h-full">
         <SettingsNav
           variant="sidebar"
-          className="hidden lg:block lg:h-full lg:overflow-y-auto lg:pr-2 custom-scrollbar overscroll-contain"
+          className="hidden lg:block lg:h-full lg:overflow-y-auto lg:pr-2 lg:pb-6 custom-scrollbar overscroll-contain"
           groups={navGroups}
           activeId={effectiveTab}
           onSelect={setTabAndSave}
@@ -421,9 +421,9 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
           onSearchChange={setSearchQuery}
           onSearchSubmit={() => handleSearchSubmit()}
         />
-        <div className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto lg:pr-2 custom-scrollbar overscroll-contain">
+        <div className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto lg:pr-2 lg:pb-6 custom-scrollbar overscroll-contain">
         {activeTab === 'menu' && (
-          <div className="space-y-6 lg:hidden">
+          <div className="space-y-4 lg:hidden">
             <div>
               <h2 className="text-lg sm:text-xl font-black text-slate-100 tracking-tighter uppercase italic pr-1 flex items-center gap-2.5" title="Select a settings compartment to customize your experience.">
                 <SettingsIcon className="text-indigo-500 w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
@@ -438,7 +438,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onBlur={() => handleSearchSubmit()}
-                className="w-full bg-slate-900/50 border border-slate-800 rounded-2xl py-3 pl-11 pr-4 text-sm text-slate-300 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors"
+                className="w-full bg-slate-900/50 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-sm text-slate-300 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors"
               />
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
               {searchQuery && (
@@ -462,7 +462,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                     <span>{term}</span>
                     <div
                       onClick={(e) => removeRecentSearch(e, term)}
-                      className="p-0.5 rounded text-slate-600 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                      className="p-0.5 rounded text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
                     >
                       <X size={12} />
                     </div>
@@ -488,9 +488,9 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
         )}
         <div className={cn(activeTab === 'menu' && 'hidden lg:block')}>
           {searchResultsNode}
-          <div className={cn('space-y-8', searchResultsNode && 'hidden')}>
+          <div className={cn('space-y-4', searchResultsNode && 'hidden')}>
             {/* Mobile only — on desktop the rail already shows where you are. */}
-            <div className="lg:hidden flex flex-row items-center justify-between gap-3 border-b border-slate-800/80 pb-3 mb-4">
+            <div className="lg:hidden flex flex-row items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center border shrink-0", currentCompartment?.bgColor || "bg-indigo-500/10 border-indigo-500/20")}>
                   {CurrentIcon && <CurrentIcon className={currentCompartment?.iconColor || "text-indigo-400"} size={16} />}
@@ -558,22 +558,22 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 <LevelRewardsSettings state={state} setState={setState} />
               )}
               {effectiveTab === 'merchant' && (
-                <div className="space-y-12">
+                <div className="space-y-6">
                   <ShopSettings items={shopItems} onUpdate={onUpdateShop} />
                   
-                  <div className="pt-12 border-t border-slate-800">
+                  <div className="pt-6 border-t border-slate-800">
                     <GachaSettings pools={gachaPools} onUpdate={onUpdateGacha} />
                   </div>
 
                   {/* Draw Animation Section at the very end */}
-                  <div className="pt-12 border-t border-slate-800 space-y-6">
+                  <div className="pt-6 border-t border-slate-800 space-y-6">
                     <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
                       <Sparkles size={20} />
                       <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Draw Animation</h4>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-4 p-5 bg-slate-900/50 rounded-3xl border border-indigo-500/10 shadow-inner">
+                      <div className="space-y-4 p-5 bg-slate-900/50 rounded-xl border border-indigo-500/10">
                         <div className="flex items-center gap-2 mb-1">
                           <Package size={16} className="text-indigo-400" />
                           <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Gacha Draw</label>
@@ -595,7 +595,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                                     : "bg-slate-950 border-slate-800 text-slate-500 hover:border-slate-700"
                                 )}
                               >
-                                <effect.icon size={20} className={cn("transition-transform group-hover:scale-110", isActive ? "text-indigo-400" : "text-slate-600")} />
+                                <effect.icon size={20} className={cn("transition-transform group-hover:scale-110", isActive ? "text-indigo-400" : "text-slate-500")} />
                                 <div>
                                   <div className={cn("text-[9px] font-black uppercase tracking-widest leading-none mb-0.5", isActive ? "text-white" : "text-slate-500")}>
                                     {effect.name}
@@ -608,7 +608,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                         </div>
                       </div>
 
-                      <div className="space-y-4 p-5 bg-slate-900/50 rounded-3xl border border-indigo-500/10 shadow-inner">
+                      <div className="space-y-4 p-5 bg-slate-900/50 rounded-xl border border-indigo-500/10">
                         <div className="flex items-center gap-2 mb-1">
                           <Ticket size={16} className="text-indigo-400" />
                           <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Ichiban Draw</label>
@@ -630,7 +630,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                                     : "bg-slate-950 border-slate-800 text-slate-500 hover:border-slate-700"
                                 )}
                               >
-                                <effect.icon size={20} className={cn("transition-transform group-hover:scale-110", isActive ? "text-indigo-400" : "text-slate-600")} />
+                                <effect.icon size={20} className={cn("transition-transform group-hover:scale-110", isActive ? "text-indigo-400" : "text-slate-500")} />
                                 <div>
                                   <div className={cn("text-[9px] font-black uppercase tracking-widest leading-none mb-0.5", isActive ? "text-white" : "text-slate-500")}>
                                     {effect.name}
@@ -645,7 +645,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                     </div>
 
                     {/* Allow Overlap Toggle */}
-                    <div className="flex items-center justify-between p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mt-6">
+                    <div className="flex items-center justify-between p-4 bg-slate-900/50 rounded-xl border border-slate-800 mt-6">
                       <div className="flex items-center gap-3">
                         <div className={cn("p-2 rounded-xl", state.gachaAllowOverlap ? "bg-indigo-500/10 text-indigo-400" : "bg-slate-800 text-slate-500")}>
                           <Layers size={20} />
@@ -695,7 +695,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
               {effectiveTab === 'about' && (
                 <div className="space-y-8 py-4">
                   <div className="flex flex-col items-center text-center space-y-4">
-                    <div className="w-20 h-20 bg-indigo-600 rounded-3xl flex items-center justify-center shadow-2xl shadow-indigo-600/20">
+                    <div className="w-20 h-20 bg-indigo-600 rounded-xl flex items-center justify-center shadow-2xl shadow-indigo-600/20">
                       <SettingsIcon size={40} className="text-white-pure" />
                     </div>
                     <div>
@@ -712,7 +712,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                    <div className="bg-slate-800/30 p-8 rounded-3xl border border-slate-700/50 space-y-4">
+                    <div className="bg-slate-800/30 p-8 rounded-xl border border-slate-700/50 space-y-4">
                       <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
                         <Scroll size={20} />
                         <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Project Info</h4>
@@ -723,7 +723,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                       </p>
                     </div>
 
-                    <div className="bg-slate-800/30 p-8 rounded-3xl border border-slate-700/50 space-y-6">
+                    <div className="bg-slate-800/30 p-8 rounded-xl border border-slate-700/50 space-y-6">
                       <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
                         <User size={20} />
                         <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Author & Links</h4>
@@ -763,7 +763,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   </div>
 
                   <div className="text-center pt-4">
-                    <p className="text-slate-600 text-[10px] uppercase tracking-[0.3em] font-bold">
+                    <p className="text-slate-500 text-[10px] uppercase tracking-[0.3em] font-bold">
                       Built with Passion for Learning & Gaming
                     </p>
                   </div>
@@ -782,7 +782,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-slate-900 w-full max-w-md rounded-3xl border border-red-500/30 overflow-hidden"
+                className="bg-slate-900 w-full max-w-md rounded-xl border border-red-500/30 overflow-hidden"
               >
                 <div className="p-6 border-b border-slate-800 flex justify-between items-center">
                   <h3 className="text-xl font-bold text-white flex items-center gap-2">
@@ -802,7 +802,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                     </p>
                   </div>
                   
-                  <div className="p-4 bg-indigo-500/10 rounded-2xl border border-indigo-500/20 space-y-3">
+                  <div className="p-4 bg-indigo-500/10 rounded-xl border border-indigo-500/20 space-y-3">
                     <p className="text-xs text-indigo-300 font-bold leading-relaxed">
                       Before proceeding, we strongly recommend exporting your data for safekeeping.
                     </p>

@@ -461,7 +461,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
         initial={{ opacity: 0, scale: 0.95, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 12 }}
-        className="bg-slate-900 border border-indigo-500/30 rounded-3xl shadow-2xl w-full max-w-lg relative overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-slate-900 border border-indigo-500/30 rounded-xl shadow-2xl w-full max-w-lg relative overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Ambient Glow */}
         <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
@@ -472,7 +472,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
         {/* Header */}
         <div className="relative z-10 px-4 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div className="p-2 sm:p-2.5 bg-indigo-500/15 border border-indigo-500/30 rounded-2xl text-indigo-400 shrink-0">
+            <div className="p-2 sm:p-2.5 bg-indigo-500/15 border border-indigo-500/30 rounded-xl text-indigo-400 shrink-0">
               <Cloud size={22} />
             </div>
             <div className="min-w-0">
@@ -504,7 +504,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
         <div className="relative z-10 p-4 sm:p-6 overflow-y-auto custom-scrollbar space-y-5 flex-1">
           {/* Prompt Banner (e.g. when redirected from Join/Create Guild) */}
           {!isAuthenticated && !showUserAgreement && promptMessage && (
-            <div className="p-3.5 bg-indigo-500/10 border border-indigo-500/30 rounded-2xl flex items-start gap-3">
+            <div className="p-3.5 bg-indigo-500/10 border border-indigo-500/30 rounded-xl flex items-start gap-3">
               <LogIn size={18} className="text-indigo-400 shrink-0 mt-0.5" />
               <div className="flex-1 text-xs text-slate-200 font-medium leading-relaxed">
                 {promptMessage}
@@ -522,7 +522,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
 
           {/* Error Banner (Only shown in Authenticated view; Sign In / Create Account shows errors directly above the bottom submit button) */}
           {isAuthenticated && !showUserAgreement && (localFormError || authError || syncError) && (
-            <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-start gap-3">
+            <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-start gap-3">
               <AlertTriangle size={18} className="text-rose-400 shrink-0 mt-0.5" />
               <div className="flex-1 text-xs text-rose-300 leading-relaxed">
                 {localFormError || authError || syncError}
@@ -543,7 +543,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
           {/* User Agreement & Privacy Covenant Sub-View */}
           {showUserAgreement ? (
             <div className="space-y-4">
-              <div className="p-4 bg-slate-950 border border-indigo-500/30 rounded-2xl space-y-3">
+              <div className="p-4 bg-slate-950 border border-indigo-500/30 rounded-xl space-y-3">
                 <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3">
                   <FileText size={18} className="text-indigo-400 shrink-0" />
                   <div>
@@ -591,7 +591,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
               </div>
             </div>
           ) : confirmAction ? (
-            <div className="p-5 bg-slate-950/90 border border-slate-800 rounded-2xl space-y-4">
+            <div className="p-5 bg-slate-950/90 border border-slate-800 rounded-xl space-y-4">
               <div className="flex items-center gap-2.5">
                 <AlertTriangle
                   size={20}
@@ -640,7 +640,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
           ) : isAuthenticated && syncCheckResult ? (
             /* Cloud vs Local Comparison View */
             <div className="space-y-4">
-              <div className="p-4 bg-indigo-500/10 border border-indigo-500/30 rounded-2xl space-y-2">
+              <div className="p-4 bg-indigo-500/10 border border-indigo-500/30 rounded-xl space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black uppercase tracking-widest text-indigo-400 flex items-center gap-1.5">
                     <Cloud size={15} />
@@ -664,7 +664,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
               </div>
 
               {syncCheckResult.status !== 'no_save' && syncCheckResult.cloudData && (
-                <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-2.5">
                   <div className="grid grid-cols-3 gap-2 text-[10px] font-black uppercase tracking-widest pb-2 border-b border-slate-800">
                     <span className="text-slate-500">Attribute</span>
                     <span className="text-center text-slate-300">Local Device</span>
@@ -775,7 +775,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
             /* Unauthenticated View: Log In / Sign Up */
             <div className="space-y-5">
               {/* Segmented Tabs */}
-              <div className="grid grid-cols-2 p-1 bg-slate-950 rounded-2xl border border-slate-800">
+              <div className="grid grid-cols-2 p-1 bg-slate-950 rounded-xl border border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -864,7 +864,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       className={cn(
-                        'w-full px-4 py-3 bg-slate-950 border rounded-xl text-white placeholder:text-slate-600 text-sm font-medium focus:outline-none transition-colors',
+                        'w-full px-4 py-3 bg-slate-950 border rounded-xl text-white placeholder:text-slate-500 text-sm font-medium focus:outline-none transition-colors',
                         activeTab === 'register' && usernameCheckStatus === 'taken'
                           ? 'border-rose-500/60 focus:border-rose-500 pr-10'
                           : activeTab === 'register' && usernameCheckStatus === 'invalid'
@@ -924,7 +924,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                       placeholder="6-64 characters"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-4 pr-10 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-600 text-sm font-medium focus:outline-none transition-colors [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"
+                      className="w-full pl-4 pr-10 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-500 text-sm font-medium focus:outline-none transition-colors [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"
                     />
                     <button
                       type="button"
@@ -951,7 +951,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                           placeholder="Re-enter your password"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
-                          className="w-full pl-4 pr-10 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-600 text-sm font-medium focus:outline-none transition-colors [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"
+                          className="w-full pl-4 pr-10 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-500 text-sm font-medium focus:outline-none transition-colors [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"
                         />
                         <button
                           type="button"
@@ -976,7 +976,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                           placeholder="Enter server invite key"
                           value={registrationSecret}
                           onChange={(e) => setRegistrationSecret(e.target.value)}
-                          className="w-full pl-4 pr-10 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-600 text-sm font-mono focus:outline-none transition-colors [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"
+                          className="w-full pl-4 pr-10 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-500 text-sm font-mono focus:outline-none transition-colors [&::-ms-reveal]:hidden [&::-ms-clear]:hidden"
                         />
                         <button
                           type="button"
@@ -1020,7 +1020,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
                       placeholder="4-char code"
                       value={captchaInput}
                       onChange={(e) => setCaptchaInput(e.target.value.toUpperCase())}
-                      className="flex-1 min-w-[160px] px-4 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-600 text-sm font-mono font-bold tracking-widest uppercase focus:outline-none transition-colors"
+                      className="flex-1 min-w-[160px] px-4 py-3 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl text-white placeholder:text-slate-500 text-sm font-mono font-bold tracking-widest uppercase focus:outline-none transition-colors"
                     />
                     <button
                       type="button"
@@ -1148,7 +1148,7 @@ export const ScholarPassportModal: React.FC<ScholarPassportModalProps> = ({
             /* Authenticated View: Scholar Passport Dashboard */
             <div className="space-y-5">
               {/* Identity Card */}
-              <div className="p-5 bg-slate-950 border border-indigo-500/30 rounded-2xl relative overflow-hidden">
+              <div className="p-5 bg-slate-950 border border-indigo-500/30 rounded-xl relative overflow-hidden">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2">

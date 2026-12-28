@@ -239,7 +239,7 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
   };
 
   return (
-    <div id="setting-dev" className="space-y-8">
+    <div id="setting-dev" className="space-y-6">
       {!isDevUnlocked ? (
         <div className="max-w-md mx-auto space-y-4 text-center py-12">
           <h3 className="text-xl font-bold text-white">Developer Mode Warning</h3>
@@ -270,7 +270,7 @@ export const DeveloperSettings: React.FC<DeveloperSettingsProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-10">
+        <div className="space-y-6">
           {/* Section 2: Resource Modification */}
           <div className="space-y-6">
             <div className="flex items-center gap-2.5 mb-6 pb-2 border-b border-slate-800/50">

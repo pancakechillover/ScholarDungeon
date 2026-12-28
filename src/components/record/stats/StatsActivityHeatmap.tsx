@@ -332,7 +332,7 @@ export const StatsActivityHeatmap: React.FC<StatsActivityHeatmapProps> = ({
   }, [heatmapMode, hasHeatmapSummary]);
 
   return (
-    <div id="heatmap-section" className="bg-slate-900 p-4 sm:p-6 rounded-3xl border border-slate-800 lg:col-span-2">
+    <div id="heatmap-section" className="bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-800 lg:col-span-2">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 border-b border-slate-800/50 pb-4">
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
           <div className="flex items-center gap-2">

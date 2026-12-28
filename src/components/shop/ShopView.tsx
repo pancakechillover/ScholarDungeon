@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import { Shop } from './Shop';
 import { AppState, ShopItem } from '../../types';
 
@@ -28,13 +27,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
   onUpdateShopItems
 }) => {
   return (
-    <motion.div
-      key="shop"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      className="w-full sd-page-pad pb-6 lg:pb-8"
-    >
+    <div className="w-full sd-page-pad">
       <Shop 
         coins={state.coins} 
         shopItems={state.shopItems || []}
@@ -52,7 +45,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
         onOpenSettings={onOpenSettings}
         onUpdateShopItems={onUpdateShopItems}
       />
-    </motion.div>
+    </div>
   );
 };
 

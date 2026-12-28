@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.0.9';
-export const LAST_UPDATE_DATE = '2026-12-28';
-export const LAST_UPDATE_TIME = '23:46:50';
+export const APP_VERSION = 'v2.0.22';
+export const LAST_UPDATE_DATE = '2026-12-29';
+export const LAST_UPDATE_TIME = '01:46:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,142 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.0.22',
+    date: '2026-12-29',
+    time: '01:46:00',
+    title: 'Version 2.0.22 - Unified Expedition Picker with Recent & Saved Tab',
+    items: [
+      { category: 'UI', description: 'Unified all Expedition pickers with Incomplete / All / Recent tabs and persisted the last selected tab.' },
+      { category: 'UI', description: 'Tracked up to 12 recently picked expeditions in localStorage for quick re-selection.' }
+    ]
+  },
+  {
+    version: 'v2.0.21',
+    date: '2026-12-29',
+    time: '01:38:00',
+    title: 'Version 2.0.21 - Align Sibling Tier Names & Child Indent',
+    items: [
+      { category: 'Expedition', description: 'Moved Tier expand chevron to the right edge so sibling names align identically and child tiers indent by one tab (18px).' },
+      { category: 'UI', description: 'Synced URL to /settings/about when clicking the sidebar version.' }
+    ]
+  },
+  {
+    version: 'v2.0.20',
+    date: '2026-12-29',
+    time: '01:35:00',
+    title: 'Version 2.0.20 - Polish Sidebar Version Display',
+    items: [
+      { category: 'UI', description: 'Moved desktop sidebar version above the footer divider in crisp sans-serif, aligned with avatar, and linked it to About.' }
+    ]
+  },
+  {
+    version: 'v2.0.19',
+    date: '2026-12-29',
+    time: '01:25:00',
+    title: 'Version 2.0.19 - Tier Indent, Settlement Timeline & Sidebar Version',
+    items: [
+      { category: 'Expedition', description: 'Indented each tier by 18px and auto-expanded parent on subtask creation.' },
+      { category: 'Ledger', description: 'Aligned 24h Timeline and list input to the settlement day window (e.g. 04:00–04:00+1).' },
+      { category: 'UI', description: 'Added version label at bottom-left of desktop sidebar without moving account button.' }
+    ]
+  },
+  {
+    version: 'v2.0.18',
+    date: '2026-12-29',
+    time: '01:15:00',
+    title: 'Version 2.0.18 - Expedition Goal Icon, Tighter Top Gap & Tier 1 Alignment',
+    items: [
+      { category: 'Expedition', description: 'Replaced the duplicate Sword icon on active Goal rows with Target so only the Expedition header carries the Sword.' },
+      { category: 'Expedition', description: 'Removed the extra outer p-1/rounded-2xl double-border frame on the Expedition list (now clean rounded-xl with divide-y) and tightened goal row padding (p-3.5 -> px-3 py-2.5), cutting header-to-goal gap cleanly.' },
+      { category: 'Expedition', description: 'Aligned Goal name and Tier 1 task name left edges identically (both 42px from the list border: Goal 12+20+10 vs Tier 1 10+10+16+6).' }
+    ]
+  },
+  {
+    version: 'v2.0.17',
+    date: '2026-12-29',
+    time: '01:08:00',
+    title: 'Version 2.0.17 - Instant Page Switches, Smooth Expedition Expand & Explore Height',
+    items: [
+      { category: 'UI', description: 'Locked in instant (no-animation) tab switching across DashboardView, DungeonsView, ExploreView, ShopView, StatsView (removed nested AnimatePresence), and SettingsView to match Ledger.' },
+      { category: 'Expedition', description: 'Removed jittery height:auto AnimatePresence animations and disabled Reorder.Item layout="position" outside edit mode so expanding/collapsing goals is instant and never animates on page switch.' },
+      { category: 'Expedition', description: 'Fixed expand-state persistence by writing localStorage synchronously on toggle/init, checking major/sub keys independently, and waiting until dungeon data is populated before first-visit initialization.' },
+      { category: 'Explore', description: 'Increased desktop timer grid height from calc(100dvh-9.75rem) (max 760px) to calc(100dvh-7.85rem) (max 860px) to remove excess empty space below the 3 cards.' }
+    ]
+  },
+  {
+    version: 'v2.0.16',
+    date: '2026-12-29',
+    time: '00:59:00',
+    title: 'Version 2.0.16 - Tighten Top Header Gap Between Workstation Chip & Goal Bar',
+    items: [
+      { category: 'UI', description: 'Tightened spacing around the top header divider between WorkstationStatusChip and HeaderTimerBar (gap-1 sm:gap-2 -> gap-1, px-1.5 -> pl-1 pr-1.5), reducing chip-to-GOAL gap from 23px to 13px.' }
+    ]
+  },
+  {
+    version: 'v2.0.15',
+    date: '2026-12-29',
+    time: '00:54:00',
+    title: 'Version 2.0.15 - Move Expedition Tag Filter to Header Popover',
+    items: [
+      { category: 'Expedition', description: 'Moved the multi-row tag filter bar into a compact top-right popover button next to Manage Tags, showing a numeric badge when filters are active and a slim active-filter chip strip only while filtering.' }
+    ]
+  },
+  {
+    version: 'v2.0.14',
+    date: '2026-12-29',
+    time: '00:37:00',
+    title: 'Version 2.0.14 - Fix Tailwind v4 mb-0 Overriding space-y-4 Below PageHeader',
+    items: [
+      { category: 'UI', description: 'Removed explicit mb-0 from PageHeader, DungeonsView, ExploreView, and Settings mobile subheader because Tailwind v4 space-y-4 uses :where() (zero specificity) and was completely zeroed out on Shop, Record, Reward Log, and mobile Settings.' },
+      { category: 'UI', description: 'Changed PageHeader row min-h-[34px] to min-h-[32px] to align identically with h-8 action buttons and Ledger top bar (exact 20px above and below title across all pages).' }
+    ]
+  },
+  {
+    version: 'v2.0.13',
+    date: '2026-12-29',
+    time: '00:25:00',
+    title: 'Version 2.0.13 - Unify Page Padding, Header Alignment, Vertical Rhythm & Start/End of Day',
+    items: [
+      { category: 'UI', description: 'Extended .sd-page-pad (mobile 16/12, tablet 20/16, desktop 24/16) to StartOfDayView, DailySummaryView, JournalView, and standalone VaultView, and aligned the global top bar and full-page headers to px-[var(--sd-page-px)].' },
+      { category: 'UI', description: 'Removed duplicate bottom padding from all 7 main pages so the App shell owns a single bottom safe area (fixed Ledger mobile 232px double padding).' },
+      { category: 'UI', description: 'Set PageHeader default margin-bottom to mb-0 so parent gap/space-y classes are the single source of truth for header-to-content spacing across Expedition, Explore, Shop, Record, and Reward Log.' },
+      { category: 'UI', description: 'Standardized page section gaps, card padding, Shop Gacha/Ichiban max-width (max-w-5xl), Stats #charts-grid gap, Explore RecentSessions gap, and Settings subsection rhythm (all space-y-6 / pt-6).' },
+      { category: 'UI', description: 'Made StartOfDayView and DailySummaryView symmetric: matching header/body padding, lg:gap-5 split, space-y-3 columns, p-4 sm:p-5 editor card, and py-3.5 primary CTA buttons.' }
+    ]
+  },
+  {
+    version: 'v2.0.12',
+    date: '2026-12-29',
+    time: '00:13:00',
+    title: 'Version 2.0.12 - Follow System Theme, Smart Manual Theme Click & Splash Skip',
+    items: [
+      { category: 'Settings', description: 'Added a Follow System Theme toggle (prefers-color-scheme: dark), mutually exclusive with scheduled Auto Sync System. Reuses Day/Night slots as Light/Dark slots and hides Transition Time / Timezone while following OS appearance.' },
+      { category: 'Settings', description: 'Clicking a theme card while Auto Sync System or Follow System Theme is enabled now keeps auto-switching active and updates the current slot (day/light or night/dark) alongside the active theme.' },
+      { category: 'UI', description: 'Tightened GeneralSettings theme card and config box radii from rounded-2xl to rounded-xl and removed glow/inner shadows.' },
+      { category: 'DX', description: 'Allowed local preview scripts to skip the splash animation via localStorage flag __sd_skip_splash without affecting production behavior.' }
+    ]
+  },
+  {
+    version: 'v2.0.11',
+    date: '2026-12-29',
+    time: '00:02:12',
+    title: 'Version 2.0.11 - Enable Auto Day/Night Theme by Default in Preview Demo',
+    items: [
+      { category: 'Settings', description: 'Turned autoTheme on by default in previewDemoData.ts to match normal new-user and legacy save defaults (08:00 Daylight / 20:00 Night).' }
+    ]
+  },
+  {
+    version: 'v2.0.10',
+    date: '2026-12-28',
+    time: '23:56:24',
+    title: 'Version 2.0.10 - UI Audit Batch 3: Settings, Review, Modals & Guild Polish',
+    items: [
+      { category: 'UI', description: 'Tightened 203 oversized/inconsistent radii (39 rounded-3xl, 8 custom rem radii, 156 rounded-2xl -> rounded-xl/lg) across 19 files covering Settings sections (keeping card layout intact), Journal, Start/End of Day, MarkdownEditor, Reward Log, BulkSession/CloudSync/Profile/Passport/Efficiency modals, Workstation, and TeamModule.' },
+      { category: 'UI', description: 'Removed 13 shadow-inner and 20 neon glow shadow classes while keeping live/loading indicators intact.' },
+      { category: 'Accessibility', description: 'Lifted 56 readable low-contrast text-slate-600 labels across Batch 3 files to text-slate-500.' }
+    ]
+  },
   {
     version: 'v2.0.9',
     date: '2026-12-28',

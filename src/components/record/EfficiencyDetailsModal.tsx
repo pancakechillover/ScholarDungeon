@@ -234,12 +234,12 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
           initial={{ opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          className="bg-slate-900 border border-indigo-500/30 rounded-3xl w-full max-w-4xl lg:max-w-5xl max-h-[94vh] shadow-2xl overflow-hidden flex flex-col relative z-10"
+          className="bg-slate-900 border border-indigo-500/30 rounded-xl w-full max-w-4xl lg:max-w-5xl max-h-[94vh] shadow-2xl overflow-hidden flex flex-col relative z-10"
         >
           {/* Header */}
           <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-gradient-to-r from-indigo-500/10 to-transparent flex-shrink-0">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-2xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+              <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
                 <Calculator size={18} />
               </div>
               <div>
@@ -252,7 +252,7 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-4">
-              <div className="hidden sm:flex items-center gap-3 bg-slate-950/80 border border-indigo-500/20 shadow-inner px-3 py-1.5 rounded-xl">
+              <div className="hidden sm:flex items-center gap-3 bg-slate-950/80 border border-indigo-500/20 px-3 py-1.5 rounded-xl">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-400 flex items-center gap-1.5">
                   <Sparkles size={12} /> Result
                 </span>
@@ -281,7 +281,7 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scrollbar text-slate-200">
             
             {/* Formula Breakdown Card */}
-            <div className="bg-slate-950/50 rounded-2xl border border-slate-800/80 p-4 sm:p-5 space-y-3">
+            <div className="bg-slate-950/50 rounded-xl border border-slate-800/80 p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                   <Percent size={14} className="text-indigo-400" /> Active Mathematical Formula
@@ -327,7 +327,7 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
             </div>
 
             {/* Today's Data & Step-by-Step Breakdown */}
-            <div className="bg-slate-950/50 rounded-2xl border border-slate-800/80 p-4 sm:p-5 space-y-3.5">
+            <div className="bg-slate-950/50 rounded-xl border border-slate-800/80 p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                   <Target size={14} className="text-emerald-400" /> Today's Calculation Metrics
@@ -397,7 +397,7 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
             </div>
 
             {/* Adjustable Parameters (自由填写与左右精准步进) */}
-            <div className="bg-slate-950/50 rounded-2xl border border-slate-800/80 p-4 sm:p-5 space-y-4">
+            <div className="bg-slate-950/50 rounded-xl border border-slate-800/80 p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                   <Sliders size={14} className="text-amber-400" /> Adjustable Parameters
@@ -692,7 +692,7 @@ export const EfficiencyDetailsModal: React.FC<EfficiencyDetailsModalProps> = ({
             </div>
 
             {/* Dynamic Rating Reference Matrix (动态效率与星级对照表 - 高性能宽屏自适应) */}
-            <div className="bg-slate-950/50 rounded-2xl border border-slate-800/80 p-4 sm:p-5 space-y-3">
+            <div className="bg-slate-950/50 rounded-xl border border-slate-800/80 p-4 sm:p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                   <Table size={14} className="text-indigo-400" /> Dynamic Rating Reference Matrix

@@ -128,7 +128,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
 
   return (
     <div id="setting-gacha" className="space-y-6">
-      <div className="space-y-12">
+      <div className="space-y-6">
         {/* Gacha Pools Section */}
         <div className="space-y-6">
           <div className="flex items-center justify-between gap-2.5 text-purple-400 mb-6 pb-2 border-b border-slate-800">
@@ -153,7 +153,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
           </div>
           <div className="grid grid-cols-1 gap-6">
             {pools.filter(p => p.type === 'gacha').map(pool => (
-              <div key={pool.id} className="p-6 bg-slate-900 border border-slate-800 rounded-2xl space-y-4">
+              <div key={pool.id} className="p-6 bg-slate-900 border border-slate-800 rounded-xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-lg bg-purple-500/10 text-purple-400">
@@ -183,7 +183,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                             setIsRenaming(pool.id);
                             setRenameValue(pool.name);
                           }}
-                          className="p-1.5 text-slate-600 transition-opacity hover:text-indigo-400 transition-all"
+                          className="p-1.5 text-slate-500 transition-opacity hover:text-indigo-400 transition-all"
                         >
                           <Edit2 size={14} />
                         </button>
@@ -262,7 +262,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
           </div>
           <div className="grid grid-cols-1 gap-6">
             {pools.filter(p => p.type === 'ichiban').map(pool => (
-              <div key={pool.id} className="p-6 bg-slate-900 border border-slate-800 rounded-2xl space-y-4">
+              <div key={pool.id} className="p-6 bg-slate-900 border border-slate-800 rounded-xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
@@ -292,7 +292,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                             setIsRenaming(pool.id);
                             setRenameValue(pool.name);
                           }}
-                          className="p-1.5 text-slate-600 transition-opacity hover:text-indigo-400 transition-all"
+                          className="p-1.5 text-slate-500 transition-opacity hover:text-indigo-400 transition-all"
                         >
                           <Edit2 size={14} />
                         </button>
@@ -371,7 +371,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                                         "font-mono text-sm font-black",
                                         item.count === 0 ? "text-red-400" : "text-slate-300"
                                       )}>
-                                        {item.count} <span className="text-slate-600 font-medium text-xs">/ {item.initialCount || item.count}</span>
+                                        {item.count} <span className="text-slate-500 font-medium text-xs">/ {item.initialCount || item.count}</span>
                                       </span>
                                     </div>
                                   </div>
@@ -397,7 +397,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                 initial={{ scale: 0.9, opacity: 0 }} 
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-slate-900 p-6 md:p-8 rounded-3xl border border-slate-700 w-full max-w-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+                className="bg-slate-900 p-6 md:p-8 rounded-xl border border-slate-700 w-full max-w-2xl space-y-4 max-h-[90vh] overflow-y-auto"
               >
                 <div className="flex justify-between items-center border-b border-slate-800 pb-4">
                   <h4 className="text-xl font-bold text-white">Edit Pool: <span className="text-indigo-400">{editing.name}</span></h4>
@@ -437,7 +437,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                 <div className="space-y-6">
                   {/* Basic Settings */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="p-4 bg-slate-950/50 rounded-2xl border border-slate-800/50">
+                    <div className="p-4 bg-slate-950/50 rounded-xl border border-slate-800/50">
                       <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Pool Name</label>
                       <input 
                         type="text"
@@ -447,7 +447,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                         placeholder="Pool Name"
                       />
                     </div>
-                    <div className="p-4 bg-slate-950/50 rounded-2xl border border-slate-800/50">
+                    <div className="p-4 bg-slate-950/50 rounded-xl border border-slate-800/50">
                       <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Cost per Draw (Gold)</label>
                       <SpinnerInput 
                         value={editing.cost === undefined || editing.cost === null ? '' : editing.cost}
@@ -492,7 +492,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                             const dropRate = totalWeight > 0 ? (((Number(rarity.weight) || 0) / totalWeight) * 100).toFixed(1) : '0.0';
                             
                             return (
-                              <div key={rarity.id} className="relative group flex flex-col gap-4 p-5 bg-slate-900 border border-slate-700/60 rounded-2xl transition-all hover:border-slate-600">
+                              <div key={rarity.id} className="relative group flex flex-col gap-4 p-5 bg-slate-900 border border-slate-700/60 rounded-xl transition-all hover:border-slate-600">
                                 {/* Remove button (absolute) */}
                                 <button 
                                   onClick={() => {
@@ -589,7 +589,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                                   <label className="flex items-center gap-2 text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1.5">
                                     <Gift size={12} className="text-slate-400" />
                                     Included Prizes
-                                    <span className="text-slate-600 normal-case font-medium tracking-normal ml-auto">(Separate multiple items with " / ")</span>
+                                    <span className="text-slate-500 normal-case font-medium tracking-normal ml-auto">(Separate multiple items with " / ")</span>
                                   </label>
                                   <textarea 
                                     value={itemIdx >= 0 ? editing.items[itemIdx].name : ''}
@@ -647,7 +647,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                           
                           return (
                             <div key={displayIdx} className={cn(
-                              "relative group flex flex-col gap-4 p-5 rounded-2xl border transition-all hover:border-slate-600",
+                              "relative group flex flex-col gap-4 p-5 rounded-xl border transition-all hover:border-slate-600",
                               isLastOne ? "bg-slate-900 border-rose-500/30" : "bg-slate-900 border-slate-700/60"
                             )}>
                               {/* Remove button (absolute) */}
@@ -750,7 +750,7 @@ export const GachaSettings = ({ pools, onUpdate }: { pools: GachaPool[], onUpdat
                                 <label className="flex items-center gap-2 text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1.5">
                                   <Gift size={12} className="text-slate-400" />
                                   Prizes Description
-                                  <span className="text-slate-600 normal-case font-medium tracking-normal ml-auto">(Displayed item name)</span>
+                                  <span className="text-slate-500 normal-case font-medium tracking-normal ml-auto">(Displayed item name)</span>
                                 </label>
                                 <input 
                                   type="text" 

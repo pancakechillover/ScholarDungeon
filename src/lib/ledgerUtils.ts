@@ -856,16 +856,11 @@ export function buildListPointIso(
         : null;
       const refAlreadyPostMidnight = Boolean(refCal && refCal > settlementDate);
       const refExplicitlySameOrEarlierDay = Boolean(refCal && refCal <= settlementDate);
-      const hasLateNightEntry = Boolean(
-        !refExplicitlySameOrEarlierDay &&
-          options?.existingDayEntries?.some((entry) => {
-            const d = new Date(entry.startedAt);
-            if (Number.isNaN(d.getTime())) return false;
-            const cal = toLocalCalendarDateStr(d);
-            return cal > settlementDate || (cal === settlementDate && d.getHours() >= 20);
-          })
-      );
-      if (refAlreadyPostMidnight || hasLateNightEntry) {
+      // For a night-owl settlement day (e.g. 04:00 -> next day 03:59), any brand-new
+      // entry with clock hour < nightCutoffHour belongs to +1d even if the day has
+      // no late-night entries yet. Only edits anchored to an explicit same/earlier
+      // reference timestamp stay on `settlementDate`.
+      if (refAlreadyPostMidnight || !refExplicitlySameOrEarlierDay) {
         return new Date(y, mo - 1, da + 1, h, m, 0, 0).toISOString();
       }
     }

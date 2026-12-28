@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import { Dungeon, MajorDungeon, DungeonReward, Tag, TagColor, LedgerCategory } from '../../types';
-import { Plus, Target, Sword, CheckCircle2, ChevronRight, Trash2, ChevronDown, Gift, X, Edit2, Coins, Zap, Trophy, Square, CheckSquare, Archive, Search, Calendar, GripVertical, Scroll, RefreshCcw, PauseCircle, PlayCircle, ArrowUp, ArrowDown, ArrowUpToLine, Tags, FolderInput, MapPin } from 'lucide-react';
+import { Plus, Target, Sword, CheckCircle2, Trash2, ChevronDown, Gift, X, Edit2, Coins, Zap, Trophy, Square, CheckSquare, Archive, Search, Calendar, GripVertical, Scroll, RefreshCcw, PauseCircle, PlayCircle, ArrowUp, ArrowDown, ArrowUpToLine, Tags, FolderInput, MapPin } from 'lucide-react';
 import { RowActionsMenu } from './RowActionsMenu';
 import { cn, formatDuration, getDungeonHierarchyStats, getTierProgressColor, getSessionUnitMinutes, getDungeonTargetMinutes, getNextRoutineResetDate, isDungeonRoutinePaused } from '../../lib/utils';
 import { SpinnerInput } from '../common/SpinnerInput';
@@ -22,6 +22,17 @@ const EXPANDED_SUBS_KEY = 'expedition_expanded_subs';
 
 const DraggableItem = ({ item, isEditMode, children, className, handleClassName, _onMove: __onMove, onDragStart }: any) => {
   const controls = useDragControls();
+  if (!isEditMode) {
+    return (
+      <div className={className}>
+        <div className="flex items-start w-full gap-2">
+          <div className="flex-1 min-w-0">
+            {children}
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <Reorder.Item 
       value={item} 
@@ -240,6 +251,10 @@ interface DungeonManagerProps {
   majorDungeons: MajorDungeon[];
   tags?: Tag[];
   categories?: LedgerCategory[];
+  filterTagIds?: string[];
+  onChangeFilterTagIds?: React.Dispatch<React.SetStateAction<string[]>>;
+  filterUntagged?: boolean;
+  onChangeFilterUntagged?: React.Dispatch<React.SetStateAction<boolean>>;
   onUpdateTags?: (tags: Tag[]) => void;
   onOpenTagManager?: () => void;
   currentDungeonId: string | null;
@@ -274,8 +289,12 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   majorDungeons,
   tags = [],
   categories = [],
+  filterTagIds: filterTagIdsProp,
+  onChangeFilterTagIds,
+  filterUntagged: filterUntaggedProp,
+  onChangeFilterUntagged,
   onUpdateTags,
-  onOpenTagManager,
+  onOpenTagManager: _onOpenTagManager,
   currentDungeonId,
   defaultOpenEndedDungeon,
   isAddingMajor,
@@ -321,30 +340,25 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       return [];
     }
   };
+  const persistExpanded = (key: string, next: string[]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* storage disabled */
+    }
+  };
   const [expandedMajors, setExpandedMajors] = useState<string[]>(() =>
     readExpanded(EXPANDED_MAJORS_KEY)
   );
   const [expandedSubDungeons, setExpandedSubDungeons] = useState<string[]>(() =>
     readExpanded(EXPANDED_SUBS_KEY)
   );
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(EXPANDED_MAJORS_KEY, JSON.stringify(expandedMajors));
-    } catch {
-      /* storage disabled */
-    }
-  }, [expandedMajors]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(EXPANDED_SUBS_KEY, JSON.stringify(expandedSubDungeons));
-    } catch {
-      /* storage disabled */
-    }
-  }, [expandedSubDungeons]);
-  const [filterTagIds, setFilterTagIds] = useState<string[]>([]);
-  const [filterUntagged, setFilterUntagged] = useState(false);
+  const [localFilterTagIds, setLocalFilterTagIds] = useState<string[]>([]);
+  const [localFilterUntagged, setLocalFilterUntagged] = useState(false);
+  const filterTagIds = filterTagIdsProp ?? localFilterTagIds;
+  const setFilterTagIds = onChangeFilterTagIds ?? setLocalFilterTagIds;
+  const filterUntagged = filterUntaggedProp ?? localFilterUntagged;
+  const setFilterUntagged = onChangeFilterUntagged ?? setLocalFilterUntagged;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchActionMode, setBatchActionMode] = useState<'none' | 'tag' | 'move'>('none');
   const [modalConfig, setModalConfig] = useState<{
@@ -455,9 +469,19 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     const handleExpandMode = (e: CustomEvent<string>) => {
       const targetId = e.detail;
       if (majorDungeons.some(m => m.id === targetId)) {
-        setExpandedMajors(prev => prev.includes(targetId) ? prev : [...prev, targetId]);
+        setExpandedMajors(prev => {
+          if (prev.includes(targetId)) return prev;
+          const next = [...prev, targetId];
+          persistExpanded(EXPANDED_MAJORS_KEY, next);
+          return next;
+        });
       } else if (dungeons.some(d => d.id === targetId)) {
-        setExpandedSubDungeons(prev => prev.includes(targetId) ? prev : [...prev, targetId]);
+        setExpandedSubDungeons(prev => {
+          if (prev.includes(targetId)) return prev;
+          const next = [...prev, targetId];
+          persistExpanded(EXPANDED_SUBS_KEY, next);
+          return next;
+        });
       }
     };
     window.addEventListener('expandDungeon', handleExpandMode as EventListener);
@@ -465,17 +489,17 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   }, [majorDungeons, dungeons]);
 
   /**
-   * The old version of this effect re-expanded *everything* whenever any id was
-   * missing from the open set — which is exactly what a user collapsing a
-   * branch looks like. Collapsing never stuck, and nothing could survive a
-   * page change. Now only genuinely new ids are opened; an id the user closed
-   * stays closed.
+   * Wait until dungeon data actually exists before running the one-time
+   * first-visit initialization. Otherwise an empty initial pass marks storage
+   * initialized, and asynchronously hydrated ids later get force-expanded over
+   * whatever the user collapsed.
    */
   const firstExpansionPassRef = useRef(true);
   const seenDungeonIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (activeTab !== 'active') return;
+    if (majorDungeons.length === 0 && dungeons.length === 0) return;
 
     const allIds = [...majorDungeons.map((m) => m.id), ...dungeons.map((d) => d.id)];
 
@@ -483,19 +507,25 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       firstExpansionPassRef.current = false;
       seenDungeonIdsRef.current = new Set(allIds);
 
-      // A first-ever visit opens the whole list, the way it always started.
-      // Once anything has been stored, the stored state wins.
-      let hasStoredState = false;
+      let hasStoredMajors = false;
+      let hasStoredSubs = false;
       try {
-        hasStoredState =
-          localStorage.getItem(EXPANDED_MAJORS_KEY) !== null ||
-          localStorage.getItem(EXPANDED_SUBS_KEY) !== null;
+        hasStoredMajors = localStorage.getItem(EXPANDED_MAJORS_KEY) !== null;
+        hasStoredSubs = localStorage.getItem(EXPANDED_SUBS_KEY) !== null;
       } catch {
-        hasStoredState = false;
+        hasStoredMajors = false;
+        hasStoredSubs = false;
       }
-      if (hasStoredState) return;
-      if (majorDungeons.length > 0) setExpandedMajors(majorDungeons.map((m) => m.id));
-      if (dungeons.length > 0) setExpandedSubDungeons(dungeons.map((d) => d.id));
+      if (!hasStoredMajors && majorDungeons.length > 0) {
+        const nextMajors = majorDungeons.map((m) => m.id);
+        persistExpanded(EXPANDED_MAJORS_KEY, nextMajors);
+        setExpandedMajors(nextMajors);
+      }
+      if (!hasStoredSubs && dungeons.length > 0) {
+        const nextSubs = dungeons.map((d) => d.id);
+        persistExpanded(EXPANDED_SUBS_KEY, nextSubs);
+        setExpandedSubDungeons(nextSubs);
+      }
       return;
     }
 
@@ -506,10 +536,18 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     const freshMajors = fresh.filter((id) => majorDungeons.some((m) => m.id === id));
     const freshSubs = fresh.filter((id) => dungeons.some((d) => d.id === id));
     if (freshMajors.length > 0) {
-      setExpandedMajors((prev) => Array.from(new Set([...prev, ...freshMajors])));
+      setExpandedMajors((prev) => {
+        const next = Array.from(new Set([...prev, ...freshMajors]));
+        persistExpanded(EXPANDED_MAJORS_KEY, next);
+        return next;
+      });
     }
     if (freshSubs.length > 0) {
-      setExpandedSubDungeons((prev) => Array.from(new Set([...prev, ...freshSubs])));
+      setExpandedSubDungeons((prev) => {
+        const next = Array.from(new Set([...prev, ...freshSubs]));
+        persistExpanded(EXPANDED_SUBS_KEY, next);
+        return next;
+      });
     }
   }, [majorDungeons, dungeons, activeTab]);
 
@@ -657,16 +695,20 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   };
 
   const toggleMajor = (id: string) => {
-    setExpandedMajors(prev => 
-      prev.includes(id) ? prev.filter(m => m !== id) : [...prev, id]
-    );
+    setExpandedMajors(prev => {
+      const next = prev.includes(id) ? prev.filter(m => m !== id) : [...prev, id];
+      persistExpanded(EXPANDED_MAJORS_KEY, next);
+      return next;
+    });
   };
 
   const toggleSubDungeon = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setExpandedSubDungeons(prev => 
-      prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]
-    );
+    setExpandedSubDungeons(prev => {
+      const next = prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id];
+      persistExpanded(EXPANDED_SUBS_KEY, next);
+      return next;
+    });
   };
 
   const getSubDungeonDepth = (subId: string): number => {
@@ -780,7 +822,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 data-id={sub.id}
                 data-drop-target="true"
                 className={cn(
-                  "p-2.5 sm:px-2.5 flex items-center justify-between gap-2.5 transition-colors group/sub rounded-lg relative bg-slate-900/40 select-none",
+                  "py-2 px-2.5 flex items-center justify-between gap-2.5 transition-colors group/sub rounded-lg relative bg-slate-900/40 select-none",
                   currentDungeonId === sub.id ? "bg-indigo-500/10" : "hover:bg-slate-800/40"
                 )}
                 onClick={() => {
@@ -797,8 +839,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 }}
               >
                 <div 
-                  className="min-w-0 flex-1 flex items-center gap-1.5"
-                  style={{ paddingLeft: `${(level - 1) * 18}px` }}
+                  className="min-w-0 flex-1 flex items-center gap-1.5 relative"
+                  style={{ paddingLeft: `${level * 18}px` }}
                 >
                   <div className="flex items-center shrink-0 gap-1">
                     {isEditMode && (
@@ -815,17 +857,14 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       </button>
                     )}
                     {level > 1 && (
-                      <span className="text-slate-600/80 font-mono text-[11px] select-none shrink-0 -ml-1 mr-0.5">└</span>
+                      <span
+                        className="absolute text-slate-600/80 font-mono text-[11px] select-none pointer-events-none"
+                        style={{ left: `${level * 18 - 14}px` }}
+                      >
+                        └
+                      </span>
                     )}
                     <span className="text-[10px] font-mono text-slate-500 w-4 text-center">{idx + 1}.</span>
-                    {hasChildren && (
-                      <button 
-                        onClick={(e) => toggleSubDungeon(sub.id, e)}
-                        className="p-0.5 hover:bg-slate-800 rounded transition-colors text-slate-600 hover:text-indigo-400"
-                      >
-                        {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                      </button>
-                    )}
                   </div>
                   
                   <div className="min-w-0 flex-1">
@@ -1026,14 +1065,21 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     />
 
 
+                    {hasChildren && stats.isAllCompleted && (
+                      <CheckSquare size={15} className="text-emerald-500 shrink-0" />
+                    )}
                     <div className="shrink-0 flex items-center justify-center w-6 h-6">
                       <div className={currentDungeonId === sub.id ? "text-indigo-500" : "text-slate-800"}>
                         {hasChildren ? (
-                          // A parent task has no independent progress to complete —
-                          // its "done" state is derived entirely from its children.
-                          stats.isAllCompleted ? (
-                            <CheckSquare size={16} className="text-emerald-500" />
-                          ) : null
+                          <button
+                            type="button"
+                            onClick={(e) => toggleSubDungeon(sub.id, e)}
+                            className="w-6 h-6 flex items-center justify-center text-slate-600 hover:text-indigo-400 rounded transition-colors cursor-pointer"
+                            title={isExpanded ? 'Collapse subtasks' : 'Expand subtasks'}
+                            aria-label={isExpanded ? 'Collapse subtasks' : 'Expand subtasks'}
+                          >
+                            <ChevronDown size={14} className={cn("transition-transform duration-150", isExpanded ? "rotate-180" : "")} />
+                          </button>
                         ) : sub.status === 'completed' ? (
                           <CheckSquare size={16} className="text-emerald-500" />
                         ) : (
@@ -1878,7 +1924,23 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       onCreateMajor(newMajor.name, newMajor.description, newMajor.rewards, newMajor.isRoutine, newMajor.routineType, newMajor.deadline, newMajor.tags, newMajor.defaultLocation);
                       setIsAddingMajor(false);
                     } else if (isAddingSub) {
-                      onCreateSub({ ...newSub, parentId: isAddingSub.parentId, tags: newSub.tags, defaultLocation: newSub.defaultLocation });
+                      const parentId = isAddingSub.parentId;
+                      onCreateSub({ ...newSub, parentId, tags: newSub.tags, defaultLocation: newSub.defaultLocation });
+                      if (majorDungeons.some(m => m.id === parentId)) {
+                        setExpandedMajors(prev => {
+                          if (prev.includes(parentId)) return prev;
+                          const next = [...prev, parentId];
+                          persistExpanded(EXPANDED_MAJORS_KEY, next);
+                          return next;
+                        });
+                      } else {
+                        setExpandedSubDungeons(prev => {
+                          if (prev.includes(parentId)) return prev;
+                          const next = [...prev, parentId];
+                          persistExpanded(EXPANDED_SUBS_KEY, next);
+                          return next;
+                        });
+                      }
                       setIsAddingSub(null);
                     } else if (editingMajor) {
                       onUpdateMajor(editingMajor.id, { 
@@ -1947,58 +2009,40 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
         document.body
       )}
 
-      {/* Tag Filter Bar — the filter itself is pointless once tags are hidden */}
-      {activeTab === 'active' && !hideTags && (tagNodes.filter(t => !t.archived).length > 0 || isEditMode || filterUntagged) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/40 border border-slate-800/60 rounded-2xl px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 mr-1 flex items-center gap-1">
-              <Tags size={12} className="text-indigo-400" />
-              Filter:
-            </span>
-            <button
-              type="button"
-              onClick={() => { setFilterTagIds([]); setFilterUntagged(false); }}
-              className={cn(
-                "h-[26px] px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border flex items-center shrink-0",
-                filterTagIds.length === 0 && !filterUntagged
-                  ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
-                  : "bg-slate-900/60 text-slate-400 border-slate-800 hover:text-slate-200"
-              )}
-            >
-              All
-            </button>
-            {tagNodes.filter(t => !t.archived).map(tag => (
+      {/* Slim Active-Filter Strip — only visible when a filter is applied (picker lives in top-right toolbar) */}
+      {activeTab === 'active' && !hideTags && (filterTagIds.length > 0 || filterUntagged) && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mr-0.5">
+            Filtered:
+          </span>
+          {tagNodes
+            .filter((t) => !t.archived && filterTagIds.includes(t.id))
+            .map((tag) => (
               <TagBadge
                 key={tag.id}
                 tag={tag}
                 size="sm"
-                selected={filterTagIds.includes(tag.id)}
-                onClick={() => setFilterTagIds(prev => prev.includes(tag.id) ? prev.filter(id => id !== tag.id) : [...prev, tag.id])}
+                selected
+                onClick={() => setFilterTagIds((prev) => prev.filter((id) => id !== tag.id))}
               />
             ))}
+          {filterUntagged && (
             <button
               type="button"
-              onClick={() => setFilterUntagged(v => !v)}
-              title="Tasks with no tag (own or inherited)"
-              className={cn(
-                "h-[26px] px-2.5 rounded-lg text-[10px] font-bold transition-all border flex items-center gap-1 shrink-0",
-                filterUntagged
-                  ? "bg-indigo-500/25 text-white border-indigo-500 shadow-sm"
-                  : "bg-slate-900/60 text-slate-400 border-slate-800 border-dashed hover:text-slate-200"
-              )}
+              onClick={() => setFilterUntagged(false)}
+              className="h-[24px] px-2 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 flex items-center gap-1 shrink-0 cursor-pointer"
             >
               Untagged
-            </button>
-          </div>
-          {onOpenTagManager && (
-            <button
-              type="button"
-              onClick={onOpenTagManager}
-              className="h-[26px] flex items-center text-[10px] font-bold uppercase tracking-wider text-indigo-400 hover:text-indigo-300 px-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 transition-all shrink-0"
-            >
-              Manage Tags
+              <X size={11} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => { setFilterTagIds([]); setFilterUntagged(false); }}
+            className="text-[10px] font-bold text-slate-400 hover:text-indigo-300 px-1.5 py-0.5 cursor-pointer"
+          >
+            Clear
+          </button>
         </div>
       )}
 
@@ -2213,7 +2257,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
               }}
               data-id="root"
               data-drop-target="true"
-              className="space-y-1 bg-slate-900/10 rounded-2xl border border-slate-800/30 p-1 min-h-[100px]"
+              className="divide-y divide-slate-800/40 bg-slate-900/10 rounded-xl border border-slate-800/40 overflow-hidden min-h-[100px]"
             >
             {filteredMajors.map((major, majorIdx) => (
             <DraggableItem 
@@ -2222,19 +2266,19 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
               isEditMode={isEditMode}
               onMove={onMoveItem}
               onDragStart={onDragStart}
-              handleClassName="w-6 h-6 p-0 hover:bg-slate-800 rounded-sm mt-[14px]"
+              handleClassName="w-6 h-6 p-0 hover:bg-slate-800 rounded-sm mt-[10px]"
               className="group transition-colors relative"
             >
               <div 
                 data-id={major.id}
                 data-drop-target="true"
                 className={cn(
-                  "p-3.5 flex items-center justify-between gap-2 cursor-pointer rounded-xl transition-colors",
+                  "px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors",
                   expandedMajors.includes(major.id) ? "bg-slate-800/20" : "hover:bg-slate-800/10"
                 )}
                 onClick={() => toggleMajor(major.id)}
               >
-                <div className="flex items-center space-x-3 min-w-0 flex-1">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   {isEditMode && (
                     <button
                       type="button"
@@ -2248,8 +2292,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       {selectedIds.includes(major.id) ? <CheckSquare size={15} /> : <Square size={15} />}
                     </button>
                   )}
-                  <div className="shrink-0 flex items-center justify-center w-6 h-6 border-b-2 border-slate-700/50">
-                    {major.status === 'completed' ? <CheckCircle2 size={16} className="text-emerald-500" /> : <Sword size={16} className="text-slate-500" />}
+                  <div className="shrink-0 flex items-center justify-center w-5 h-5">
+                    {major.status === 'completed' ? <CheckCircle2 size={15} className="text-emerald-500" /> : <Target size={15} className="text-slate-400" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -2468,34 +2512,27 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     )}
                     
                     <div className="shrink-0 flex items-center justify-center w-6 h-6 text-slate-700 group-hover:text-indigo-400/50 transition-colors">
-                      <ChevronDown size={14} className={cn("transition-transform duration-300", expandedMajors.includes(major.id) ? "rotate-180" : "")} />
+                      <ChevronDown size={14} className={cn("transition-transform duration-150", expandedMajors.includes(major.id) ? "rotate-180" : "")} />
                     </div>
                   </div>
                 </div>
               </div>
 
-              <AnimatePresence>
-                {expandedMajors.includes(major.id) && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    className="bg-slate-950/20 px-1.5 sm:px-1.5 pb-2.5 pt-1 space-y-1 rounded-b-xl"
-                  >
-                    {renderSubDungeons(major.id)}
-                    
-                        {major.status !== 'completed' && !major.isFinalized && (
-                          <button 
-                            onClick={() => setIsAddingSub({ parentId: major.id })}
-                            className="w-full py-2 flex items-center justify-center gap-1 text-slate-500 hover:text-indigo-400 hover:bg-indigo-500/5 rounded-xl transition-all border border-dashed border-slate-800/50 mt-1"
-                          >
-                            <Plus size={14} />
-                            <span className="text-[10px] font-bold uppercase tracking-wider">CREATE TIER 1</span>
-                          </button>
-                        )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {expandedMajors.includes(major.id) && (
+                <div className="bg-slate-950/20 px-2.5 pb-2 pt-1 space-y-1">
+                  {renderSubDungeons(major.id)}
+                  
+                  {major.status !== 'completed' && !major.isFinalized && (
+                    <button 
+                      onClick={() => setIsAddingSub({ parentId: major.id })}
+                      className="w-full py-2 flex items-center justify-center gap-1 text-slate-500 hover:text-indigo-400 hover:bg-indigo-500/5 rounded-xl transition-all border border-dashed border-slate-800/50 mt-1"
+                    >
+                      <Plus size={14} />
+                      <span className="text-[10px] font-bold uppercase tracking-wider">CREATE TIER 1</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </DraggableItem>
             ))}
             </Reorder.Group>

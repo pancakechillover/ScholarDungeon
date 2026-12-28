@@ -10,6 +10,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
   // General Themes & Styling
   { id: 'setting-themes', tab: 'general', title: 'Themes', description: 'Appearance themes and colors', keywords: ['color', 'dark mode', 'light mode'] },
   { id: 'setting-auto-sync', tab: 'general', title: 'Auto Sync System', description: 'Switch Day/Night themes automatically', keywords: ['time', 'schedule theme', 'auto'] },
+  { id: 'setting-follow-system-theme', tab: 'general', title: 'Follow System Theme', description: 'Switch Light/Dark themes with OS appearance', keywords: ['system', 'os', 'dark mode', 'light mode', 'prefers-color-scheme', 'auto'] },
   { id: 'setting-timezone', tab: 'general', title: 'Timezone Selection', description: 'Configure timezone for daily reset', keywords: ['time zone', 'local system time', 'utc', 'region'] },
   
   // General Audio

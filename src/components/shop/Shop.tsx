@@ -125,7 +125,7 @@ export const Shop = React.memo<ShopProps>(({
               exit={{ opacity: 0, y: -10 }}
               className="w-full border border-slate-800 rounded-xl overflow-hidden bg-slate-900/50"
             >
-              <div className="w-full grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-2">
+              <div className="w-full grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
                 {shopItems.map(item => {
                   const IconComponent = (item.icon && ICON_MAP[item.icon]) || ShoppingBag;
                   const isOutOfStock = item.stock !== undefined && item.stock === 0;
@@ -257,7 +257,7 @@ export const Shop = React.memo<ShopProps>(({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="w-full flex flex-col items-center space-y-8"
+            className="w-full flex flex-col items-center space-y-4"
           >
             {gachaPoolsList.length > 1 && (
               <div className="flex flex-wrap items-center justify-center gap-2 p-1.5 bg-slate-900 rounded-xl overflow-x-auto max-w-full">
@@ -280,7 +280,7 @@ export const Shop = React.memo<ShopProps>(({
               <div key={gachaPool.id} className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col md:flex-row">
                 
                 {/* Visual Area (Left) */}
-                <div className="flex-1 p-8 sm:p-12 flex flex-col items-center justify-center relative min-h-[400px]">
+                <div className="flex-1 p-6 sm:p-8 flex flex-col items-center justify-center relative min-h-[400px]">
                   {/* Decorative Background */}
                   <div className="absolute inset-0 overflow-hidden pointer-events-none">
                     <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl"></div>
@@ -298,7 +298,7 @@ export const Shop = React.memo<ShopProps>(({
                     Test your luck and win fabulous rewards. Will fortune favor you today?
                   </p>
 
-                  <div className="flex w-full gap-5 max-w-md mt-auto z-10 relative pb-2">
+                  <div className="flex w-full gap-3 sm:gap-4 max-w-md mt-auto z-10 relative pb-2">
                     <button
                       onClick={() => onDrawGacha(gachaPool.id, 1)}
                       disabled={coins < gachaPool.cost}
@@ -425,10 +425,10 @@ export const Shop = React.memo<ShopProps>(({
             )}
 
             {ichibanPool && (
-              <div key={ichibanPool.id} className="w-full max-w-6xl mx-auto bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col lg:flex-row">
+              <div key={ichibanPool.id} className="w-full max-w-5xl mx-auto bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col lg:flex-row">
                 
                 {/* Visual Area (Left) */}
-                <div className="flex-1 p-8 sm:p-12 flex flex-col items-center justify-center relative border-b lg:border-b-0 lg:border-r border-slate-800/80 min-h-[400px]">
+                <div className="flex-1 p-6 sm:p-8 flex flex-col items-center justify-center relative border-b lg:border-b-0 lg:border-r border-slate-800/80 min-h-[400px]">
                   {/* Decorative Background */}
                   <div className="absolute inset-0 overflow-hidden pointer-events-none">
                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl"></div>
@@ -448,7 +448,7 @@ export const Shop = React.memo<ShopProps>(({
                   
                   <div className="flex flex-col w-full gap-3 max-w-md mt-auto z-10 relative">
                     {remainingIchibanItems > 0 ? (
-                      <div className="flex gap-4 w-full pb-2">
+                      <div className="flex gap-3 sm:gap-4 w-full pb-2">
                         <button
                           onClick={() => onDrawGacha(ichibanPool.id, 1)}
                           disabled={coins < ichibanPool.cost}
