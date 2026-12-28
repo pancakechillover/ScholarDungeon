@@ -1,17 +1,25 @@
 {
-  "version": "v1.9.22",
-  "date": "2026-12-27",
+  "version": "v2.0.0",
+  "date": "2026-12-28",
   "latestRelease": {
-    "version": "v1.9.22",
-    "date": "2026-12-27",
-    "time": "21:15:00",
-    "title": "Version 1.9.22 - Show Realtime Sync Controls in Settings",
+    "version": "v2.0.0",
+    "date": "2026-12-28",
+    "time": "17:26:00",
+    "title": "Version 2.0.0 - Dual Daily Auto-Backups & Start of the Day Dismiss Fix",
     "items": [
       {
+        "category": "Feature",
+        "description": "Added automatic daily cross-cloud backups to Redis (Cloud History expanded from 3 to 7 snapshots) and automatic daily local device snapshots in IndexedDB (7 distinct days, scrubbed of secrets), synced with a shared lastAutoBackupDate guard."
+      },
+      {
+        "category": "UI",
+        "description": "Upgraded Cloud History into Backups & History with Cloud (7) and Local (7) tabs, item summaries, and credential-preserving restores that propagate across devices via Realtime Sync."
+      },
+      {
         "category": "Bug Fix",
-        "description": "Forwarded realtimeSync and onBackupToRedis props through SettingsView so the Realtime Sync (Supabase) status and Enable Realtime Sync button appear in Settings -> Data Management."
+        "description": "Marked today as dismissed (lastStartOfDayPrompt) when closing or leaving today's Start of the Day without saving, stopping repeated popups across tabs and synced devices while keeping manual access intact."
       }
     ]
   },
-  "timestamp": 1798377315390
+  "timestamp": 1798450015993
 }

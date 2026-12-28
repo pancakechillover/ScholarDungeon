@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9.22';
-export const LAST_UPDATE_DATE = '2026-12-27';
-export const LAST_UPDATE_TIME = '21:15:00';
+export const APP_VERSION = 'v2.0.0';
+export const LAST_UPDATE_DATE = '2026-12-28';
+export const LAST_UPDATE_TIME = '17:26:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,17 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.0.0',
+    date: '2026-12-28',
+    time: '17:26:00',
+    title: 'Version 2.0.0 - Dual Daily Auto-Backups & Start of the Day Dismiss Fix',
+    items: [
+      { category: 'Feature', description: 'Added automatic daily cross-cloud backups to Redis (Cloud History expanded from 3 to 7 snapshots) and automatic daily local device snapshots in IndexedDB (7 distinct days, scrubbed of secrets), synced with a shared lastAutoBackupDate guard.' },
+      { category: 'UI', description: 'Upgraded Cloud History into Backups & History with Cloud (7) and Local (7) tabs, item summaries, and credential-preserving restores that propagate across devices via Realtime Sync.' },
+      { category: 'Bug Fix', description: 'Marked today as dismissed (lastStartOfDayPrompt) when closing or leaving today\'s Start of the Day without saving, stopping repeated popups across tabs and synced devices while keeping manual access intact.' }
+    ]
+  },
   {
     version: 'v1.9.22',
     date: '2026-12-27',

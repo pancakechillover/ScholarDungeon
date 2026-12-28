@@ -123,6 +123,7 @@ export function useSupabaseRealtimeSync(params: {
   const diffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectNonceRef = useRef(0);
   const hasSubscribedOnceRef = useRef(false);
+  const migrateRef = useRef<(() => Promise<void>) | null>(null);
   const activeModeRef = useRef<RealtimeSyncMode>('disabled');
   activeModeRef.current = mode;
 
@@ -300,7 +301,9 @@ export function useSupabaseRealtimeSync(params: {
             query = query.gt('updated_at', sinceIso);
           }
           const { data, error } = await query;
-          return { table, data: data as Array<Record<string, any>> | null, error };
+          migrateRef.current = migrateToSupabase;
+
+  return { table, data: data as Array<Record<string, any>> | null, error };
         })
       );
 
@@ -610,6 +613,24 @@ export function useSupabaseRealtimeSync(params: {
         localStorage.setItem(`${MIGRATION_FLAG_PREFIX}${userId}`, 'true');
       } catch {}
 
+      // After restoring a backup (from Cloud History or Local IndexedDB), push
+      // the restored local snapshot to Supabase so other devices adopt it
+      // rather than having the pull overwrite the user's deliberate restore.
+      const pendingRestoreKey = `sd_rt_restore_push_${userId}`;
+      let needsRestorePush = false;
+      try {
+        needsRestorePush = localStorage.getItem(pendingRestoreKey) === 'true';
+      } catch {}
+      if (needsRestorePush) {
+        try {
+          localStorage.removeItem(pendingRestoreKey);
+        } catch {}
+        if (migrateRef.current) {
+          await migrateRef.current();
+          return;
+        }
+      }
+
       // Flush offline edits queued on this device BEFORE adopting remote rows.
       await flushOutbox(false);
       await runTablePull(client, userId, readStoredCursor(userId));
@@ -837,6 +858,8 @@ export function useSupabaseRealtimeSync(params: {
       setIsMigrating(false);
     }
   }, [envConfig, sessionToken, userId, deviceCode, subscribeChannel]);
+
+  migrateRef.current = migrateToSupabase;
 
   return {
     configured,

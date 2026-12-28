@@ -324,6 +324,7 @@ export interface AppState {
   lastDailyReset: string | null;
   lastStartOfDayPrompt?: string | null;
   enableStartOfDayPrompt?: boolean;
+  lastAutoBackupDate?: string | null;
   lastWeeklyReset?: string | null;
   lastMonthlyReset?: string | null;
   patchedDays?: string[];

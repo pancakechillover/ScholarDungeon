@@ -783,7 +783,7 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
                     </div>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       {realtimeSync.mode === 'live'
-                        ? `Row-level WSS sync active${realtimeSync.queuedCount > 0 ? ` (${realtimeSync.queuedCount} pending)` : ''}${realtimeSync.lastRealtimeAt ? ` · Last event ${new Date(realtimeSync.lastRealtimeAt).toLocaleTimeString('en-GB', { hour12: false })}` : ''}.`
+                        ? `Row-level WSS sync active${realtimeSync.queuedCount > 0 ? ` (${realtimeSync.queuedCount} pending)` : ''}${realtimeSync.lastRealtimeAt ? ` · Last event ${new Date(realtimeSync.lastRealtimeAt).toLocaleTimeString('en-GB', { hour12: false })}` : ''} · Daily auto-backup: Redis (7) & Local (7)${state.lastAutoBackupDate ? ` (last ${state.lastAutoBackupDate})` : ''}.`
                         : realtimeSync.mode === 'needs_migration'
                         ? 'Upload this device\'s latest save once to enable instant row-level cross-device sync. Redis stays available as a backup.'
                         : realtimeSync.mode === 'error'
@@ -857,11 +857,11 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
 
                   <button
                     onClick={() => setShowHistoryModal(true)}
-                    title="View previous cloud save configurations"
+                    title="View and restore cloud & local daily backups"
                     className="relative z-10 w-full sm:w-auto px-6 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-black uppercase tracking-widest text-[11px] transition-all flex items-center justify-center gap-2.5 border border-slate-700 shadow-lg active:scale-[0.98]"
                   >
                     <History size={18} />
-                    Cloud History
+                    Backups & History
                   </button>
                 </div>
               </div>
@@ -876,35 +876,63 @@ export const CloudSettingsSection: React.FC<CloudSettingsSectionProps> = ({
             onRestore={(historyData) => {
               setConfirmDialog({
                 isOpen: true,
-                title: 'Restore Cloud Backup?',
+                title: 'Restore Backup Snapshot?',
                 message:
-                  'This will completely replace your current local progress with the selected history backup. This action cannot be reversed. Are you sure?',
+                  'This will replace your current progress with the selected backup (and sync it across your devices when Realtime is active). Your login session and API keys stay untouched. Proceed?',
                 isAlert: false,
                 type: 'danger',
                 onConfirm: () => {
                   const stateData = historyData.state || historyData;
-
                   const currentRaw = localStorage.getItem('scholars_dungeon_state');
-                  if (currentRaw) backupRaw(currentRaw, PRE_MIGRATION_BACKUP_KEY);
+                  let existingState: any = state;
+                  if (currentRaw) {
+                    backupRaw(currentRaw, PRE_MIGRATION_BACKUP_KEY);
+                    try {
+                      existingState = JSON.parse(currentRaw);
+                    } catch {}
+                  }
+
+                  const preserved = {
+                    account: existingState.account || state.account,
+                    deviceNickname: existingState.deviceNickname || state.deviceNickname,
+                    secretCode: existingState.secretCode || state.secretCode,
+                    syncProvider: existingState.syncProvider || state.syncProvider,
+                    googleDriveTokens: existingState.googleDriveTokens || state.googleDriveTokens,
+                    googleDriveFileId: existingState.googleDriveFileId || state.googleDriveFileId,
+                    webdavSettings: existingState.webdavSettings || state.webdavSettings,
+                    isGoogleDriveUnlocked: existingState.isGoogleDriveUnlocked || state.isGoogleDriveUnlocked,
+                    isRedisUnlocked: existingState.isRedisUnlocked || state.isRedisUnlocked,
+                    sageApiKey: existingState.sageApiKey || state.sageApiKey,
+                    sageModels: existingState.sageModels || state.sageModels,
+                    pushSubscription: existingState.pushSubscription || state.pushSubscription,
+                  };
 
                   localStorage.setItem(
                     'scholars_dungeon_state',
                     JSON.stringify({
                       ...stateData,
+                      ...preserved,
                       schemaVersion: CURRENT_SCHEMA_VERSION,
-                      deviceCode: getDeviceCode()
+                      deviceCode: getDeviceCode(),
                     })
                   );
-                  if (historyData.dungeons)
+                  if (historyData.dungeons) {
                     localStorage.setItem(
                       'scholars_dungeon_state_dungeons',
                       JSON.stringify(historyData.dungeons)
                     );
-                  if (historyData.majorDungeons)
+                  }
+                  if (historyData.majorDungeons) {
                     localStorage.setItem(
                       'scholars_dungeon_state_major_dungeons',
                       JSON.stringify(historyData.majorDungeons)
                     );
+                  }
+                  if (preserved.account?.userId) {
+                    try {
+                      localStorage.setItem(`sd_rt_restore_push_${preserved.account.userId}`, 'true');
+                    } catch {}
+                  }
 
                   window.location.reload();
                 }

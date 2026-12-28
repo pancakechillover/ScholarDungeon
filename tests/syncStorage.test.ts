@@ -135,7 +135,7 @@ test('reads fast metadata key when present and recovers from legacy saveKey when
   assert.equal(fast.raw, null);
 });
 
-test('caps Redis List history at 3 items and merges legacy string history entries', async () => {
+test('caps Redis List history at 7 items and merges legacy string history entries', async () => {
   const client = createMockRedis();
   const keys = getSyncStorageKeys('usr_hist', true);
 
@@ -144,13 +144,22 @@ test('caps Redis List history at 3 items and merges legacy string history entrie
   await pushHistorySnapshot(client, keys, encodeStoredSave({ v: 'new-2' }).stored);
 
   const list1 = await readHistorySnapshots(client, keys);
-  assert.deepEqual(list1, [{ v: 'new-2' }, { v: 'new-1' }, { v: 'legacy-1' }]);
+  assert.deepEqual(list1, [{ v: 'new-2' }, { v: 'new-1' }, { v: 'legacy-1' }, { v: 'legacy-2' }]);
 
-  await pushHistorySnapshot(client, keys, { v: 'new-3' });
-  await pushHistorySnapshot(client, keys, { v: 'new-4' });
+  for (let i = 3; i <= 8; i++) {
+    await pushHistorySnapshot(client, keys, { v: `new-${i}` });
+  }
 
   const list2 = await readHistorySnapshots(client, keys);
-  assert.deepEqual(list2, [{ v: 'new-4' }, { v: 'new-3' }, { v: 'new-2' }]);
+  assert.deepEqual(list2, [
+    { v: 'new-8' },
+    { v: 'new-7' },
+    { v: 'new-6' },
+    { v: 'new-5' },
+    { v: 'new-4' },
+    { v: 'new-3' },
+    { v: 'new-2' },
+  ]);
 
   await deleteSaveKeys(client, keys);
   assert.equal(client.kv.size, 0);

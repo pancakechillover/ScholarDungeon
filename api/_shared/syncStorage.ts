@@ -3,7 +3,7 @@ import zlib from 'node:zlib';
 
 export const GZIP_STORAGE_PREFIX = 'gz:';
 export const MAX_INFLATED_BYTES = 20 * 1024 * 1024;
-export const HISTORY_MAX_ITEMS = 3;
+export const HISTORY_MAX_ITEMS = 7;
 
 export interface SyncStorageKeys {
   saveKey: string;

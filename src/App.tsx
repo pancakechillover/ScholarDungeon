@@ -33,10 +33,11 @@ import { WorkstationStatusChip } from './components/workstation/WorkstationStatu
 import { useGameState } from './hooks/useGameState';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useSupabaseRealtimeSync } from './hooks/useSupabaseRealtimeSync';
+import { saveDailyLocalBackup } from './utils/localBackupStore';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
-import { cn, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds, getSessionEffectiveMinutes } from './lib/utils';
+import { cn, getDeviceCode, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds, getSessionEffectiveMinutes } from './lib/utils';
 import { playSound } from './lib/sound';
 import { getSessionRateAmount } from './lib/rewardLogic';
 import { getTierTargetMinutes } from './lib/expeditionPlan';
@@ -512,9 +513,35 @@ function App() {
     setActiveTab('start-of-day');
   }, [setActiveTab]);
 
+  const startOfDayInitialDateRef = React.useRef<string | undefined>(undefined);
+  startOfDayInitialDateRef.current = startOfDayInitialDate;
+  const setStateRef = React.useRef<React.Dispatch<React.SetStateAction<AppState>> | null>(null);
+
+  const getCurrentSettlementDateStr = useCallback(() => {
+    let now = new Date();
+    if (latestDirtyInputsRef.current?.state?.timezone) {
+      try {
+        now = new Date(now.toLocaleString('en-US', { timeZone: latestDirtyInputsRef.current.state.timezone }));
+      } catch {}
+    }
+    return getSettlementDay(now, latestDirtyInputsRef.current?.state?.timeSettings);
+  }, []);
+
   const closeStartOfDayPage = useCallback(() => {
+    // Closing today's Start of the Day without saving still counts as
+    // dismissed for today so Realtime updates or tab resumes do not keep
+    // bouncing the user back into it. Editing a past day leaves today alone.
+    const todayStr = getCurrentSettlementDateStr();
+    const viewingDate = startOfDayInitialDateRef.current;
+    if (!viewingDate || viewingDate === todayStr) {
+      setStateRef.current?.((prev) =>
+        prev.lastStartOfDayPrompt === todayStr
+          ? prev
+          : { ...prev, lastStartOfDayPrompt: todayStr }
+      );
+    }
     setActiveTab(startOfDayReturnRef.current || 'dashboard');
-  }, [setActiveTab]);
+  }, [getCurrentSettlementDateStr, setActiveTab]);
 
   const openEndOfDayPage = useCallback(() => {
     const from = activeTabRef.current;
@@ -648,6 +675,7 @@ function App() {
     setActivePool,
     getNow
   } = useGameState();
+  setStateRef.current = setState;
 
   const {
     authLoading,
@@ -726,6 +754,111 @@ function App() {
   });
   const realtimeSyncActiveRef = useRef(false);
   realtimeSyncActiveRef.current = realtimeSync.isActive;
+
+  // Automatic daily backups (2A: cross-cloud Redis 7-day history + 2B: local IndexedDB 7-day snapshots)
+  const lastLocalBackupAtRef = useRef(0);
+  const autoRedisBackupInFlightRef = useRef(false);
+  const latestBackupInputsRef = useRef({
+    state,
+    dungeons,
+    majorDungeons,
+    isSyncing,
+    baseSyncToCloud,
+    realtimeMode: realtimeSync.mode,
+  });
+  latestBackupInputsRef.current = {
+    state,
+    dungeons,
+    majorDungeons,
+    isSyncing,
+    baseSyncToCloud,
+    realtimeMode: realtimeSync.mode,
+  };
+
+  useEffect(() => {
+    if (!appReady) return;
+    const runLocalBackup = (forceRefreshToday = false) => {
+      const nowMs = Date.now();
+      const { state: curState, dungeons: curDungeons, majorDungeons: curMajorDungeons } =
+        latestBackupInputsRef.current;
+      const todayStr = getCurrentSettlementDateStr();
+      let storedDay: string | null = null;
+      try {
+        storedDay = localStorage.getItem('sd_last_auto_local_backup_day');
+      } catch {}
+      if (!forceRefreshToday && storedDay === todayStr) return;
+      if (forceRefreshToday && storedDay === todayStr && nowMs - lastLocalBackupAtRef.current < 30 * 60_000) {
+        return;
+      }
+      lastLocalBackupAtRef.current = nowMs;
+      void saveDailyLocalBackup({
+        dateStr: todayStr,
+        state: curState,
+        dungeons: curDungeons,
+        majorDungeons: curMajorDungeons,
+        deviceCode: getDeviceCode(),
+        deviceNickname: curState.deviceNickname || curState.deviceType,
+      })
+        .then(() => {
+          try {
+            localStorage.setItem('sd_last_auto_local_backup_day', todayStr);
+          } catch {}
+        })
+        .catch(() => {});
+    };
+
+    const timer = window.setTimeout(() => runLocalBackup(false), 4000);
+    const onVis = () => {
+      if (document.hidden) runLocalBackup(true);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [appReady, getCurrentSettlementDateStr]);
+
+  useEffect(() => {
+    if (!appReady || realtimeSync.mode !== 'live') return;
+    if (!state.account?.token || !state.account?.userId) return;
+    const todayStr = getCurrentSettlementDateStr();
+    if (state.lastAutoBackupDate === todayStr) return;
+    try {
+      if (localStorage.getItem('sd_last_auto_redis_backup_day') === todayStr) return;
+    } catch {}
+
+    const timer = window.setTimeout(() => {
+      const cur = latestBackupInputsRef.current;
+      if (cur.realtimeMode !== 'live' || cur.isSyncing || autoRedisBackupInFlightRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const dayNow = getCurrentSettlementDateStr();
+      if (cur.state.lastAutoBackupDate === dayNow) return;
+      autoRedisBackupInFlightRef.current = true;
+      void cur
+        .baseSyncToCloud(true, undefined, 'Interval polling', {
+          onSuccess: () => {
+            try {
+              localStorage.setItem('sd_last_auto_redis_backup_day', dayNow);
+            } catch {}
+            setState((prev) =>
+              prev.lastAutoBackupDate === dayNow ? prev : { ...prev, lastAutoBackupDate: dayNow }
+            );
+          },
+        })
+        .finally(() => {
+          autoRedisBackupInFlightRef.current = false;
+        });
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [
+    appReady,
+    realtimeSync.mode,
+    state.account?.token,
+    state.account?.userId,
+    state.lastAutoBackupDate,
+    getCurrentSettlementDateStr,
+    setState,
+  ]);
 
   const [hasUnreadFellowship, setHasUnreadFellowship] = useState(false);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(() => {
