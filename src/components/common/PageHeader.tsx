@@ -9,6 +9,8 @@ interface PageHeaderProps {
   className?: string;
   children?: React.ReactNode;
   action?: React.ReactNode;
+  /** Pin the banner directly beneath the global header while scrolling. Defaults to true. */
+  sticky?: boolean;
 }
 
 export const PageHeader: React.FC<PageHeaderProps> = ({ 
@@ -17,10 +19,18 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   icon: Icon, 
   className,
   children,
-  action
+  action,
+  sticky = true
 }) => {
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    <div
+      className={cn(
+        "flex flex-col gap-2",
+        sticky &&
+          "sticky top-[var(--sd-topbar-h,0px)] z-30 -mx-[var(--sd-page-px)] px-[var(--sd-page-px)] -mt-[var(--sd-page-pt)] pt-[var(--sd-page-pt)] pb-2.5 bg-slate-950 border-b border-slate-800/80",
+        className
+      )}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 min-h-[32px]">
         <h2
           className="text-lg sm:text-2xl font-black text-slate-50 tracking-tighter uppercase italic pr-3 flex items-center gap-2 min-w-0"

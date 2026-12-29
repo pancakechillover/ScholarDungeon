@@ -145,9 +145,16 @@ export function syncLedgerEntryFromSessionChange(
   if (instantChanged(prevStart, nextStart) || instantChanged(prevEnd, nextEnd)) {
     if (nextStart) {
       update('startedAt', nextStart);
-      const nextDate = new Date(nextStart);
-      if (Number.isFinite(nextDate.getTime())) {
-        update('settlementDate', getSettlementDay(nextDate, ctx.timeSettings));
+      if (
+        nextSession.assignedDateStr &&
+        prevSession.assignedDateStr !== nextSession.assignedDateStr
+      ) {
+        update('settlementDate', nextSession.assignedDateStr);
+      } else if (!nextSession.assignedDateStr) {
+        const nextDate = new Date(nextStart);
+        if (Number.isFinite(nextDate.getTime())) {
+          update('settlementDate', getSettlementDay(nextDate, ctx.timeSettings));
+        }
       }
     }
     if (nextEnd) update('endedAt', nextEnd);

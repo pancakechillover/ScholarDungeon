@@ -94,10 +94,12 @@ interface LedgerCalendarViewProps {
   timeSettings?: TimeSettings;
   timePerRoom?: number;
   quickCreateNonce?: number;
+  restoreScrollRequest?: { nonce: number; top: number; left: number } | null;
   onSelectDayForList: (dayStr: string) => void;
   onViewReport: () => void;
   onNavigateDate?: (direction: -1 | 1) => void;
   onJumpToday?: () => void;
+  disableKeyboardDateNav?: boolean;
   onPatchEntry: (entryId: string, patch: Partial<LedgerEntry>) => void;
   onSaveBlockEdit?: (
     entryId: string,
@@ -765,10 +767,12 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   timeSettings,
   timePerRoom,
   quickCreateNonce = 0,
+  restoreScrollRequest = null,
   onSelectDayForList,
   onViewReport,
   onNavigateDate,
   onJumpToday,
+  disableKeyboardDateNav = false,
   onPatchEntry,
   onSaveBlockEdit,
   onSetEntryKind,
@@ -852,6 +856,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const gridHeaderRef = useRef<HTMLDivElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
+  const lastRestoreScrollNonceRef = useRef<number | null>(null);
   const pendingScrollToNowRef = useRef(false);
 
   // Tablet / mobile touch-mode detection (desktop stays 100% unchanged)
@@ -989,6 +994,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable);
 
       if (ev.key === 'Escape') {
@@ -1004,7 +1010,15 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
 
       if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
 
-      if (selectedBlock) return;
+      if (
+        disableKeyboardDateNav ||
+        selectedBlock ||
+        createDraft ||
+        contextMenu ||
+        document.querySelector('[aria-modal="true"]')
+      ) {
+        return;
+      }
 
       if (ev.key === 'ArrowLeft' && onNavigateDate) {
         ev.preventDefault();
@@ -1020,7 +1034,16 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, createDraft, filterCatKey, filterFocusOnly, onJumpToday, onNavigateDate, selectedBlock]);
+  }, [
+    contextMenu,
+    createDraft,
+    disableKeyboardDateNav,
+    filterCatKey,
+    filterFocusOnly,
+    onJumpToday,
+    onNavigateDate,
+    selectedBlock,
+  ]);
 
   const activeCategories = useMemo(
     () => categories.filter((c) => !c.archived).sort((a, b) => a.order - b.order),
@@ -1092,9 +1115,60 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     [effectiveEntries, categories, days, todayStr, pxPerHour, nowMs, axisStartHour, paletteMode]
   );
 
+  // Restore explicit scroll position when returning via Ledger Back button
+  useEffect(() => {
+    if (!restoreScrollRequest) return;
+    if (lastRestoreScrollNonceRef.current === restoreScrollRequest.nonce) return;
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    lastRestoreScrollNonceRef.current = restoreScrollRequest.nonce;
+    hasAutoScrolledRef.current = true;
+
+    let cancelled = false;
+    let frame = 0;
+    let rafId = 0;
+    const cancel = () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+    const apply = () => {
+      if (cancelled) return;
+      el.scrollTop = restoreScrollRequest.top;
+      el.scrollLeft = restoreScrollRequest.left;
+      frame += 1;
+      const reachedTop =
+        Math.abs(el.scrollTop - restoreScrollRequest.top) <= 2 ||
+        el.scrollHeight - el.clientHeight < restoreScrollRequest.top;
+      const reachedLeft =
+        Math.abs(el.scrollLeft - restoreScrollRequest.left) <= 2 ||
+        el.scrollWidth - el.clientWidth < restoreScrollRequest.left;
+      if (frame < 10 && (!reachedTop || !reachedLeft || frame < 2)) {
+        rafId = window.requestAnimationFrame(apply);
+      } else {
+        cleanup();
+      }
+    };
+    const cleanup = () => {
+      el.removeEventListener('wheel', cancel);
+      el.removeEventListener('touchstart', cancel);
+      el.removeEventListener('pointerdown', cancel);
+    };
+    el.addEventListener('wheel', cancel, { passive: true });
+    el.addEventListener('touchstart', cancel, { passive: true });
+    el.addEventListener('pointerdown', cancel, { passive: true });
+    rafId = window.requestAnimationFrame(apply);
+    return () => {
+      cancel();
+      cleanup();
+    };
+  }, [restoreScrollRequest]);
+
   // Auto-scroll to active hours on initial mount
   useEffect(() => {
     if (hasAutoScrolledRef.current) return;
+    if (restoreScrollRequest && lastRestoreScrollNonceRef.current !== restoreScrollRequest.nonce) {
+      return;
+    }
     const el = scrollContainerRef.current;
     if (!el) return;
     hasAutoScrolledRef.current = true;
@@ -1121,7 +1195,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
     }
 
     el.scrollTop = targetOffsetHours * pxPerHour;
-  }, [axisStartHour, columns, days, nowMs, pxPerHour, todayStr]);
+  }, [axisStartHour, columns, days, nowMs, pxPerHour, restoreScrollRequest, todayStr]);
 
   const scrollToCurrentTime = useCallback((behavior: ScrollBehavior = 'smooth') => {
     const el = scrollContainerRef.current;
@@ -1706,12 +1780,12 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   }, [axisStartHour, axisTickStepMin]);
 
   const calendarBaseMinWidth = splitMode
-    ? rangeMode === '7d'
+    ? rangeMode === '7d' || rangeMode === 'last_7d'
       ? 560
       : rangeMode === '3d'
       ? 380
       : 260
-    : rangeMode === '7d'
+    : rangeMode === '7d' || rangeMode === 'last_7d'
     ? 700
     : rangeMode === '3d'
     ? 440
@@ -1916,6 +1990,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
       <div className="relative flex items-stretch gap-2.5 md:flex-1 md:min-h-0">
         <section
           ref={sectionRef}
+          data-cal-busy={isDraggingAny || Boolean(selectedBlock || createDraft || contextMenu) ? 'true' : undefined}
           className="flex-1 min-w-0 md:min-h-0 flex flex-col rounded-xl bg-slate-900 border border-slate-800 overflow-hidden select-none shadow-sm"
         >
           {/* Google/Outlook-style Unified Slim Top Strip: Logged Bar + Controls + Collapsible Filters */}
@@ -2207,6 +2282,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
           {/* Unified Single Scroll Container (fills remaining viewport via flex-1 min-h-0) */}
           <div
             ref={scrollContainerRef}
+            data-ledger-scroll="calendar"
             onScroll={() => hoverCard && setHoverCard(null)}
             className="flex-1 min-h-[380px] md:min-h-0 max-h-[72dvh] md:max-h-none overflow-auto relative custom-scrollbar"
           >

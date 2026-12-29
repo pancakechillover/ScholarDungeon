@@ -3,6 +3,7 @@ import type { LedgerCategory, LedgerEntry, TagColor, TimeSettings } from '../typ
 import { getSettlementDay } from './utils';
 import {
   getLedgerPaletteMode,
+  SOFT_PALETTE_TONES,
   TAG_PALETTE_TONES,
   VIVID_PALETTE_TONES,
 } from './ledgerPalette';
@@ -19,7 +20,7 @@ import {
   type LedgerEntryKind,
 } from './ledgerRewards';
 
-export type CalendarRangeMode = '1d' | '3d' | '7d';
+export type CalendarRangeMode = '1d' | '3d' | '7d' | 'last_7d';
 
 export interface CalendarBlockTone {
   key: TagColor | 'slate';
@@ -50,11 +51,11 @@ export const CALENDAR_BLOCK_TONES: Record<TagColor | 'slate', CalendarBlockTone>
 export function getCalendarTone(color?: TagColor | null): CalendarBlockTone {
   const mode = getLedgerPaletteMode();
   const table =
-    mode === 'vivid'
-      ? VIVID_PALETTE_TONES
-      : mode === 'tag'
-        ? TAG_PALETTE_TONES
-        : CALENDAR_BLOCK_TONES;
+    mode === 'current'
+      ? SOFT_PALETTE_TONES
+      : mode === 'vivid'
+        ? VIVID_PALETTE_TONES
+        : TAG_PALETTE_TONES;
   if (!color) return table.slate;
   return table[color] || table.slate;
 }
@@ -122,6 +123,7 @@ export interface HourlyRhythmBucket {
  * - '1d': [anchorDate]
  * - '3d': 3 consecutive days ending at anchorDate (keeps today + 2 recent days visible)
  * - '7d': ISO week Monday..Sunday containing anchorDate
+ * - 'last_7d': 7 consecutive days ending at anchorDate
  */
 export function getCalendarDays(anchorDate: string, mode: CalendarRangeMode): string[] {
   const base = parseISO(anchorDate);
@@ -136,6 +138,9 @@ export function getCalendarDays(anchorDate: string, mode: CalendarRangeMode): st
       format(subDays(base, 1), 'yyyy-MM-dd'),
       format(base, 'yyyy-MM-dd'),
     ];
+  }
+  if (mode === 'last_7d') {
+    return Array.from({ length: 7 }, (_, i) => format(subDays(base, 6 - i), 'yyyy-MM-dd'));
   }
   const monday = startOfWeek(base, { weekStartsOn: 1 });
   return Array.from({ length: 7 }, (_, i) => format(addDays(monday, i), 'yyyy-MM-dd'));
@@ -782,6 +787,7 @@ export function createCalendarIntervalEntry(
     entryKind?: LedgerEntryKind;
     timeSettings?: TimeSettings;
     categories?: LedgerCategory[];
+    settlementDate?: string;
   }
 ): { entries: LedgerEntry[]; created: LedgerEntry } {
   const safeStart = Math.round(draft.startMs / 60_000) * 60_000;
@@ -809,11 +815,13 @@ export function createCalendarIntervalEntry(
   };
   const created: LedgerEntry = {
     ...baseCreated,
-    settlementDate: getLedgerEntrySettlementDate(
-      baseCreated,
-      draft.categories,
-      draft.timeSettings
-    ),
+    settlementDate:
+      draft.settlementDate ||
+      getLedgerEntrySettlementDate(
+        baseCreated,
+        draft.categories,
+        draft.timeSettings
+      ),
   };
 
   return {

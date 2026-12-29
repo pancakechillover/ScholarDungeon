@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -111,6 +111,31 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
   onSelectEntry,
 }) => {
   const [paletteMode] = useLedgerPalette();
+  const [breakdownScope, setBreakdownScope] = useState<'awake' | 'all'>(() => {
+    try {
+      return localStorage.getItem('sd_ledger_breakdown_scope') === 'all' ? 'all' : 'awake';
+    } catch {
+      return 'awake';
+    }
+  });
+  const handleSetBreakdownScope = (next: 'awake' | 'all') => {
+    setBreakdownScope(next);
+    setHoveredDonutKey(null);
+    try {
+      localStorage.setItem('sd_ledger_breakdown_scope', next);
+    } catch {}
+  };
+  useEffect(() => {
+    const onSyncedPref = (e: Event) => {
+      const detail = (e as CustomEvent<{ key: string; value: string | null }>).detail;
+      if (!detail || detail.key !== 'sd_ledger_breakdown_scope') return;
+      const next = detail.value === 'all' ? 'all' : 'awake';
+      setBreakdownScope(next);
+      setHoveredDonutKey(null);
+    };
+    window.addEventListener('sd:synced-pref-applied', onSyncedPref);
+    return () => window.removeEventListener('sd:synced-pref-applied', onSyncedPref);
+  }, []);
   const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
   const [hoveredDonutKey, setHoveredDonutKey] = useState<string | null>(null);
   const [hoveredHour, setHoveredHour] = useState<number | null>(null);
@@ -214,13 +239,27 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
     [perDayStats]
   );
 
+  const includeSleepInBreakdown = breakdownScope === 'all';
+  const breakdownTotal = includeSleepInBreakdown
+    ? breakdown.awakeTotal + breakdown.sleepTotal
+    : breakdown.awakeTotal;
+
+  const getBreakdownShare = (item: (typeof breakdown.items)[number]) => {
+    if (includeSleepInBreakdown) {
+      return breakdownTotal > 0 ? item.minutes / breakdownTotal : 0;
+    }
+    return item.isSleep ? 0 : item.awakeShare;
+  };
+
   const donutArcs = useMemo(() => {
-    const awakeItems = breakdown.items.filter((i) => !i.isSleep && i.minutes > 0);
-    if (awakeItems.length === 0 || breakdown.awakeTotal <= 0) return [];
+    const visibleItems = breakdown.items.filter((i) =>
+      includeSleepInBreakdown ? i.minutes > 0 : !i.isSleep && i.minutes > 0
+    );
+    if (visibleItems.length === 0 || breakdownTotal <= 0) return [];
     let deg = 0;
-    const gap = awakeItems.length > 1 ? 2.5 : 0;
-    return awakeItems.map((item) => {
-      const span = (item.minutes / breakdown.awakeTotal) * 360;
+    const gap = visibleItems.length > 1 ? 2.5 : 0;
+    return visibleItems.map((item) => {
+      const span = (item.minutes / breakdownTotal) * 360;
       const startDeg = deg + gap / 2;
       const endDeg = deg + Math.max(2, span) - gap / 2;
       deg += span;
@@ -232,7 +271,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
         path: roundedAnnularSector(110, 110, 60, 92, startDeg, endDeg, 5),
       };
     });
-  }, [breakdown, paletteMode]);
+  }, [breakdown, breakdownTotal, includeSleepInBreakdown, paletteMode]);
 
   const hoveredDonutItem = useMemo(() => {
     if (!hoveredDonutKey) return null;
@@ -453,12 +492,40 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
         {/* Category Donut + Tag Drill-down */}
         <section className="rounded-xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-black text-slate-200 uppercase tracking-wider">
-              Category & Tag Breakdown
-            </h3>
-            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-              {rangeSummaryLabel}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-xs font-black text-slate-200 uppercase tracking-wider truncate">
+                Category & Tag Breakdown
+              </h3>
+              <span className="hidden sm:inline text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
+                {rangeSummaryLabel}
+              </span>
+            </div>
+            <div
+              className="inline-flex items-center gap-0.5 rounded-md bg-slate-950/70 border border-slate-800/90 p-0.5 shrink-0"
+              role="group"
+              aria-label="Breakdown time scope"
+            >
+              {([
+                ['awake', 'Awake'],
+                ['all', 'All'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleSetBreakdownScope(key)}
+                  aria-pressed={breakdownScope === key}
+                  title={key === 'awake' ? 'Exclude sleep (awake time only)' : 'Include sleep (all logged time)'}
+                  className={cn(
+                    'h-6 px-2 rounded text-[10.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                    breakdownScope === key
+                      ? 'bg-indigo-500/15 ld-indigo'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row items-center gap-5">
@@ -492,16 +559,16 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate max-w-[100px]">
-                  {hoveredDonutItem ? hoveredDonutItem.name : 'Awake'}
+                  {hoveredDonutItem ? hoveredDonutItem.name : includeSleepInBreakdown ? 'All' : 'Awake'}
                 </span>
                 <span className="text-base font-black text-slate-100 tabular-nums mt-0.5">
                   {hoveredDonutItem
                     ? formatMinutesCompact(hoveredDonutItem.minutes)
-                    : formatMinutesCompact(breakdown.awakeTotal)}
+                    : formatMinutesCompact(breakdownTotal)}
                 </span>
                 {hoveredDonutItem && (
                   <span className="text-[11px] font-bold ld-indigo tabular-nums">
-                    {(hoveredDonutItem.awakeShare * 100).toFixed(1)}%
+                    {(getBreakdownShare(hoveredDonutItem) * 100).toFixed(1)}%
                   </span>
                 )}
               </div>
@@ -513,21 +580,19 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                 const key = item.categoryId || '__unclassified__';
                 const isExpanded = expandedCatId === key;
                 const hex = getCatHex(item.color);
-                const barPct = item.isSleep
-                  ? Math.min(
-                      100,
-                      (item.minutes / Math.max(1, breakdown.awakeTotal + breakdown.sleepTotal)) * 100
-                    )
-                  : item.awakeShare * 100;
+                const isExcluded = item.isSleep && !includeSleepInBreakdown;
+                const share = getBreakdownShare(item);
+                const barPct = share * 100;
 
                 return (
                   <div
                     key={key}
                     className={cn(
                       'rounded-lg bg-slate-950/45 border border-slate-800/75 overflow-hidden transition-opacity',
-                      hoveredDonutKey && hoveredDonutKey !== key && !item.isSleep && 'opacity-60'
+                      hoveredDonutKey && hoveredDonutKey !== key && !isExcluded && 'opacity-60',
+                      isExcluded && 'opacity-75'
                     )}
-                    onMouseEnter={() => !item.isSleep && setHoveredDonutKey(key)}
+                    onMouseEnter={() => !isExcluded && setHoveredDonutKey(key)}
                     onMouseLeave={() => setHoveredDonutKey(null)}
                   >
                     <button
@@ -554,7 +619,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                             {formatMinutesCompact(item.minutes)}
                           </span>
                           <span className="text-slate-400 w-11 text-right font-semibold text-[11px]">
-                            {item.isSleep ? '—' : `${(item.awakeShare * 100).toFixed(1)}%`}
+                            {isExcluded ? '—' : `${(share * 100).toFixed(1)}%`}
                           </span>
                         </div>
                       </div>
@@ -822,7 +887,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
           ) : (
             <div className="flex items-center gap-4 font-semibold text-slate-400">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs" style={{ backgroundColor: getCatHex('indigo') }} />
+                <span className="w-2 h-2 rounded-xs ld-dot-prod" />
                 Productive
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -830,7 +895,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                 Other Awake
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs" style={{ backgroundColor: getCatHex('amber') }} />
+                <span className="w-2 h-2 rounded-xs ld-dot-drift" />
                 Drift
               </span>
             </div>
@@ -872,13 +937,13 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                     style={{ height: `${b.totalMinutes > 0 ? Math.max(4, totalH) : 0}%` }}
                   >
                     {prodPct > 0 && (
-                      <div style={{ height: `${prodPct}%`, backgroundColor: getCatHex('indigo') }} className="w-full" />
+                      <div style={{ height: `${prodPct}%` }} className="w-full ld-dot-prod" />
                     )}
                     {otherPct > 0 && (
                       <div style={{ height: `${otherPct}%` }} className="w-full bg-slate-500/65" />
                     )}
                     {driftPct > 0 && (
-                      <div style={{ height: `${driftPct}%`, backgroundColor: getCatHex('amber') }} className="w-full" />
+                      <div style={{ height: `${driftPct}%` }} className="w-full ld-dot-drift" />
                     )}
                   </div>
                 </button>

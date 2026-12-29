@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Target, 
   ChevronRight, 
@@ -12,6 +12,16 @@ import {
 } from 'lucide-react';
 import { Dungeon, MajorDungeon } from '../../types';
 import { cn, getDungeonHierarchyStats, isDungeonRoutinePaused } from '../../lib/utils';
+import {
+  EXPANDED_MAJORS_KEY,
+  EXPANDED_SUBS_KEY,
+  EXPEDITION_EXPANSION_EVENT,
+  areIdListsEqual,
+  hasStoredExpandedIds,
+  readExpandedIds,
+  writeExpandedIds,
+  type ExpeditionExpansionEventDetail,
+} from '../../lib/expeditionExpansion';
 
 type PickerFilterMode = 'all' | 'active' | 'recent';
 
@@ -83,7 +93,12 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   embedded = false
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [expandedMajors, setExpandedMajors] = useState<string[]>(() =>
+    readExpandedIds(EXPANDED_MAJORS_KEY)
+  );
+  const [expandedSubDungeons, setExpandedSubDungeons] = useState<string[]>(() =>
+    readExpandedIds(EXPANDED_SUBS_KEY)
+  );
   const [filterMode, setFilterMode] = useState<PickerFilterMode>(() => readPickerMode());
   const [recentIds, setRecentIds] = useState<string[]>(() => readRecentIds());
 
@@ -123,37 +138,64 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
     });
   }, [majorDungeons, filterMode]);
 
-  // Expand all by default when loaded or searching. The previous effect reset
-  // `expandedNodes` on every `activeMajors`/`activeDungeons` reference change —
-  // those are `useMemo` arrays that get recreated whenever `dungeons` changes,
-  // which happens on the very "select a target" action that closes this panel.
-  // The reset then raced the closing panel and re-expanded everything, and in
-  // the `matchTriggerWidth` caller it also re-measured the anchor width, which
-  // together read as a one-frame page jitter. Debounce it to the actual set of
-  // node ids: only re-initialise when that set changes, and only expand the
-  // nodes that are not already tracked, so a user's manual collapse survives a
-  // parent re-render.
-  const trackedIdSetRef = useRef<string | null>(null);
-  React.useEffect(() => {
-    const ids = [
-      ...activeMajors.map((m) => m.id),
-      ...activeDungeons.map((d) => d.id),
-    ];
-    const signature = ids.join('\u0000');
-    if (trackedIdSetRef.current === signature) return;
-    trackedIdSetRef.current = signature;
-    setExpandedNodes((prev) => {
-      const next: Record<string, boolean> = { ...prev };
-      ids.forEach((id) => {
-        if (!(id in next)) next[id] = true;
-      });
+  // Seed expanded defaults only on first visit (never stored yet). Once stored,
+  // respect the exact same collapse/expand state as the main Expedition page.
+  useEffect(() => {
+    if (majorDungeons.length > 0 && !hasStoredExpandedIds(EXPANDED_MAJORS_KEY)) {
+      const next = majorDungeons.map((m) => m.id);
+      writeExpandedIds(EXPANDED_MAJORS_KEY, next);
+      setExpandedMajors(next);
+    }
+    if (dungeons.length > 0 && !hasStoredExpandedIds(EXPANDED_SUBS_KEY)) {
+      const next = dungeons.map((d) => d.id);
+      writeExpandedIds(EXPANDED_SUBS_KEY, next);
+      setExpandedSubDungeons(next);
+    }
+  }, [majorDungeons, dungeons]);
+
+  // Keep in sync with the main Expedition page (same tab & across tabs).
+  useEffect(() => {
+    const syncFromDetail = (key: string, ids: string[]) => {
+      if (key === EXPANDED_MAJORS_KEY) {
+        setExpandedMajors((prev) => (areIdListsEqual(prev, ids) ? prev : ids));
+      } else if (key === EXPANDED_SUBS_KEY) {
+        setExpandedSubDungeons((prev) => (areIdListsEqual(prev, ids) ? prev : ids));
+      }
+    };
+    const onCustom = (e: Event) => {
+      const detail = (e as CustomEvent<ExpeditionExpansionEventDetail>).detail;
+      if (!detail) return;
+      syncFromDetail(detail.key, detail.ids);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === EXPANDED_MAJORS_KEY || e.key === EXPANDED_SUBS_KEY) {
+        syncFromDetail(e.key, readExpandedIds(e.key));
+      }
+    };
+    window.addEventListener(EXPEDITION_EXPANSION_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(EXPEDITION_EXPANSION_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const toggleMajorExpand = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setExpandedMajors((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      writeExpandedIds(EXPANDED_MAJORS_KEY, next);
       return next;
     });
-  }, [activeMajors, activeDungeons]);
+  };
 
-  const toggleExpand = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setExpandedNodes(prev => ({ ...prev, [id]: !prev[id] }));
+  const toggleSubExpand = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setExpandedSubDungeons((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      writeExpandedIds(EXPANDED_SUBS_KEY, next);
+      return next;
+    });
   };
 
   // Helper to get child dungeons recursively
@@ -194,7 +236,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   const renderTier = (tier: Dungeon, parentName: string, depthLevel: number) => {
     const children = getSubTiers(tier.id);
     const hasChildren = children.length > 0;
-    const isExpanded = !!expandedNodes[tier.id] || searchTerm.trim().length > 0;
+    const isExpanded = expandedSubDungeons.includes(tier.id) || searchTerm.trim().length > 0;
     const tierDepth = getDepth(tier.id);
 
     if (searchTerm.trim() && !matchesSearch(tier)) {
@@ -219,7 +261,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
             if (hasChildren) {
               // A tier with children is a summary node — expand/collapse it
               // instead of picking it as an active timer target.
-              setExpandedNodes(prev => ({ ...prev, [tier.id]: !prev[tier.id] }));
+              toggleSubExpand(tier.id, e);
             } else {
               handlePick({ id: tier.id, name: tier.name, parentName, depth: tierDepth });
             }
@@ -229,7 +271,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
             {hasChildren ? (
               <button 
                 type="button"
-                onClick={(e) => toggleExpand(tier.id, e)}
+                onClick={(e) => toggleSubExpand(tier.id, e)}
                 className="w-4 h-4 rounded hover:bg-slate-700/60 flex items-center justify-center text-slate-400 hover:text-slate-100 transition-colors shrink-0"
               >
                 {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -570,7 +612,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
             {/* Major Expeditions and their tiers */}
             {activeMajors.map(major => {
               const rootTiers = activeDungeons.filter(d => d.parentId === major.id);
-              const isExpanded = !!expandedNodes[major.id] || searchTerm.trim().length > 0;
+              const isExpanded = expandedMajors.includes(major.id) || searchTerm.trim().length > 0;
               const hasTiers = rootTiers.length > 0;
               const isSelected = selectedId === major.id;
 
@@ -590,7 +632,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
                     )}
                     onClick={(e) => {
                       if (hasTiers) {
-                        toggleExpand(major.id, e);
+                        toggleMajorExpand(major.id, e);
                       } else {
                         // Allow picking major if no tiers
                         handlePick({ id: major.id, name: major.name, depth: 0 });
@@ -601,7 +643,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
                       {hasTiers ? (
                         <button 
                           type="button"
-                          onClick={(e) => toggleExpand(major.id, e)}
+                          onClick={(e) => toggleMajorExpand(major.id, e)}
                           className="w-4 h-4 rounded hover:bg-slate-700/60 flex items-center justify-center text-slate-400 hover:text-slate-100 transition-colors shrink-0"
                         >
                           {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}

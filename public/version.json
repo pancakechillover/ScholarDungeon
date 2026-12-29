@@ -1,17 +1,17 @@
 {
-  "version": "v2.1.4",
+  "version": "v2.1.19",
   "date": "2026-12-29",
   "latestRelease": {
-    "version": "v2.1.4",
+    "version": "v2.1.19",
     "date": "2026-12-29",
-    "time": "18:18:00",
-    "title": "Version 2.1.4 - Preserve Top Bar Input on Expedition Switch",
+    "time": "21:41:39",
+    "title": "Version 2.1.19 - Swipe & Arrow-Key Date Navigation in Ledger",
     "items": [
       {
-        "category": "Bug Fix",
-        "description": "Preserved typed top bar input text when switching between an active expedition and Misc / No Expedition."
+        "category": "Feature",
+        "description": "Added left/right touch swipe date navigation across all Ledger views (respecting horizontal calendar panning) and unified ArrowLeft/ArrowRight shortcuts on desktop."
       }
     ]
   },
-  "timestamp": 1798539507203
+  "timestamp": 1798551807949
 }

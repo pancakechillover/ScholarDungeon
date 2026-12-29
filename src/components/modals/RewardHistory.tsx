@@ -192,6 +192,7 @@ useMemo(() => {
           title="Reward Log"
           description="Select a log compartment to view."
           icon={History}
+          sticky={!embedded}
         />
         <div className="grid grid-cols-1 gap-4 max-w-3xl">
           <button onClick={() => setTabAndSave('all')} className="flex items-center gap-4 p-5 bg-slate-900/50 hover:bg-slate-900 rounded-xl border border-slate-800 hover:border-indigo-500 transition-all text-left group">
@@ -265,6 +266,7 @@ useMemo(() => {
           title="Economy Log"
           description="Comprehensive history of all Gold Coins and Experience Points acquired and spent."
           icon={Coins}
+          sticky={!embedded}
           action={
             <button 
               onClick={() => setTabAndSave('menu')}
@@ -280,6 +282,7 @@ useMemo(() => {
           title="Item Inventory"
           description="View and manage your active consumable items, scrolls, and special medals."
           icon={Package}
+          sticky={!embedded}
           action={
             <button 
               onClick={() => setTabAndSave('menu')}
@@ -295,6 +298,7 @@ useMemo(() => {
           title="All Rewards"
           description={`Manage your complete reward history including system-granted items and custom text rewards. The ${REWARD_HISTORY_LIMIT} most recent entries are kept.`}
           icon={History}
+          sticky={!embedded}
           action={
             <button 
               onClick={() => setTabAndSave('menu')}

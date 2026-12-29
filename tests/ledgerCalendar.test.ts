@@ -34,7 +34,7 @@ function makeEntry(
   };
 }
 
-test('getCalendarDays returns 1d, 3d ending on anchor, and Mon-Sun 7d week', () => {
+test('getCalendarDays returns 1d, 3d ending on anchor, Mon-Sun 7d week, and rolling last_7d', () => {
   assert.deepEqual(getCalendarDays('2026-12-11', '1d'), ['2026-12-11']);
   assert.deepEqual(getCalendarDays('2026-12-11', '3d'), ['2026-12-09', '2026-12-10', '2026-12-11']);
   assert.deepEqual(getCalendarDays('2026-12-11', '7d'), [
@@ -46,8 +46,19 @@ test('getCalendarDays returns 1d, 3d ending on anchor, and Mon-Sun 7d week', () 
     '2026-12-12',
     '2026-12-13',
   ]);
+  assert.deepEqual(getCalendarDays('2026-12-11', 'last_7d'), [
+    '2026-12-05',
+    '2026-12-06',
+    '2026-12-07',
+    '2026-12-08',
+    '2026-12-09',
+    '2026-12-10',
+    '2026-12-11',
+  ]);
   assert.equal(shiftCalendarAnchor('2026-12-11', '3d', -1), '2026-12-08');
   assert.equal(shiftCalendarAnchor('2026-12-11', '7d', 1), '2026-12-18');
+  assert.equal(shiftCalendarAnchor('2026-12-11', 'last_7d', -1), '2026-12-04');
+  assert.equal(shiftCalendarAnchor('2026-12-11', 'last_7d', 1), '2026-12-18');
 });
 
 test('layoutOverlapBlocks packs visually colliding short consecutive blocks side-by-side', () => {

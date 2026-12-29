@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.1.4';
+export const APP_VERSION = 'v2.1.19';
 export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '18:18:00';
+export const LAST_UPDATE_TIME = '21:41:39';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,144 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.1.19',
+    date: '2026-12-29',
+    time: '21:41:39',
+    title: 'Version 2.1.19 - Swipe & Arrow-Key Date Navigation in Ledger',
+    items: [
+      { category: 'Feature', description: 'Added left/right touch swipe date navigation across all Ledger views (respecting horizontal calendar panning) and unified ArrowLeft/ArrowRight shortcuts on desktop.' }
+    ]
+  },
+  {
+    version: 'v2.1.18',
+    date: '2026-12-29',
+    time: '21:38:05',
+    title: 'Version 2.1.18 - Add Last 7 Days Calendar Range',
+    items: [
+      { category: 'Feature', description: 'Added a rolling Last 7 Days option to the Ledger Calendar and Split View range selector.' }
+    ]
+  },
+  {
+    version: 'v2.1.17',
+    date: '2026-12-29',
+    time: '21:24:00',
+    title: 'Version 2.1.17 - Restore Original Soft Palette & Refine Vivid',
+    items: [
+      { category: 'UI', description: 'Restored Soft to the exact original misty muted palette from c7b7f1f and tuned Vivid to richer jewel same-hue tones (#7ed321 / #2f80ed / #ef6c00) without harsh neon.' }
+    ]
+  },
+  {
+    version: 'v2.1.16',
+    date: '2026-12-29',
+    time: '21:05:00',
+    title: 'Version 2.1.16 - Soft / Tag / Vivid Same-Hue Ledger Styles',
+    items: [
+      { category: 'UI', description: 'Unified all three Ledger Color Style options (Soft, Tag, Vivid) around native tag hues across Calendar blocks, distribution bars, List dots, Analytics charts, KPIs, and 24h Rhythm accents.' }
+    ]
+  },
+  {
+    version: 'v2.1.15',
+    date: '2026-12-29',
+    time: '21:00:00',
+    title: 'Version 2.1.15 - Fix Fill Gap & Merge Down Settlement Day Bug',
+    items: [
+      { category: 'Bug Fix', description: 'Pinned Fill gap and non-sleep Merge down entries to the viewed settlement date so gaps crossing the day-start boundary stay on the current day instead of moving to the previous day.' },
+      { category: 'Bug Fix', description: 'Added explicit Enter key submission in the Fill gap inline input.' }
+    ]
+  },
+  {
+    version: 'v2.1.14',
+    date: '2026-12-29',
+    time: '20:41:00',
+    title: 'Version 2.1.14 - Gap Fill / Merge Up / Merge Down Buttons',
+    items: [
+      { category: 'Feature', description: 'Upgraded Ledger Unlogged Gap rows with three actions (Fill gap, Merge up, Merge down); hovering Merge up or Merge down highlights both the button and gap row in the merge target’s exact tag/category color.' }
+    ]
+  },
+  {
+    version: 'v2.1.13',
+    date: '2026-12-29',
+    time: '20:32:00',
+    title: 'Version 2.1.13 - Realtime Sync for All UI Preferences',
+    items: [
+      { category: 'Feature', description: 'Mirrored all allowlisted local UI preferences (collapse state, picker mode/recent, Ledger view/palette/Awake-All, Stats/Share prefs, presets, common times, typography, sidebar) into AppState.syncedPrefs with per-key LWW merging over Supabase Realtime Sync.' }
+    ]
+  },
+  {
+    version: 'v2.1.12',
+    date: '2026-12-29',
+    time: '20:09:00',
+    title: 'Version 2.1.12 - Clear Top Bar Input Fields After Timer Ends',
+    items: [
+      { category: 'Bug Fix', description: 'Cleared goal, activity note, pause reason, and post-rest output fields whenever a Stopwatch or Countdown timer stops, completes, resets, or discards.' }
+    ]
+  },
+  {
+    version: 'v2.1.11',
+    date: '2026-12-29',
+    time: '20:05:00',
+    title: 'Version 2.1.11 - Awake / All Toggle for Ledger Breakdown',
+    items: [
+      { category: 'Feature', description: 'Added an Awake / All toggle in Category & Tag Breakdown to unify the donut ring, center total, percentages, and progress bars across awake-only or sleep-inclusive logged time.' }
+    ]
+  },
+  {
+    version: 'v2.1.10',
+    date: '2026-12-29',
+    time: '20:01:00',
+    title: 'Version 2.1.10 - Synced Expedition Picker Collapse State',
+    items: [
+      { category: 'Bug Fix', description: 'Shared and persisted Goal/Tier expand-collapse state between the Expedition page and Select from Expedition picker.' },
+      { category: 'Bug Fix', description: 'Persisted expand/collapse when clicking a summary Tier row on the Expedition page.' }
+    ]
+  },
+  {
+    version: 'v2.1.9',
+    date: '2026-12-29',
+    time: '19:57:00',
+    title: 'Version 2.1.9 - Sticky Page Banners',
+    items: [
+      { category: 'UI', description: 'Pinned PageHeader Banners (Agenda, Expedition, Explore, Merchant, Record, Reward Log) and the Ledger top bar cleanly below the global header when scrolling.' }
+    ]
+  },
+  {
+    version: 'v2.1.8',
+    date: '2026-12-29',
+    time: '19:52:00',
+    title: 'Version 2.1.8 - Ledger Back Button with Scroll Restoration',
+    items: [
+      { category: 'Feature', description: 'Added a Back button in the Ledger top-right toolbar to return to the previous sub-view, date, range, and exact scroll position (including Calendar grid and Analytics/List scroll).' }
+    ]
+  },
+  {
+    version: 'v2.1.7',
+    date: '2026-12-29',
+    time: '19:46:00',
+    title: 'Version 2.1.7 - Right-Side Floating Expedition Inspector',
+    items: [
+      { category: 'UI', description: 'Converted Expedition Goal and Tier create/edit modals into a compact right-side floating inspector matching Ledger Calendar (bottom sheet on mobile).' }
+    ]
+  },
+  {
+    version: 'v2.1.6',
+    date: '2026-12-29',
+    time: '19:43:00',
+    title: 'Version 2.1.6 - Lock Tag Colors & Scope Palette to Non-Tag Accents',
+    items: [
+      { category: 'UI', description: 'Locked all tag/category-colored Calendar blocks, bars, and charts permanently to native Tag Colors.' },
+      { category: 'UI', description: 'Scoped the Ledger Palette picker strictly to non-tag accents (Productive / Drift / Sleep Avg KPIs & 24h Rhythm bars/pills).' }
+    ]
+  },
+  {
+    version: 'v2.1.5',
+    date: '2026-12-29',
+    time: '19:38:00',
+    title: 'Version 2.1.5 - Default Ledger Palette to Tag Colors',
+    items: [
+      { category: 'UI', description: 'Set Tag Colors (native TAG_COLOR_STYLES hexes) as the default Ledger palette while keeping the Palette selector available.' }
+    ]
+  },
   {
     version: 'v2.1.4',
     date: '2026-12-29',

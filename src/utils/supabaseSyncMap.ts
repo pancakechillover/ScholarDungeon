@@ -1,5 +1,6 @@
 import type { AppState, DailyLog, Dungeon, LedgerEntry, MajorDungeon, TodayTodo } from '../types';
 import { extractLiveTimerSnapshot, normalizeLiveTimerForComparison } from './liveTimerSync';
+import { mergeSyncedPrefs } from '../lib/syncedPrefs';
 
 export const SUPABASE_SYNC_TABLES = [
   'sd_profiles',
@@ -489,6 +490,7 @@ export function mergeRemoteProfileIntoState(
     ...prevState,
     ...remoteProfile,
     ...preserved,
+    syncedPrefs: mergeSyncedPrefs(prevState.syncedPrefs, remoteProfile.syncedPrefs),
     ledgerCategories: Array.isArray(profileRow.ledger_categories)
       ? profileRow.ledger_categories
       : prevState.ledgerCategories,

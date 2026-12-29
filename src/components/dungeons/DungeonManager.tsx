@@ -14,11 +14,18 @@ import { LocationIcon } from '../workstation/LocationIcon';
 import { DEFAULT_WORKSTATION_LOCATIONS, getInheritedDungeonLocation } from '../../lib/workstationUtils';
 import { buildTagNodes, getInheritedTagIds, getEffectiveDungeonTagIds, canMoveSubDungeonToParent, generateTagId } from '../../lib/tags';
 import { useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
+import {
+  EXPANDED_MAJORS_KEY,
+  EXPANDED_SUBS_KEY,
+  EXPEDITION_EXPANSION_EVENT,
+  areIdListsEqual,
+  hasStoredExpandedIds,
+  readExpandedIds,
+  writeExpandedIds,
+  type ExpeditionExpansionEventDetail,
+} from '../../lib/expeditionExpansion';
 import { DurationText } from '../common/DurationText';
 import { format } from 'date-fns';
-
-const EXPANDED_MAJORS_KEY = 'expedition_expanded_majors';
-const EXPANDED_SUBS_KEY = 'expedition_expanded_subs';
 
 const DraggableItem = ({ item, isEditMode, children, className, handleClassName, _onMove: __onMove, onDragStart }: any) => {
   const controls = useDragControls();
@@ -331,28 +338,40 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
    * coming back from the timer always collapses it back to eight closed rows;
    * the ids are stable, so remembering them is just a string array.
    */
-  const readExpanded = (key: string): string[] => {
-    try {
-      const raw = localStorage.getItem(key);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
-    } catch {
-      return [];
-    }
-  };
-  const persistExpanded = (key: string, next: string[]) => {
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      /* storage disabled */
-    }
-  };
+  const persistExpanded = writeExpandedIds;
   const [expandedMajors, setExpandedMajors] = useState<string[]>(() =>
-    readExpanded(EXPANDED_MAJORS_KEY)
+    readExpandedIds(EXPANDED_MAJORS_KEY)
   );
   const [expandedSubDungeons, setExpandedSubDungeons] = useState<string[]>(() =>
-    readExpanded(EXPANDED_SUBS_KEY)
+    readExpandedIds(EXPANDED_SUBS_KEY)
   );
+
+  // Stay in sync when Select from Expedition (or another tab) toggles branch state.
+  useEffect(() => {
+    const syncFromDetail = (key: string, ids: string[]) => {
+      if (key === EXPANDED_MAJORS_KEY) {
+        setExpandedMajors((prev) => (areIdListsEqual(prev, ids) ? prev : ids));
+      } else if (key === EXPANDED_SUBS_KEY) {
+        setExpandedSubDungeons((prev) => (areIdListsEqual(prev, ids) ? prev : ids));
+      }
+    };
+    const onCustom = (e: Event) => {
+      const detail = (e as CustomEvent<ExpeditionExpansionEventDetail>).detail;
+      if (!detail) return;
+      syncFromDetail(detail.key, detail.ids);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === EXPANDED_MAJORS_KEY || e.key === EXPANDED_SUBS_KEY) {
+        syncFromDetail(e.key, readExpandedIds(e.key));
+      }
+    };
+    window.addEventListener(EXPEDITION_EXPANSION_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(EXPEDITION_EXPANSION_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
   const [localFilterTagIds, setLocalFilterTagIds] = useState<string[]>([]);
   const [localFilterUntagged, setLocalFilterUntagged] = useState(false);
   const filterTagIds = filterTagIdsProp ?? localFilterTagIds;
@@ -507,15 +526,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       firstExpansionPassRef.current = false;
       seenDungeonIdsRef.current = new Set(allIds);
 
-      let hasStoredMajors = false;
-      let hasStoredSubs = false;
-      try {
-        hasStoredMajors = localStorage.getItem(EXPANDED_MAJORS_KEY) !== null;
-        hasStoredSubs = localStorage.getItem(EXPANDED_SUBS_KEY) !== null;
-      } catch {
-        hasStoredMajors = false;
-        hasStoredSubs = false;
-      }
+      const hasStoredMajors = hasStoredExpandedIds(EXPANDED_MAJORS_KEY);
+      const hasStoredSubs = hasStoredExpandedIds(EXPANDED_SUBS_KEY);
       if (!hasStoredMajors && majorDungeons.length > 0) {
         const nextMajors = majorDungeons.map((m) => m.id);
         persistExpanded(EXPANDED_MAJORS_KEY, nextMajors);
@@ -565,6 +577,21 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
       });
     }
   }, [isAddingMajor, editingMajor]);
+
+  // Close the floating editor inspector on Escape (respecting inner pickers).
+  React.useEffect(() => {
+    if (!editingMajor && !editingSub && !isAddingMajor && !isAddingSub) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        setEditingMajor(null);
+        setEditingSub(null);
+        setIsAddingMajor(false);
+        setIsAddingSub(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingMajor, editingSub, isAddingMajor, isAddingSub, setIsAddingMajor]);
 
   React.useEffect(() => {
     if (isAddingMajor) {
@@ -830,9 +857,11 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   // would run a timer against a progress bar that only mirrors its
                   // children. Clicking it just toggles the branch open/closed.
                   if (hasChildren) {
-                    setExpandedSubDungeons(prev =>
-                      prev.includes(sub.id) ? prev.filter(s => s !== sub.id) : [...prev, sub.id]
-                    );
+                    setExpandedSubDungeons(prev => {
+                      const next = prev.includes(sub.id) ? prev.filter(s => s !== sub.id) : [...prev, sub.id];
+                      persistExpanded(EXPANDED_SUBS_KEY, next);
+                      return next;
+                    });
                   } else {
                     onSelect(sub.id);
                   }
@@ -1231,24 +1260,39 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
     <div className="space-y-4">
       {(editingMajor || editingSub || isAddingMajor || isAddingSub) && createPortal(
         <AnimatePresence>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 isolate"
-          >
+          {/* Floating Right-Side Inspector on Desktop (matches Ledger Calendar inspector — no full-screen dim, never squeezes tree); Bottom Sheet on Mobile */}
+          <div className="fixed inset-0 z-[9990] flex flex-col justify-end sm:block pointer-events-none">
             <motion.div
-              initial={{ scale: 0.95, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.95, y: 20 }}
-              className="bg-slate-900 border border-indigo-500/30 rounded-xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl space-y-4 overflow-y-auto max-h-[90vh] custom-scrollbar"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => { setEditingMajor(null); setEditingSub(null); setIsAddingMajor(false); setIsAddingSub(null); }}
+              className="sm:hidden fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] pointer-events-auto"
+            />
+            <motion.aside
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 20 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+              role="dialog"
+              aria-modal="false"
+              aria-label={isAddingMajor ? 'New Expedition Goal' : isAddingSub ? `New Tier ${getSubDungeonDepth(isAddingSub.parentId) + 1}` : editingMajor ? 'Edit Expedition Goal' : `Edit Tier ${getSubDungeonDepth(editingSub?.id || '')}`}
+              className="pointer-events-auto relative sm:fixed sm:top-[4.5rem] sm:right-4 w-full sm:w-[360px] max-h-[88dvh] sm:max-h-[calc(100dvh-5.5rem)] flex flex-col bg-slate-900 border border-slate-700/80 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden"
             >
-              {/* Modal Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800/80">
-                <h3 className="text-lg sm:text-xl font-black text-white uppercase tracking-tight italic pr-1">
-                  {isAddingMajor ? 'CREATE EXPEDITION GOAL' : isAddingSub ? `CREATE TIER ${getSubDungeonDepth(isAddingSub.parentId) + 1}` : `EDIT ${editingMajor ? 'DUNGEON GOAL' : 'TIER ' + getSubDungeonDepth(editingSub?.id || '')}`}
-                </h3>
-                <div className="flex items-center gap-2.5">
+              {/* Compact Header — matches Ledger Calendar New/Edit Time Block */}
+              <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-800/80 shrink-0">
+                <div className="flex items-baseline gap-1.5 min-w-0">
+                  <h3 className="text-[13px] font-bold text-slate-100 tracking-tight truncate">
+                    {isAddingMajor
+                      ? 'New Expedition Goal'
+                      : isAddingSub
+                        ? `New Tier ${getSubDungeonDepth(isAddingSub.parentId) + 1}`
+                        : editingMajor
+                          ? 'Edit Expedition Goal'
+                          : `Edit Tier ${getSubDungeonDepth(editingSub?.id || '')}`}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
                   {(isAddingMajor || isAddingSub) && (
                     <PresetControl
                       type={isAddingMajor ? 'dungeon_major' : 'dungeon_sub'}
@@ -1278,353 +1322,324 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     />
                   )}
                   <button
+                    type="button"
                     onClick={() => { setEditingMajor(null); setEditingSub(null); setIsAddingMajor(false); setIsAddingSub(null); }}
-                    className="p-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                    aria-label="Close"
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer"
                   >
-                    <X size={20} />
+                    <X size={14} />
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-4">
-                {/* Row 1: Name + Parent Hierarchy (Sub) or Deadline (Major) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Sword size={12} className="text-indigo-400 shrink-0" />
-                      <span>{isAddingMajor || editingMajor ? 'Goal Name' : 'Tier Name'}</span>
+              {/* Scrollable Single-Column Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-4 py-3 space-y-3">
+                {/* Title */}
+                <input
+                  type="text"
+                  autoFocus
+                  value={isAddingMajor ? newMajor.name : isAddingSub ? newSub.name : (editingMajor ? editingMajor.name : editingSub?.name || '')}
+                  onChange={e => {
+                    if (isAddingMajor) setNewMajor({ ...newMajor, name: e.target.value });
+                    else if (isAddingSub) setNewSub({ ...newSub, name: e.target.value });
+                    else if (editingMajor) setEditingMajor({ ...editingMajor, name: e.target.value });
+                    else if (editingSub) setEditingSub({ ...editingSub, name: e.target.value });
+                  }}
+                  aria-label={isAddingMajor || editingMajor ? 'Goal Name' : 'Tier Name'}
+                  className="w-full h-9 bg-slate-950/65 border border-slate-800 rounded-lg px-3 text-[13px] font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors theme-caret"
+                  placeholder={isAddingMajor || editingMajor ? 'Goal name (e.g. Master Calculus)...' : 'Tier name (e.g. Chapter 1 Exercises)...'}
+                />
+
+                {/* Parent Goal / Tier (for Sub-Tiers) */}
+                {(editingSub || isAddingSub) && (
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <FolderInput size={11} className="text-indigo-400 shrink-0" />
+                      <span>Parent Goal / Tier</span>
                     </label>
-                    <input
-                      type="text"
-                      value={isAddingMajor ? newMajor.name : isAddingSub ? newSub.name : (editingMajor ? editingMajor.name : editingSub?.name || '')}
-                      onChange={e => {
-                        if (isAddingMajor) setNewMajor({ ...newMajor, name: e.target.value });
-                        else if (isAddingSub) setNewSub({ ...newSub, name: e.target.value });
-                        else if (editingMajor) setEditingMajor({ ...editingMajor, name: e.target.value });
-                        else if (editingSub) setEditingSub({ ...editingSub, name: e.target.value });
+                    <HierarchyParentPicker
+                      value={isAddingSub ? isAddingSub.parentId : (editingSub?.parentId || '')}
+                      options={validParentOptionsForSub}
+                      onChange={(targetParentId) => {
+                        if (!targetParentId) return;
+                        if (isAddingSub) {
+                          setIsAddingSub({ parentId: targetParentId });
+                        } else if (editingSub) {
+                          setEditingSub({ ...editingSub, parentId: targetParentId });
+                        }
                       }}
-                      className="w-full bg-slate-800/90 border border-slate-700 rounded-xl px-3.5 h-[38px] text-white text-sm focus:outline-none focus:border-indigo-500"
-                      placeholder={isAddingMajor || editingMajor ? "e.g. Master Calculus" : "e.g. Chapter 1 Exercises"}
                     />
                   </div>
+                )}
 
-                  {(editingSub || isAddingSub) ? (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <FolderInput size={12} className="text-indigo-400 shrink-0" />
-                        <span>Parent Goal / Tier</span>
-                      </label>
-                      <HierarchyParentPicker
-                        value={isAddingSub ? isAddingSub.parentId : (editingSub?.parentId || '')}
-                        options={validParentOptionsForSub}
-                        onChange={(targetParentId) => {
-                          if (!targetParentId) return;
-                          if (isAddingSub) {
-                            setIsAddingSub({ parentId: targetParentId });
-                          } else if (editingSub) {
-                            setEditingSub({ ...editingSub, parentId: targetParentId });
-                          }
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center">
-                        <span className="flex items-center gap-1.5">
-                          <Calendar size={12} className="text-indigo-400 shrink-0" />
-                          <span>Deadline <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
-                        </span>
-                        {Boolean(isAddingMajor ? newMajor.deadline : editingMajor?.deadline) && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              if (isAddingMajor) setNewMajor({ ...newMajor, deadline: undefined });
-                              else if (editingMajor) setEditingMajor({ ...editingMajor, deadline: undefined });
-                            }}
-                            className="text-[10px] underline text-slate-500 hover:text-slate-300"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </label>
-                      <DatePicker
-                        value={isAddingMajor ? newMajor.deadline || '' : editingMajor?.deadline || ''}
-                        onChange={(val) => {
-                          if (isAddingMajor) setNewMajor({ ...newMajor, deadline: val });
-                          else if (editingMajor) setEditingMajor({ ...editingMajor, deadline: val });
-                        }}
-                        className="bg-slate-800/90 border-slate-700 rounded-xl px-3.5 h-[38px] text-xs"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Row 2: Description + Deadline (for Sub-Tiers) */}
-                <div className={cn("grid grid-cols-1 gap-3.5", (editingSub || isAddingSub) && "sm:grid-cols-2")}>
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Edit2 size={12} className="text-indigo-400 shrink-0" />
-                      <span>Note / Description <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
-                    </label>
-                    <input
-                      type="text"
-                      value={isAddingMajor ? newMajor.description : isAddingSub ? newSub.description : (editingMajor ? editingMajor.description : editingSub?.description || '') || ''}
-                      onChange={e => {
-                        if (isAddingMajor) setNewMajor({ ...newMajor, description: e.target.value });
-                        else if (isAddingSub) setNewSub({ ...newSub, description: e.target.value });
-                        else if (editingMajor) setEditingMajor({ ...editingMajor, description: e.target.value });
-                        else if (editingSub) setEditingSub({ ...editingSub, description: e.target.value });
-                      }}
-                      className="w-full bg-slate-800/90 border border-slate-700 rounded-xl px-3.5 h-[38px] text-white text-xs focus:outline-none focus:border-indigo-500"
-                      placeholder="Add a brief description or note..."
-                    />
-                  </div>
-
-                  {(editingSub || isAddingSub) && (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center">
-                        <span className="flex items-center gap-1.5">
-                          <Calendar size={12} className="text-indigo-400 shrink-0" />
-                          <span>Deadline <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
-                        </span>
-                        {Boolean(isAddingSub ? newSub.deadline : editingSub?.deadline) && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              if (isAddingSub) setNewSub({ ...newSub, deadline: undefined });
-                              else if (editingSub) setEditingSub({ ...editingSub, deadline: undefined });
-                            }}
-                            className="text-[10px] underline text-slate-500 hover:text-slate-300"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </label>
-                      <DatePicker
-                        value={isAddingSub ? newSub.deadline || '' : editingSub?.deadline || ''}
-                        onChange={(val) => {
-                          if (isAddingSub) setNewSub({ ...newSub, deadline: val });
-                          else if (editingSub) setEditingSub({ ...editingSub, deadline: val });
-                        }}
-                        className="bg-slate-800/90 border-slate-700 rounded-xl px-3.5 h-[38px] text-xs"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Row 3: Target Time & Repeat Cycle */}
-                <div className={cn("grid grid-cols-1 gap-3.5", (editingSub || isAddingSub) && "sm:grid-cols-2")}>
-                  {(editingSub || isAddingSub) && (() => {
-                    const isOpenEnded = isAddingSub ? !!newSub.isOpenEnded : !!editingSub?.isOpenEnded;
-                    const hasChildren = editingSub ? dungeons.some(d => d.parentId === editingSub.id) : false;
-                    const timePerRoom = getSessionUnitMinutes();
-                    const hierStats = (hasChildren && editingSub) ? getDungeonHierarchyStats(editingSub.id, dungeons, timePerRoom) : null;
-
-                    return (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                            <Target size={12} className="text-indigo-400 shrink-0" />
-                            <span>Target Time</span>
-                          </label>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="bg-slate-800/90 p-1 rounded-xl border border-slate-700 flex items-center shrink-0 h-[38px]">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isAddingSub) setNewSub({ ...newSub, isOpenEnded: false });
-                                else if (editingSub) setEditingSub({ ...editingSub, isOpenEnded: false });
-                              }}
-                              className={cn(
-                                "px-2.5 h-full rounded-lg text-xs font-bold transition-all cursor-pointer",
-                                !isOpenEnded ? "bg-indigo-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
-                              )}
-                            >
-                              Timed
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isAddingSub) setNewSub({ ...newSub, isOpenEnded: true });
-                                else if (editingSub) setEditingSub({ ...editingSub, isOpenEnded: true });
-                              }}
-                              className={cn(
-                                "px-2.5 h-full rounded-lg text-xs font-bold transition-all cursor-pointer",
-                                isOpenEnded ? "bg-indigo-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
-                              )}
-                            >
-                              ∞ Endless
-                            </button>
-                          </div>
-
-                          {!isOpenEnded ? (
-                            hasChildren && hierStats ? (
-                              <div className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 h-[38px] flex items-center justify-between">
-                                <span className="font-mono text-xs text-white"><DurationText minutes={hierStats.targetMinutes} /></span>
-                                <span className="text-[10px] text-indigo-400 italic pr-1 truncate ml-1">From children</span>
-                              </div>
-                            ) : (
-                              <div className="flex-1 min-w-0 flex items-center gap-1.5">
-                                {(() => {
-                                  const raw = isAddingSub
-                                    ? (newSub.targetMinutes ?? 0)
-                                    : (editingSub ? (typeof editingSub.targetMinutes === 'number' ? editingSub.targetMinutes : getDungeonTargetMinutes(editingSub, timePerRoom)) : 0);
-                                  const h = Math.floor(raw / 60);
-                                  const m = raw % 60;
-                                  const commit = (nextH: number, nextM: number) => {
-                                    const total = Math.max(1, Math.round(nextH * 60 + nextM));
-                                    if (isAddingSub) setNewSub({ ...newSub, targetMinutes: total });
-                                    else if (editingSub) setEditingSub({ ...editingSub, targetMinutes: total });
-                                  };
-                                  return (
-                                    <>
-                                      <div className="flex-1 min-w-0">
-                                        <SpinnerInput
-                                          min={0}
-                                          step={1}
-                                          value={h}
-                                          onChange={(v) => commit(typeof v === 'number' ? Math.max(0, v) : 0, m)}
-                                          className="text-sm focus:border-indigo-500 h-[38px]"
-                                        />
-                                      </div>
-                                      <span className="text-sm font-bold text-indigo-400 shrink-0">h</span>
-                                      <div className="flex-1 min-w-0">
-                                        <SpinnerInput
-                                          min={0}
-                                          max={59}
-                                          step={5}
-                                          value={m}
-                                          onChange={(v) => commit(h, typeof v === 'number' ? Math.min(59, Math.max(0, v)) : 0)}
-                                          className="text-sm focus:border-indigo-500 h-[38px]"
-                                        />
-                                      </div>
-                                      <span className="text-sm font-bold text-indigo-400 shrink-0">m</span>
-                                    </>
-                                  );
-                                })()}
-                              </div>
-                            )
-                          ) : (
-                            <div className="flex-1 min-w-0 bg-slate-800/40 border border-slate-800 rounded-xl px-3 h-[38px] flex items-center">
-                              <span className="text-[11px] text-slate-400 italic pr-1 truncate">Track time freely</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Repeat Cycle */}
-                  {(() => {
-                    const isRoutine = isAddingMajor ? newMajor.isRoutine : isAddingSub ? newSub.isRoutine : editingMajor ? editingMajor.isRoutine : !!editingSub?.isRoutine;
-                    const routineType = (isAddingMajor ? newMajor.routineType : isAddingSub ? newSub.routineType : editingMajor ? editingMajor.routineType : editingSub?.routineType) || 'daily';
-                    const isPaused = editingMajor ? !!editingMajor.isRoutinePaused : editingSub ? !!editingSub.isRoutinePaused : false;
-                    const canPause = Boolean(isRoutine && (editingMajor || editingSub));
-
-                    const setCycle = (nextRoutine: boolean, nextType?: 'daily' | 'weekly' | 'monthly') => {
-                      const typeToUse = nextType || routineType;
-                      if (isAddingMajor) setNewMajor({ ...newMajor, isRoutine: nextRoutine, routineType: typeToUse });
-                      else if (isAddingSub) setNewSub({ ...newSub, isRoutine: nextRoutine, routineType: typeToUse });
-                      else if (editingMajor) setEditingMajor({ ...editingMajor, isRoutine: nextRoutine, routineType: typeToUse, isRoutinePaused: nextRoutine ? editingMajor.isRoutinePaused : false });
-                      else if (editingSub) setEditingSub({ ...editingSub, isRoutine: nextRoutine, routineType: typeToUse, isRoutinePaused: nextRoutine ? editingSub.isRoutinePaused : false });
-                    };
-
-                    const togglePaused = () => {
-                      if (editingMajor) setEditingMajor({ ...editingMajor, isRoutinePaused: !isPaused });
-                      else if (editingSub) setEditingSub({ ...editingSub, isRoutinePaused: !isPaused });
-                    };
-
-                    return (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                            <RefreshCcw size={12} className="text-indigo-400 shrink-0" />
-                            <span>Repeat Cycle</span>
-                          </label>
-                          {canPause ? (
-                            <button
-                              type="button"
-                              onClick={togglePaused}
-                              className={cn(
-                                "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors cursor-pointer",
-                                isPaused
-                                  ? "border-amber-500/40 bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
-                                  : "border-slate-700 bg-slate-800/80 text-slate-300 hover:text-amber-400 hover:border-amber-500/40"
-                              )}
-                              title="Paused routines are hidden from Agenda and Records"
-                            >
-                              {isPaused ? <PlayCircle size={11} /> : <PauseCircle size={11} />}
-                              <span>{isPaused ? 'Paused (Resume)' : 'Pause Routine'}</span>
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-slate-500">
-                              {isRoutine ? `Resets ${routineType}` : 'One-time goal'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="bg-slate-800/90 p-1 rounded-xl border border-slate-700 grid grid-cols-4 gap-1 h-[38px]">
-                          <button
-                            type="button"
-                            onClick={() => setCycle(false)}
-                            className={cn(
-                              "rounded-lg text-[11px] font-bold transition-all cursor-pointer",
-                              !isRoutine ? "bg-slate-700 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
-                            )}
-                          >
-                            Once
-                          </button>
-                          {(['daily', 'weekly', 'monthly'] as const).map(t => (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() => setCycle(true, t)}
-                              className={cn(
-                                "rounded-lg text-[11px] font-bold capitalize transition-all cursor-pointer",
-                                isRoutine && routineType === t
-                                  ? "bg-indigo-600 text-white shadow-sm"
-                                  : "text-slate-400 hover:text-slate-200"
-                              )}
-                            >
-                              {t}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                {/* Row 4: Tags */}
-                <div className="pt-1">
-                  <TagPicker
-                    label="Category & Tag"
-                    tags={validTags}
-                    categories={categories}
-                    selectedTagIds={
-                      isAddingMajor ? (newMajor.tags || []) :
-                      isAddingSub ? (newSub.tags || []) :
-                      editingMajor ? (editingMajor.tags || []) :
-                      (editingSub?.tags || [])
-                    }
-                    inheritedTagIds={
-                      isAddingSub ? getInheritedTagIds(isAddingSub.parentId, dungeons, majorDungeons) :
-                      editingSub ? getInheritedTagIds(editingSub.parentId, dungeons, majorDungeons) :
-                      []
-                    }
-                    onChange={(nextTagIds) => {
-                      if (isAddingMajor) setNewMajor({ ...newMajor, tags: nextTagIds });
-                      else if (isAddingSub) setNewSub({ ...newSub, tags: nextTagIds });
-                      else if (editingMajor) setEditingMajor({ ...editingMajor, tags: nextTagIds });
-                      else if (editingSub) setEditingSub({ ...editingSub, tags: nextTagIds });
+                {/* Note / Description */}
+                <div className="space-y-1">
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <Edit2 size={11} className="text-indigo-400 shrink-0" />
+                    <span>Note <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
+                  </label>
+                  <input
+                    type="text"
+                    value={isAddingMajor ? newMajor.description : isAddingSub ? newSub.description : (editingMajor ? editingMajor.description : editingSub?.description || '') || ''}
+                    onChange={e => {
+                      if (isAddingMajor) setNewMajor({ ...newMajor, description: e.target.value });
+                      else if (isAddingSub) setNewSub({ ...newSub, description: e.target.value });
+                      else if (editingMajor) setEditingMajor({ ...editingMajor, description: e.target.value });
+                      else if (editingSub) setEditingSub({ ...editingSub, description: e.target.value });
                     }}
-                    onCreateTag={handleCreateNewTag}
+                    className="w-full h-8 bg-slate-950/65 border border-slate-800 rounded-lg px-3 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors theme-caret"
+                    placeholder="Add a brief description or note..."
                   />
                 </div>
 
-                {/* Row 4.5: Default Location Binding (auto-starts check-in on timer start) */}
+                {/* Deadline */}
+                <div className="space-y-1">
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider flex justify-between items-center">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar size={11} className="text-indigo-400 shrink-0" />
+                      <span>Deadline <span className="text-slate-500 font-normal lowercase">(optional)</span></span>
+                    </span>
+                    {Boolean(
+                      isAddingMajor ? newMajor.deadline
+                        : isAddingSub ? newSub.deadline
+                        : editingMajor ? editingMajor.deadline
+                        : editingSub?.deadline
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          if (isAddingMajor) setNewMajor({ ...newMajor, deadline: undefined });
+                          else if (isAddingSub) setNewSub({ ...newSub, deadline: undefined });
+                          else if (editingMajor) setEditingMajor({ ...editingMajor, deadline: undefined });
+                          else if (editingSub) setEditingSub({ ...editingSub, deadline: undefined });
+                        }}
+                        className="text-[10px] underline text-slate-500 hover:text-slate-300 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </label>
+                  <DatePicker
+                    value={
+                      isAddingMajor ? newMajor.deadline || ''
+                        : isAddingSub ? newSub.deadline || ''
+                        : editingMajor ? editingMajor.deadline || ''
+                        : editingSub?.deadline || ''
+                    }
+                    onChange={(val) => {
+                      if (isAddingMajor) setNewMajor({ ...newMajor, deadline: val });
+                      else if (isAddingSub) setNewSub({ ...newSub, deadline: val });
+                      else if (editingMajor) setEditingMajor({ ...editingMajor, deadline: val });
+                      else if (editingSub) setEditingSub({ ...editingSub, deadline: val });
+                    }}
+                    className="bg-slate-950/65 border-slate-800 rounded-lg px-3 h-8 text-xs"
+                  />
+                </div>
+
+                {/* Target Time (for Sub-Tiers) */}
+                {(editingSub || isAddingSub) && (() => {
+                  const isOpenEnded = isAddingSub ? !!newSub.isOpenEnded : !!editingSub?.isOpenEnded;
+                  const hasChildren = editingSub ? dungeons.some(d => d.parentId === editingSub.id) : false;
+                  const timePerRoom = getSessionUnitMinutes();
+                  const hierStats = (hasChildren && editingSub) ? getDungeonHierarchyStats(editingSub.id, dungeons, timePerRoom) : null;
+
+                  return (
+                    <div className="space-y-1.5">
+                      <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Target size={11} className="text-indigo-400 shrink-0" />
+                        <span>Target Time</span>
+                      </label>
+                      <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-slate-950/70 border border-slate-800 h-8">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isAddingSub) setNewSub({ ...newSub, isOpenEnded: false });
+                            else if (editingSub) setEditingSub({ ...editingSub, isOpenEnded: false });
+                          }}
+                          className={cn(
+                            'rounded-md text-[11px] font-semibold transition-colors cursor-pointer',
+                            !isOpenEnded ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                          )}
+                        >
+                          Timed
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isAddingSub) setNewSub({ ...newSub, isOpenEnded: true });
+                            else if (editingSub) setEditingSub({ ...editingSub, isOpenEnded: true });
+                          }}
+                          className={cn(
+                            'rounded-md text-[11px] font-semibold transition-colors cursor-pointer',
+                            isOpenEnded ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                          )}
+                        >
+                          ∞ Endless
+                        </button>
+                      </div>
+
+                      {!isOpenEnded ? (
+                        hasChildren && hierStats ? (
+                          <div className="bg-slate-950/50 border border-slate-800 rounded-lg px-3 h-8 flex items-center justify-between">
+                            <span className="font-mono text-xs text-slate-100"><DurationText minutes={hierStats.targetMinutes} /></span>
+                            <span className="text-[10px] text-indigo-400 italic truncate ml-1">From children</span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            {(() => {
+                              const raw = isAddingSub
+                                ? (newSub.targetMinutes ?? 0)
+                                : (editingSub ? (typeof editingSub.targetMinutes === 'number' ? editingSub.targetMinutes : getDungeonTargetMinutes(editingSub, timePerRoom)) : 0);
+                              const h = Math.floor(raw / 60);
+                              const m = raw % 60;
+                              const commit = (nextH: number, nextM: number) => {
+                                const total = Math.max(1, Math.round(nextH * 60 + nextM));
+                                if (isAddingSub) setNewSub({ ...newSub, targetMinutes: total });
+                                else if (editingSub) setEditingSub({ ...editingSub, targetMinutes: total });
+                              };
+                              return (
+                                <>
+                                  <div className="flex-1 min-w-0">
+                                    <SpinnerInput
+                                      min={0}
+                                      step={1}
+                                      value={h}
+                                      onChange={(v) => commit(typeof v === 'number' ? Math.max(0, v) : 0, m)}
+                                      className="text-xs focus:border-indigo-500 h-8"
+                                    />
+                                  </div>
+                                  <span className="text-xs font-bold text-indigo-400 shrink-0">h</span>
+                                  <div className="flex-1 min-w-0">
+                                    <SpinnerInput
+                                      min={0}
+                                      max={59}
+                                      step={5}
+                                      value={m}
+                                      onChange={(v) => commit(h, typeof v === 'number' ? Math.min(59, Math.max(0, v)) : 0)}
+                                      className="text-xs focus:border-indigo-500 h-8"
+                                    />
+                                  </div>
+                                  <span className="text-xs font-bold text-indigo-400 shrink-0">m</span>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )
+                      ) : (
+                        <div className="bg-slate-950/40 border border-slate-800/80 rounded-lg px-3 h-8 flex items-center">
+                          <span className="text-[11px] text-slate-400 italic truncate">Track time freely</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Repeat Cycle */}
+                {(() => {
+                  const isRoutine = isAddingMajor ? newMajor.isRoutine : isAddingSub ? newSub.isRoutine : editingMajor ? editingMajor.isRoutine : !!editingSub?.isRoutine;
+                  const routineType = (isAddingMajor ? newMajor.routineType : isAddingSub ? newSub.routineType : editingMajor ? editingMajor.routineType : editingSub?.routineType) || 'daily';
+                  const isPaused = editingMajor ? !!editingMajor.isRoutinePaused : editingSub ? !!editingSub.isRoutinePaused : false;
+                  const canPause = Boolean(isRoutine && (editingMajor || editingSub));
+
+                  const setCycle = (nextRoutine: boolean, nextType?: 'daily' | 'weekly' | 'monthly') => {
+                    const typeToUse = nextType || routineType;
+                    if (isAddingMajor) setNewMajor({ ...newMajor, isRoutine: nextRoutine, routineType: typeToUse });
+                    else if (isAddingSub) setNewSub({ ...newSub, isRoutine: nextRoutine, routineType: typeToUse });
+                    else if (editingMajor) setEditingMajor({ ...editingMajor, isRoutine: nextRoutine, routineType: typeToUse, isRoutinePaused: nextRoutine ? editingMajor.isRoutinePaused : false });
+                    else if (editingSub) setEditingSub({ ...editingSub, isRoutine: nextRoutine, routineType: typeToUse, isRoutinePaused: nextRoutine ? editingSub.isRoutinePaused : false });
+                  };
+
+                  const togglePaused = () => {
+                    if (editingMajor) setEditingMajor({ ...editingMajor, isRoutinePaused: !isPaused });
+                    else if (editingSub) setEditingSub({ ...editingSub, isRoutinePaused: !isPaused });
+                  };
+
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                          <RefreshCcw size={11} className="text-indigo-400 shrink-0" />
+                          <span>Repeat Cycle</span>
+                        </label>
+                        {canPause ? (
+                          <button
+                            type="button"
+                            onClick={togglePaused}
+                            className={cn(
+                              'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors cursor-pointer',
+                              isPaused
+                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                                : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:text-amber-400 hover:border-amber-500/40'
+                            )}
+                            title="Paused routines are hidden from Agenda and Records"
+                          >
+                            {isPaused ? <PlayCircle size={11} /> : <PauseCircle size={11} />}
+                            <span>{isPaused ? 'Paused' : 'Pause'}</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">
+                            {isRoutine ? `Resets ${routineType}` : 'One-time'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="bg-slate-950/70 p-0.5 rounded-lg border border-slate-800 grid grid-cols-4 gap-0.5 h-8">
+                        <button
+                          type="button"
+                          onClick={() => setCycle(false)}
+                          className={cn(
+                            'rounded-md text-[11px] font-semibold transition-colors cursor-pointer',
+                            !isRoutine ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+                          )}
+                        >
+                          Once
+                        </button>
+                        {(['daily', 'weekly', 'monthly'] as const).map(t => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setCycle(true, t)}
+                            className={cn(
+                              'rounded-md text-[11px] font-semibold capitalize transition-colors cursor-pointer',
+                              isRoutine && routineType === t
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-400 hover:text-slate-200'
+                            )}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Category & Tag */}
+                <TagPicker
+                  label="Category & Tag"
+                  tags={validTags}
+                  categories={categories}
+                  selectedTagIds={
+                    isAddingMajor ? (newMajor.tags || []) :
+                    isAddingSub ? (newSub.tags || []) :
+                    editingMajor ? (editingMajor.tags || []) :
+                    (editingSub?.tags || [])
+                  }
+                  inheritedTagIds={
+                    isAddingSub ? getInheritedTagIds(isAddingSub.parentId, dungeons, majorDungeons) :
+                    editingSub ? getInheritedTagIds(editingSub.parentId, dungeons, majorDungeons) :
+                    []
+                  }
+                  onChange={(nextTagIds) => {
+                    if (isAddingMajor) setNewMajor({ ...newMajor, tags: nextTagIds });
+                    else if (isAddingSub) setNewSub({ ...newSub, tags: nextTagIds });
+                    else if (editingMajor) setEditingMajor({ ...editingMajor, tags: nextTagIds });
+                    else if (editingSub) setEditingSub({ ...editingSub, tags: nextTagIds });
+                  }}
+                  onCreateTag={handleCreateNewTag}
+                />
+
+                {/* Default Location Binding */}
                 {(() => {
                   const selectedLoc = isAddingMajor
                     ? newMajor.defaultLocation
@@ -1650,29 +1665,29 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       : locations;
 
                   return (
-                    <div className="pt-1 space-y-1.5">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                          <MapPin size={12} className="text-indigo-400" />
-                          Default Location
+                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <MapPin size={11} className="text-indigo-400" />
+                          Location
                         </span>
                         <span className="text-[10px] text-slate-500">
                           {selectedLoc
-                            ? 'Auto check-in on start'
+                            ? 'Auto check-in'
                             : inheritedLoc
                             ? `Inherits: ${inheritedLoc}`
                             : 'Optional'}
                         </span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1">
                         <button
                           type="button"
                           onClick={() => setLoc(undefined)}
                           className={cn(
-                            'px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                            'px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer',
                             !selectedLoc
-                              ? 'bg-slate-700/80 border-slate-600/80 text-white'
-                              : 'bg-slate-800/40 border-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                              ? 'bg-slate-800 border-slate-700 text-slate-100'
+                              : 'bg-slate-950/50 border-slate-800/80 text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
                           )}
                         >
                           {inheritedLoc ? `Inherit (${inheritedLoc})` : 'None'}
@@ -1685,13 +1700,13 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                               type="button"
                               onClick={() => setLoc(active ? undefined : loc)}
                               className={cn(
-                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                                'inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer',
                                 active
-                                  ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-200 shadow-sm'
-                                  : 'bg-slate-800/40 border-transparent text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                                  ? 'bg-indigo-500/15 border-indigo-500/45 text-indigo-300'
+                                  : 'bg-slate-950/50 border-slate-800/80 text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
                               )}
                             >
-                              <LocationIcon locName={loc} customIcons={locationIcons} size={12} />
+                              <LocationIcon locName={loc} customIcons={locationIcons} size={11} />
                               <span>{loc}</span>
                             </button>
                           );
@@ -1701,17 +1716,17 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                   );
                 })()}
 
-                {/* Row 5: Finalization Check & Completion Rewards */}
-                <div className="space-y-3 pt-1">
+                {/* Finalization Check & Completion Rewards */}
+                <div className="space-y-2.5 pt-1 border-t border-slate-800/70">
                   {editingMajor && !editingMajor.isFinalized && editingMajor.status !== 'completed' && dungeons.some(d => d.parentId === editingMajor.id) && (
-                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-3">
+                    <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between gap-2.5">
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-1.5 text-amber-400">
-                          <Target size={14} />
-                          <span className="text-xs font-bold uppercase tracking-wider">Finalization Check</span>
+                          <Target size={12} />
+                          <span className="text-[11px] font-bold uppercase tracking-wider">Finalization</span>
                         </div>
-                        <p className="text-[11px] text-slate-400 leading-snug">
-                          Lock tiers & rewards to enable Major Goal completion bonus.
+                        <p className="text-[10.5px] text-slate-400 leading-snug">
+                          Lock tiers &amp; rewards for completion bonus.
                         </p>
                       </div>
                       <button
@@ -1720,7 +1735,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                           onFinalizeMajor(editingMajor.id);
                           setEditingMajor(null);
                         }}
-                        className="px-3.5 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 rounded-xl text-xs font-bold uppercase transition-all border border-amber-500/30 shrink-0"
+                        className="px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 rounded-lg text-[11px] font-bold transition-colors border border-amber-500/30 shrink-0 cursor-pointer"
                       >
                         Finalize
                       </button>
@@ -1729,7 +1744,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
 
                   {(() => {
                     const isMajorModal = !!isAddingMajor || !!editingMajor;
-                    const isRewardLocked = editingMajor 
+                    const isRewardLocked = editingMajor
                       ? (editingMajor.isFinalized || editingMajor.status === 'completed')
                       : editingSub
                       ? (editingSub.status === 'completed' || majorDungeons.find(m => m.id === editingSub.parentId)?.isFinalized)
@@ -1740,34 +1755,34 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     const rewardList = isAddingMajor ? newMajor.rewards : isAddingSub ? newSub.rewards : (editingMajor?.rewards || editingSub?.rewards || []);
 
                     return (
-                      <div className="space-y-3">
+                      <div className="space-y-2 pt-1.5">
                         <div className="flex items-center justify-between">
-                          <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                            <Trophy size={12} className="text-indigo-400 shrink-0" />
-                            <span>Completion Rewards {isRewardLocked && <span className="text-amber-500 text-[10px] lowercase italic pr-1">(Locked)</span>}</span>
+                          <h5 className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                            <Trophy size={11} className="text-indigo-400 shrink-0" />
+                            <span>Rewards {isRewardLocked && <span className="text-amber-500 text-[10px] lowercase italic">(locked)</span>}</span>
                           </h5>
                           {!isRewardLocked && (
                             <button
                               type="button"
                               onClick={() => addReward(isMajorModal)}
-                              className="text-xs font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
+                              className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer"
                             >
-                              <Plus size={14} /> Add Reward
+                              <Plus size={12} /> Add
                             </button>
                           )}
                         </div>
 
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                           {rewardList.map((reward, idx) => (
-                            <div key={idx} className="bg-slate-800/50 p-3 rounded-xl border border-slate-700 space-y-3">
-                              <div className="flex items-center gap-2">
+                            <div key={idx} className="bg-slate-950/50 p-2.5 rounded-lg border border-slate-800 space-y-2">
+                              <div className="flex items-center gap-1.5">
                                 <select
                                   disabled={isRewardLocked}
                                   value={reward.type}
                                   onChange={e => updateReward(idx, 'type', e.target.value as any, isMajorModal)}
                                   className={cn(
-                                    "flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500",
-                                    isRewardLocked ? "text-slate-500 cursor-not-allowed opacity-70" : "text-white"
+                                    'flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-md px-2 h-7 text-xs focus:outline-none focus:border-indigo-500',
+                                    isRewardLocked ? 'text-slate-500 cursor-not-allowed opacity-70' : 'text-slate-100'
                                   )}
                                 >
                                   <option value="coins">Coins</option>
@@ -1777,7 +1792,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                                   <option value="text">Custom Text</option>
                                 </select>
                                 {reward.type !== 'text' && (
-                                  <div className="w-24 shrink-0">
+                                  <div className="w-20 shrink-0">
                                     <SpinnerInput
                                       disabled={isRewardLocked}
                                       value={reward.amount === undefined || reward.amount === null ? '' : reward.amount}
@@ -1785,28 +1800,28 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                                         updateReward(idx, 'amount', typeof val === 'number' ? val : ('' as any), isMajorModal);
                                       }}
                                       className={cn(
-                                        "text-xs py-1.5 px-3",
-                                        isRewardLocked ? "text-slate-500 cursor-not-allowed opacity-70" : "text-white"
+                                        'text-xs h-7 px-2',
+                                        isRewardLocked ? 'text-slate-500 cursor-not-allowed opacity-70' : 'text-slate-100'
                                       )}
-                                      placeholder="Amount"
+                                      placeholder="Amt"
                                     />
                                   </div>
                                 )}
                                 {!isRewardLocked && (
-                                  <button type="button" onClick={() => removeReward(idx, isMajorModal)} className="p-1.5 text-slate-400 hover:text-red-400 rounded-lg">
-                                    <X size={16} />
+                                  <button type="button" onClick={() => removeReward(idx, isMajorModal)} className="p-1 text-slate-400 hover:text-rose-400 rounded-md cursor-pointer">
+                                    <X size={13} />
                                   </button>
                                 )}
                               </div>
                               {reward.type === 'item' && (
-                                <div className="grid grid-cols-2 gap-2">
+                                <div className="grid grid-cols-2 gap-1.5">
                                   <select
                                     disabled={isRewardLocked}
                                     value={reward.itemType || 'double_xp'}
                                     onChange={e => updateReward(idx, 'itemType', e.target.value as any, isMajorModal)}
                                     className={cn(
-                                      "bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500",
-                                      isRewardLocked ? "text-slate-500 cursor-not-allowed opacity-70" : "text-white"
+                                      'bg-slate-900 border border-slate-800 rounded-md px-2 h-7 text-xs focus:outline-none focus:border-indigo-500',
+                                      isRewardLocked ? 'text-slate-500 cursor-not-allowed opacity-70' : 'text-slate-100'
                                     )}
                                   >
                                     <option value="death_defying_medal">Death Defying Medal</option>
@@ -1819,8 +1834,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                                     value={reward.itemName || ''}
                                     onChange={e => updateReward(idx, 'itemName', e.target.value, isMajorModal)}
                                     className={cn(
-                                      "bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500",
-                                      isRewardLocked ? "text-slate-500 cursor-not-allowed opacity-70" : "text-white"
+                                      'bg-slate-900 border border-slate-800 rounded-md px-2 h-7 text-xs focus:outline-none focus:border-indigo-500',
+                                      isRewardLocked ? 'text-slate-500 cursor-not-allowed opacity-70' : 'text-slate-100'
                                     )}
                                   />
                                 </div>
@@ -1833,8 +1848,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                                   value={reward.rewardText || ''}
                                   onChange={e => updateReward(idx, 'rewardText', e.target.value, isMajorModal)}
                                   className={cn(
-                                    "w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500",
-                                    isRewardLocked ? "text-slate-500 cursor-not-allowed opacity-70" : "text-white"
+                                    'w-full bg-slate-900 border border-slate-800 rounded-md px-2 h-7 text-xs focus:outline-none focus:border-indigo-500',
+                                    isRewardLocked ? 'text-slate-500 cursor-not-allowed opacity-70' : 'text-slate-100'
                                   )}
                                 />
                               )}
@@ -1847,11 +1862,18 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 </div>
               </div>
 
-              <div className="flex items-center justify-end pt-4 border-t border-slate-800">
-                <div className="flex space-x-3">
-                  <button onClick={() => { setEditingMajor(null); setEditingSub(null); setIsAddingMajor(false); setIsAddingSub(null); }} className="px-4 py-2 text-slate-400 font-bold hover:text-white transition-colors">Cancel</button>
-                  <button 
-                    onClick={() => {
+              {/* Compact Footer — matches Ledger Calendar inspector */}
+              <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-800/80 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => { setEditingMajor(null); setEditingSub(null); setIsAddingMajor(false); setIsAddingSub(null); }}
+                  className="h-8 px-3 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     const validateRewards = (rewards: DungeonReward[]) => {
                       for (const r of rewards) {
                         if (r.type !== 'item' && r.type !== 'text') {
@@ -1865,15 +1887,10 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
 
                     if (isAddingSub || editingSub) {
                       const isOpenEnded = isAddingSub ? !!newSub.isOpenEnded : !!editingSub?.isOpenEnded;
-                      // A tier that owns children derives its target from them and never
-                      // renders the hours/minutes inputs, so the raw field stays undefined
-                      // on legacy saves. Validating it would reject every such save.
                       const hasChildren = editingSub ? dungeons.some(d => d.parentId === editingSub.id) : false;
                       if (!isOpenEnded && !hasChildren) {
                         const timePerRoom = getSessionUnitMinutes();
                         const rawTarget = isAddingSub ? newSub.targetMinutes : editingSub?.targetMinutes;
-                        // Mirror the value the inputs display: fall back to the legacy
-                        // totalSessions-derived target instead of reading the raw field.
                         const resolvedTarget = typeof rawTarget === 'number' && !isNaN(rawTarget)
                           ? rawTarget
                           : editingSub
@@ -1943,9 +1960,9 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       }
                       setIsAddingSub(null);
                     } else if (editingMajor) {
-                      onUpdateMajor(editingMajor.id, { 
-                        name: editingMajor.name, 
-                        description: editingMajor.description, 
+                      onUpdateMajor(editingMajor.id, {
+                        name: editingMajor.name,
+                        description: editingMajor.description,
                         rewards: editingMajor.rewards,
                         isRoutine: editingMajor.isRoutine,
                         routineType: editingMajor.routineType,
@@ -1958,9 +1975,6 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                     } else if (editingSub) {
                       const origSub = dungeons.find(d => d.id === editingSub.id);
                       if (origSub && editingSub.parentId && origSub.parentId !== editingSub.parentId) {
-                        // Say WHY instead of swallowing the move: the picker no longer
-                        // offers illegal targets, but a stale modal (target deleted or
-                        // moved meanwhile) can still end up here.
                         const check = canMoveSubDungeonToParent(
                           editingSub.id,
                           editingSub.parentId,
@@ -1980,10 +1994,10 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                         }
                         onMoveItem(editingSub.id, editingSub.parentId);
                       }
-                      onUpdateSub(editingSub.id, { 
-                        name: editingSub.name, 
-                        description: editingSub.description, 
-                        targetMinutes: editingSub.targetMinutes, 
+                      onUpdateSub(editingSub.id, {
+                        name: editingSub.name,
+                        description: editingSub.description,
+                        targetMinutes: editingSub.targetMinutes,
                         isOpenEnded: editingSub.isOpenEnded,
                         rewards: editingSub.rewards,
                         isRoutine: editingSub.isRoutine,
@@ -1997,14 +2011,13 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                       setEditingSub(null);
                     }
                   }}
-                  className="px-8 py-2 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-500 transition-colors"
+                  className="h-8 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  {isAddingMajor ? 'CREATE EXPEDITION GOAL' : isAddingSub ? 'CREATE TIER' : 'SAVE CHANGES'}
+                  {isAddingMajor ? 'Create Goal' : isAddingSub ? 'Create Tier' : 'Save'}
                 </button>
-                </div>
               </div>
-            </motion.div>
-          </motion.div>
+            </motion.aside>
+          </div>
         </AnimatePresence>,
         document.body
       )}

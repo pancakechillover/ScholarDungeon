@@ -15,6 +15,8 @@ import {
   Pause,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   X,
   Calendar,
   CalendarDays,
@@ -26,6 +28,9 @@ import {
   Target,
   AlertTriangle,
   Palette,
+  ArrowLeft,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { TimelineIcon } from '../icons/TimelineIcon';
 import type {
@@ -134,7 +139,52 @@ const ANALYTICS_RANGE_OPTIONS: [AnalyticsRangeKey, string][] = [
 ];
 
 const LEDGER_PAGE_STATE_KEY = 'scholars_ledger_page_state_v1';
+const LEDGER_BACK_STACK_KEY = 'sd_ledger_back_stack_v1';
+const MAX_LEDGER_BACK_STACK = 30;
 type LedgerSubView = 'calendar' | 'entries' | 'analytics' | 'split';
+
+interface LedgerNavSnapshot {
+  subView: LedgerSubView;
+  selectedDate: string;
+  calendarRange: CalendarRangeMode;
+  analyticsRange: AnalyticsRangeKey;
+  listFilterCat: string;
+  windowScrollY: number;
+  calendarScrollTop: number;
+  calendarScrollLeft: number;
+  splitListScrollTop: number;
+  splitOuterScrollTop: number;
+}
+
+const SUBVIEW_LABELS: Record<LedgerSubView, string> = {
+  calendar: 'Calendar',
+  entries: 'List',
+  analytics: 'Analytics',
+  split: 'Split View',
+};
+
+function readLedgerBackStack(): LedgerNavSnapshot[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = sessionStorage.getItem(LEDGER_BACK_STACK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is LedgerNavSnapshot =>
+          Boolean(item) &&
+          (item.subView === 'calendar' ||
+            item.subView === 'entries' ||
+            item.subView === 'analytics' ||
+            item.subView === 'split') &&
+          isValidDateStr(item.selectedDate)
+      )
+      .slice(-MAX_LEDGER_BACK_STACK);
+  } catch {
+    return [];
+  }
+}
 
 interface LedgerPageState {
   selectedDate: string;
@@ -173,7 +223,10 @@ function readLedgerPageState(todayStr: string): LedgerPageState {
         ? parsed.subView
         : fallback.subView;
     const calendarRange: CalendarRangeMode =
-      parsed.calendarRange === '1d' || parsed.calendarRange === '3d' || parsed.calendarRange === '7d'
+      parsed.calendarRange === '1d' ||
+      parsed.calendarRange === '3d' ||
+      parsed.calendarRange === '7d' ||
+      parsed.calendarRange === 'last_7d'
         ? parsed.calendarRange
         : fallback.calendarRange;
     const analyticsRange: AnalyticsRangeKey = ANALYTICS_RANGE_OPTIONS.some(
@@ -321,6 +374,210 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       // Storage unavailable / quota exceeded: restoring defaults still works.
     }
   }, [selectedDate, todayStr, subView, calendarRange, analyticsRange, listFilterCat]);
+
+  // Navigation history stack (sub-view, date, range & scroll positions) for the Ledger Back button
+  const [backStack, setBackStack] = useState<LedgerNavSnapshot[]>(() => readLedgerBackStack());
+  const backStackRef = useRef<LedgerNavSnapshot[]>(backStack);
+  backStackRef.current = backStack;
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(LEDGER_BACK_STACK_KEY, JSON.stringify(backStack));
+    } catch {
+      // Storage unavailable / quota exceeded: in-memory stack still works.
+    }
+  }, [backStack]);
+
+  const restoreScrollNonceRef = useRef(0);
+  const [calendarRestoreScroll, setCalendarRestoreScroll] = useState<{
+    nonce: number;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [pendingScrollRestore, setPendingScrollRestore] = useState<{
+    nonce: number;
+    windowScrollY: number;
+    splitListScrollTop: number;
+    splitOuterScrollTop: number;
+  } | null>(null);
+
+  const captureCurrentSnapshot = (): LedgerNavSnapshot => {
+    const calEl = document.querySelector<HTMLElement>('[data-ledger-scroll="calendar"]');
+    const splitListEl = document.querySelector<HTMLElement>('[data-ledger-scroll="split-list"]');
+    const splitOuterEl = document.querySelector<HTMLElement>('[data-ledger-scroll="split-outer"]');
+    return {
+      subView,
+      selectedDate,
+      calendarRange,
+      analyticsRange,
+      listFilterCat,
+      windowScrollY: Math.max(0, Math.round(window.scrollY || document.documentElement.scrollTop || 0)),
+      calendarScrollTop: calEl ? Math.max(0, Math.round(calEl.scrollTop)) : 0,
+      calendarScrollLeft: calEl ? Math.max(0, Math.round(calEl.scrollLeft)) : 0,
+      splitListScrollTop: splitListEl ? Math.max(0, Math.round(splitListEl.scrollTop)) : 0,
+      splitOuterScrollTop: splitOuterEl ? Math.max(0, Math.round(splitOuterEl.scrollTop)) : 0,
+    };
+  };
+
+  const pushBackSnapshot = () => {
+    const snap = captureCurrentSnapshot();
+    const prev = backStackRef.current;
+    const top = prev[prev.length - 1];
+    if (
+      top &&
+      top.subView === snap.subView &&
+      top.selectedDate === snap.selectedDate &&
+      top.calendarRange === snap.calendarRange &&
+      top.analyticsRange === snap.analyticsRange &&
+      top.listFilterCat === snap.listFilterCat
+    ) {
+      const updated = [...prev.slice(0, -1), snap];
+      backStackRef.current = updated;
+      setBackStack(updated);
+      return;
+    }
+    const next = [...prev, snap].slice(-MAX_LEDGER_BACK_STACK);
+    backStackRef.current = next;
+    setBackStack(next);
+  };
+
+  const navigateSubView = (nextView: LedgerSubView) => {
+    if (nextView === subView) return;
+    pushBackSnapshot();
+    setCalendarRestoreScroll(null);
+    setPendingScrollRestore(null);
+    setSubView(nextView);
+  };
+
+  const navigateDate = (next: string | ((cur: string) => string)) => {
+    const resolved = typeof next === 'function' ? next(selectedDate) : next;
+    if (!resolved || resolved === selectedDate) return;
+    pushBackSnapshot();
+    setCalendarRestoreScroll(null);
+    setPendingScrollRestore(null);
+    setSelectedDate(resolved);
+  };
+
+  const navigateDateAndSubView = (nextDate: string, nextView: LedgerSubView) => {
+    if (nextDate === selectedDate && nextView === subView) return;
+    pushBackSnapshot();
+    setCalendarRestoreScroll(null);
+    setPendingScrollRestore(null);
+    setSelectedDate(nextDate);
+    setSubView(nextView);
+  };
+
+  const handleGoBack = () => {
+    const cur = backStackRef.current;
+    if (cur.length === 0) return;
+    const target = cur[cur.length - 1];
+    const nextStack = cur.slice(0, -1);
+    backStackRef.current = nextStack;
+    setBackStack(nextStack);
+
+    // Cancel any entry highlight auto-scroll so restored scroll position wins.
+    setHighlightedEntryId(null);
+
+    const nonce = ++restoreScrollNonceRef.current;
+    setSelectedDate(target.selectedDate);
+    setSubView(target.subView);
+    setCalendarRange(target.calendarRange);
+    setAnalyticsRange(target.analyticsRange);
+    setListFilterCat(target.listFilterCat);
+
+    if (target.subView === 'calendar' || target.subView === 'split') {
+      setCalendarRestoreScroll({
+        nonce,
+        top: target.calendarScrollTop,
+        left: target.calendarScrollLeft,
+      });
+    } else {
+      setCalendarRestoreScroll(null);
+    }
+
+    setPendingScrollRestore({
+      nonce,
+      windowScrollY: target.windowScrollY,
+      splitListScrollTop: target.splitListScrollTop,
+      splitOuterScrollTop: target.splitOuterScrollTop,
+    });
+  };
+
+  useEffect(() => {
+    if (!pendingScrollRestore) return;
+    const { nonce, windowScrollY, splitListScrollTop, splitOuterScrollTop } = pendingScrollRestore;
+    let cancelled = false;
+    let frame = 0;
+    let rafId = 0;
+    const cancel = () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      setPendingScrollRestore((cur) => (cur?.nonce === nonce ? null : cur));
+    };
+    const cleanup = () => {
+      window.removeEventListener('wheel', cancel);
+      window.removeEventListener('touchstart', cancel);
+      window.removeEventListener('pointerdown', cancel);
+    };
+    const apply = () => {
+      if (cancelled) return;
+      const splitListEl = document.querySelector<HTMLElement>('[data-ledger-scroll="split-list"]');
+      const splitOuterEl = document.querySelector<HTMLElement>('[data-ledger-scroll="split-outer"]');
+
+      let done = true;
+      if (windowScrollY > 0 || Math.abs((window.scrollY || 0) - windowScrollY) > 2) {
+        window.scrollTo({ top: windowScrollY, behavior: 'auto' });
+        const maxWin = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (maxWin < windowScrollY || Math.abs(window.scrollY - windowScrollY) > 2) {
+          done = false;
+        }
+      }
+      if (splitOuterEl) {
+        splitOuterEl.scrollTop = splitOuterScrollTop;
+        const maxOuter = Math.max(0, splitOuterEl.scrollHeight - splitOuterEl.clientHeight);
+        if (maxOuter < splitOuterScrollTop || Math.abs(splitOuterEl.scrollTop - splitOuterScrollTop) > 2) {
+          done = false;
+        }
+      }
+      if (splitListEl) {
+        splitListEl.scrollTop = splitListScrollTop;
+        const maxList = Math.max(0, splitListEl.scrollHeight - splitListEl.clientHeight);
+        if (maxList < splitListScrollTop || Math.abs(splitListEl.scrollTop - splitListScrollTop) > 2) {
+          done = false;
+        }
+      }
+
+      frame += 1;
+      if (frame < 24 && (!done || frame < 3)) {
+        rafId = window.requestAnimationFrame(apply);
+      } else {
+        cleanup();
+        setPendingScrollRestore((cur) => (cur?.nonce === nonce ? null : cur));
+      }
+    };
+    window.addEventListener('wheel', cancel, { passive: true });
+    window.addEventListener('touchstart', cancel, { passive: true });
+    window.addEventListener('pointerdown', cancel, { passive: true });
+    rafId = window.requestAnimationFrame(apply);
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      cleanup();
+    };
+  }, [pendingScrollRestore]);
+
+  const previousSnapshot = backStack.length > 0 ? backStack[backStack.length - 1] : null;
+  const backButtonTitle = useMemo(() => {
+    if (!previousSnapshot) return 'Back (no previous view yet)';
+    const viewLabel = SUBVIEW_LABELS[previousSnapshot.subView];
+    const dateLabel =
+      previousSnapshot.selectedDate === todayStr
+        ? 'Today'
+        : (() => {
+            const p = parseISO(previousSnapshot.selectedDate);
+            return Number.isNaN(p.getTime()) ? previousSnapshot.selectedDate : format(p, 'MMM d');
+          })();
+    return `Back to ${viewLabel} (${dateLabel})`;
+  }, [previousSnapshot, todayStr]);
   const [showCatManager, setShowCatManager] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -398,6 +655,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     event: string;
     mins: number;
     catName: string;
+  } | null>(null);
+  const [hoveredGapMerge, setHoveredGapMerge] = useState<{
+    rowKey: string;
+    dir: 'up' | 'down';
   } | null>(null);
 
   const categories = useMemo(() => getActiveLedgerCategories(state), [state.ledgerCategories]);
@@ -564,10 +825,18 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   useEffect(() => {
     if (!navigationRequest || navigationRequest.nonce === lastHandledNavNonceRef.current) return;
     lastHandledNavNonceRef.current = navigationRequest.nonce;
+    const targetSubView: LedgerSubView = navigationRequest.subView || 'entries';
+    const nextDate = isValidDateStr(navigationRequest.dateStr)
+      ? navigationRequest.dateStr
+      : selectedDate;
+    if (nextDate !== selectedDate || targetSubView !== subView) {
+      pushBackSnapshot();
+      setCalendarRestoreScroll(null);
+      setPendingScrollRestore(null);
+    }
     if (isValidDateStr(navigationRequest.dateStr)) {
       setSelectedDate(navigationRequest.dateStr);
     }
-    const targetSubView: LedgerSubView = navigationRequest.subView || 'entries';
     setSubView(targetSubView);
     if (navigationRequest.highlightEntryId || navigationRequest.openFillGapForEntryId) {
       setListFilterCat('all');
@@ -994,16 +1263,16 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const handleShiftDate = (delta: number) => {
     if (subView === 'calendar' || subView === 'split') {
-      setSelectedDate((cur) => shiftCalendarAnchor(cur, calendarRange, delta > 0 ? 1 : -1));
+      navigateDate((cur) => shiftCalendarAnchor(cur, calendarRange, delta > 0 ? 1 : -1));
       return;
     }
     if (subView === 'analytics' && (analyticsRange === 'this_week' || analyticsRange === 'last_week')) {
-      setSelectedDate((cur) => shiftCalendarAnchor(cur, '7d', delta > 0 ? 1 : -1));
+      navigateDate((cur) => shiftCalendarAnchor(cur, '7d', delta > 0 ? 1 : -1));
       return;
     }
     const base = parseISO(selectedDate);
     const next = delta > 0 ? addDays(base, delta) : subDays(base, Math.abs(delta));
-    setSelectedDate(format(next, 'yyyy-MM-dd'));
+    navigateDate(format(next, 'yyyy-MM-dd'));
   };
 
   const handleSaveCalendarBlockEdit = (
@@ -1316,11 +1585,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   const jumpToListEntry = (dateStr: string, entryId?: string) => {
-    setSelectedDate(dateStr);
     if (entryId) {
-      if (subView !== 'split') {
-        setSubView('entries');
-      }
+      const targetView: LedgerSubView = subView === 'split' ? 'split' : 'entries';
+      navigateDateAndSubView(dateStr, targetView);
       setListFilterCat('all');
       setListSearch('');
       setListOnlyMissingOutput(false);
@@ -1330,7 +1597,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         setHighlightedEntryId((cur) => (cur === entryId ? null : cur));
       }, 2400);
     } else if (subView !== 'split') {
-      setSubView('calendar');
+      navigateDateAndSubView(dateStr, 'calendar');
+    } else {
+      navigateDate(dateStr);
     }
   };
 
@@ -1677,6 +1946,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         entryKind: 'focus',
         timeSettings: state.timeSettings,
         categories,
+        settlementDate: selectedDate,
       }).entries
     );
     showToast(
@@ -1686,13 +1956,40 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const handleExtendPrevAcrossGap = (anomaly: LedgerChainAnomaly) => {
     if (isLiveTimerLedgerEntry(anomaly.afterEntryId)) return;
-    commitEntriesWithUndo('Extended previous entry to close gap', (prev) =>
+    setHoveredGapMerge(null);
+    commitEntriesWithUndo('Merged gap into previous entry', (prev) =>
       updateEntryEndTime(prev, anomaly.afterEntryId, anomaly.gapEndIso, {
         categories,
         timeSettings: state.timeSettings,
       })
     );
-    showToast(`Extended previous entry to ${formatIsoToHHMM(anomaly.gapEndIso)}.`);
+    showToast(`Merged gap into previous entry (ends ${formatIsoToHHMM(anomaly.gapEndIso)}).`);
+  };
+
+  const handleExtendNextAcrossGap = (anomaly: LedgerChainAnomaly) => {
+    if (isLiveTimerLedgerEntry(anomaly.beforeEntryId)) return;
+    const startMs = new Date(anomaly.gapStartIso).getTime();
+    if (!Number.isFinite(startMs)) return;
+    setHoveredGapMerge(null);
+    commitEntriesWithUndo('Merged gap into next entry', (prev) => {
+      const target = prev.find((e) => e.id === anomaly.beforeEntryId);
+      if (!target) return prev;
+      const endMs = target.endedAt ? new Date(target.endedAt).getTime() : undefined;
+      if (endMs !== undefined && (!Number.isFinite(endMs) || endMs <= startMs)) return prev;
+      const updated = updateCalendarEntryRange(
+        prev,
+        target.id,
+        startMs,
+        endMs,
+        state.timeSettings,
+        categories
+      );
+      if (isSleepCategoryId(target.categoryId, categories)) return updated;
+      return updated.map((e) =>
+        e.id === target.id ? { ...e, settlementDate: target.settlementDate } : e
+      );
+    });
+    showToast(`Merged gap into next entry (starts ${formatIsoToHHMM(anomaly.gapStartIso)}).`);
   };
 
   const handleTrimOverlap = (anomaly: LedgerChainAnomaly) => {
@@ -1884,24 +2181,196 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     closeSplitModal();
   };
 
-  // Ledger global keyboard shortcuts (1/2/3 view switch, N quick-add, Cmd/Ctrl+Z undo)
+  const isDateNavBlocked = Boolean(
+    splitTarget ||
+      showCatManager ||
+      showImportModal ||
+      liveControlAnchor ||
+      rowPicker ||
+      rowKindPicker ||
+      bulkCatAnchor ||
+      calendarRangeMenuOpen ||
+      analyticsRangeMenuOpen ||
+      paletteMenuOpen ||
+      showNewCatPicker ||
+      showNewKindPicker
+  );
+
+  // Touch swipe state for mobile/tablet horizontal date navigation
+  const ledgerRootRef = useRef<HTMLDivElement | null>(null);
+  const swipeHintRef = useRef<-1 | 1 | null>(null);
+  const [swipeHint, setSwipeHint] = useState<-1 | 1 | null>(null);
+  const swipeStateRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    scrollMoved: boolean;
+    aborted: boolean;
+    hScrollers: Array<{
+      el: HTMLElement;
+      startScrollLeft: number;
+      atLeftEdge: boolean;
+      atRightEdge: boolean;
+    }>;
+  } | null>(null);
+
+  const updateSwipeHint = (next: -1 | 1 | null) => {
+    if (swipeHintRef.current === next) return;
+    swipeHintRef.current = next;
+    setSwipeHint(next);
+  };
+
+  const canSwipeWithScrollers = (
+    hScrollers: Array<{ atLeftEdge: boolean; atRightEdge: boolean }>,
+    dx: number
+  ) => {
+    if (hScrollers.length === 0) return true;
+    // dx < 0 means swiping left (go next), requiring every horizontal scroller to already sit at its right edge.
+    return dx < 0
+      ? hScrollers.every((s) => s.atRightEdge)
+      : hScrollers.every((s) => s.atLeftEdge);
+  };
+
+  const handleLedgerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) {
+      swipeStateRef.current = null;
+      updateSwipeHint(null);
+      return;
+    }
+    if (
+      isDateNavBlocked ||
+      document.querySelector('[aria-modal="true"]') ||
+      ledgerRootRef.current?.querySelector('[data-cal-busy="true"]')
+    ) {
+      swipeStateRef.current = null;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (
+      !target ||
+      target.closest(
+        'input, textarea, select, [contenteditable="true"], [role="slider"], [data-cal-block="true"], [data-cal-action="true"], [data-cal-gap-fill="true"], [data-swipe-ignore="true"]'
+      )
+    ) {
+      swipeStateRef.current = null;
+      return;
+    }
+
+    const hScrollers: Array<{
+      el: HTMLElement;
+      startScrollLeft: number;
+      atLeftEdge: boolean;
+      atRightEdge: boolean;
+    }> = [];
+    let node: HTMLElement | null = target;
+    const boundary = ledgerRootRef.current;
+    while (node && node !== boundary) {
+      const style = window.getComputedStyle(node);
+      const canScrollX =
+        (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
+        node.scrollWidth > node.clientWidth + 2;
+      if (canScrollX) {
+        hScrollers.push({
+          el: node,
+          startScrollLeft: node.scrollLeft,
+          atLeftEdge: node.scrollLeft <= 2,
+          atRightEdge: node.scrollLeft + node.clientWidth >= node.scrollWidth - 2,
+        });
+      }
+      node = node.parentElement;
+    }
+
+    const touch = e.touches[0];
+    swipeStateRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      scrollMoved: false,
+      aborted: false,
+      hScrollers,
+    };
+  };
+
+  const handleLedgerTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const s = swipeStateRef.current;
+    if (!s || s.aborted) return;
+    if (e.touches.length !== 1) {
+      s.aborted = true;
+      updateSwipeHint(null);
+      return;
+    }
+    const touch = e.touches[0];
+    const dx = touch.clientX - s.startX;
+    const dy = touch.clientY - s.startY;
+    if (s.hScrollers.some((sc) => Math.abs(sc.el.scrollLeft - sc.startScrollLeft) > 2)) {
+      s.scrollMoved = true;
+      updateSwipeHint(null);
+      return;
+    }
+    if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) {
+      s.aborted = true;
+      updateSwipeHint(null);
+      return;
+    }
+    if (
+      Math.abs(dx) >= 32 &&
+      Math.abs(dx) >= Math.abs(dy) * 1.35 &&
+      canSwipeWithScrollers(s.hScrollers, dx)
+    ) {
+      updateSwipeHint(dx < 0 ? 1 : -1);
+    } else {
+      updateSwipeHint(null);
+    }
+  };
+
+  const handleLedgerTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const s = swipeStateRef.current;
+    swipeStateRef.current = null;
+    updateSwipeHint(null);
+    if (!s || s.aborted || s.scrollMoved || e.changedTouches.length !== 1) return;
+    if (Date.now() - s.startTime > 700) return;
+    if (window.getSelection()?.toString()) return;
+    if (s.hScrollers.some((sc) => Math.abs(sc.el.scrollLeft - sc.startScrollLeft) > 2)) return;
+
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - s.startX;
+    const dy = touch.clientY - s.startY;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (!canSwipeWithScrollers(s.hScrollers, dx)) return;
+
+    handleShiftDate(dx < 0 ? 1 : -1);
+  };
+
+  const handleLedgerTouchCancel = () => {
+    swipeStateRef.current = null;
+    updateSwipeHint(null);
+  };
+
+  // Ledger global keyboard shortcuts (1/2/3/4 view switch, N quick-add, Left/Right date nav, Cmd/Ctrl+Z undo)
   const shortcutStateRef = useRef({
     subView,
     modalOpen: false,
+    dateNavBlocked: false,
     hasUndo: false,
     hasSelection: false,
     handleUndo,
+    handleShiftDate,
+    navigateSubView,
   });
   shortcutStateRef.current = {
     subView,
     modalOpen: Boolean(splitTarget || showCatManager || showImportModal),
+    dateNavBlocked: isDateNavBlocked,
     hasUndo: undoStack.length > 0,
     hasSelection: selectedRowIds.size > 0,
     handleUndo,
+    handleShiftDate,
+    navigateSubView,
   };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const isEditable = Boolean(
         target &&
@@ -1924,18 +2393,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-      if (e.key === '1') {
+      if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        (cur.subView === 'entries' || cur.subView === 'analytics') &&
+        !cur.dateNavBlocked &&
+        !document.querySelector('[aria-modal="true"]')
+      ) {
         e.preventDefault();
-        setSubView('calendar');
+        cur.handleShiftDate(e.key === 'ArrowLeft' ? -1 : 1);
+      } else if (e.key === '1') {
+        e.preventDefault();
+        cur.navigateSubView('calendar');
       } else if (e.key === '2') {
         e.preventDefault();
-        setSubView('entries');
+        cur.navigateSubView('entries');
       } else if (e.key === '3') {
         e.preventDefault();
-        setSubView('analytics');
+        cur.navigateSubView('analytics');
       } else if (e.key === '4') {
         e.preventDefault();
-        setSubView('split');
+        cur.navigateSubView('split');
       } else if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         if (cur.subView === 'entries' || cur.subView === 'split') {
@@ -2067,6 +2544,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   return (
     <div
+      ref={ledgerRootRef}
+      onTouchStart={handleLedgerTouchStart}
+      onTouchMove={handleLedgerTouchMove}
+      onTouchEnd={handleLedgerTouchEnd}
+      onTouchCancel={handleLedgerTouchCancel}
       className={cn(
         'w-full sd-page-pad',
         wantsViewportLock
@@ -2074,7 +2556,34 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           : 'space-y-4'
       )}
     >
-      <div className={cn(wantsViewportLock && 'shrink-0')}>
+      {swipeHint !== null && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none fixed top-1/2 -translate-y-1/2 z-[80] flex items-center gap-1 px-2.5 py-2 rounded-full bg-slate-900/90 border border-indigo-500/50 text-indigo-300 shadow-lg backdrop-blur-sm text-xs font-bold',
+            swipeHint < 0 ? 'left-3' : 'right-3'
+          )}
+        >
+          {swipeHint < 0 ? (
+            <>
+              <ChevronLeft size={16} />
+              <span>Prev</span>
+            </>
+          ) : (
+            <>
+              <span>Next</span>
+              <ChevronRight size={16} />
+            </>
+          )}
+        </div>
+      )}
+      <div
+        className={cn(
+          'sticky top-[var(--sd-topbar-h,0px)] z-30 -mx-[var(--sd-page-px)] px-[var(--sd-page-px)] -mt-[var(--sd-page-pt)] pt-[var(--sd-page-pt)] pb-2.5 bg-slate-950 border-b border-slate-800/80',
+          wantsViewportLock &&
+            'shrink-0 md:static md:mt-0 md:mx-0 md:px-0 md:pt-0 md:pb-0 md:border-b-0'
+        )}
+      >
       {/* Single-Row Google Calendar-style Top Bar (unified across all 4 Ledger sub-views) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -2085,7 +2594,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           <div className="flex items-center justify-center bg-slate-900 border border-slate-800 rounded-md p-0.5">
             <DatePicker
               value={selectedDate}
-              onChange={(dStr) => dStr && setSelectedDate(dStr)}
+              onChange={(dStr) => dStr && navigateDate(dStr)}
               indicators={dateIndicators}
               timeSettings={state.timeSettings}
               className="text-xs font-bold text-slate-200 min-w-[136px] text-center hover:text-indigo-400 transition-colors cursor-pointer"
@@ -2093,7 +2602,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 size: 'sm',
                 onPrev: () => handleShiftDate(-1),
                 onNext: () => handleShiftDate(1),
-                onToday: () => setSelectedDate(todayStr),
+                onToday: () => navigateDate(todayStr),
               }}
             >
               <div className="flex items-center justify-center gap-1.5 px-2 py-1 hover:bg-slate-800/70 rounded transition-colors text-slate-100 font-bold">
@@ -2105,7 +2614,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSelectedDate(todayStr)}
+            onClick={() => navigateDate(todayStr)}
             className="h-8 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
           >
             Today
@@ -2122,11 +2631,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-semibold text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer"
                 aria-label="Calendar range"
               >
-                <span>
+                <span className="whitespace-nowrap">
                   {calendarRange === '1d'
                     ? 'Day'
                     : calendarRange === '3d'
                     ? '3 Days'
+                    : calendarRange === 'last_7d'
+                    ? 'Last 7 Days'
                     : 'Week'}
                 </span>
                 <ChevronDown
@@ -2151,6 +2662,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         ['1d', 'Day'],
                         ['3d', '3 Days'],
                         ['7d', 'Week'],
+                        ['last_7d', 'Last 7 Days'],
                       ] as [CalendarRangeMode, string][]
                     ).map(([mode, label]) => (
                       <button
@@ -2161,7 +2673,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           setCalendarRangeMenuOpen(false);
                         }}
                         className={cn(
-                          'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                          'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer',
                           calendarRange === mode
                             ? 'bg-indigo-600/15 ld-indigo font-bold'
                             : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
@@ -2234,10 +2746,26 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
           <span className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" aria-hidden="true" />
 
+          <button
+            type="button"
+            onClick={handleGoBack}
+            disabled={!previousSnapshot}
+            title={backButtonTitle}
+            aria-label={backButtonTitle}
+            className={cn(
+              'inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors shrink-0',
+              previousSnapshot
+                ? 'text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 cursor-pointer'
+                : 'text-slate-600 opacity-45 cursor-not-allowed'
+            )}
+          >
+            <ArrowLeft size={14} />
+          </button>
+
           <div className="inline-flex items-center gap-0.5 rounded-md bg-slate-950/60 border border-slate-800/90 p-0.5">
             <button
               type="button"
-              onClick={() => setSubView('calendar')}
+              onClick={() => navigateSubView('calendar')}
               className={cn(
                 'inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'calendar'
@@ -2251,7 +2779,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setSubView('entries')}
+              onClick={() => navigateSubView('entries')}
               className={cn(
                 'inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'entries'
@@ -2265,7 +2793,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setSubView('analytics')}
+              onClick={() => navigateSubView('analytics')}
               className={cn(
                 'inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'analytics'
@@ -2279,7 +2807,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setSubView('split')}
+              onClick={() => navigateSubView('split')}
               className={cn(
                 'hidden lg:inline-flex items-center justify-center w-7 h-6 rounded transition-colors cursor-pointer',
                 subView === 'split'
@@ -2319,7 +2847,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               >
                 <div className="w-[236px] rounded-xl border border-slate-700/80 bg-slate-900 shadow-2xl p-1.5 space-y-0.5">
                   <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Ledger Palette
+                    Color Style
                   </div>
                   {LEDGER_PALETTE_OPTIONS.map((opt) => {
                     const active = paletteMode === opt.id;
@@ -2402,11 +2930,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               selectedDate={selectedDate}
               timeSettings={state.timeSettings}
               quickCreateNonce={calendarQuickCreateNonce}
-              onSelectDayForList={(dayStr: string) => {
-                setSelectedDate(dayStr);
-                setSubView('entries');
-              }}
-              onViewReport={() => setSubView('analytics')}
+              restoreScrollRequest={calendarRestoreScroll}
+              onSelectDayForList={(dayStr: string) => navigateDateAndSubView(dayStr, 'entries')}
+              onViewReport={() => navigateSubView('analytics')}
               onPatchEntry={handlePatchEntry}
               onSaveBlockEdit={handleSaveCalendarBlockEdit}
               onSetEntryKind={handleSetEntryKind}
@@ -2422,7 +2948,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               onClickLiveEntry={(anchor: HTMLElement) => openLiveEntryControl(anchor)}
               onLocateEntryInList={(dayStr: string, entryId: string) => jumpToListEntry(dayStr, entryId)}
               onNavigateDate={(dir: -1 | 1) => handleShiftDate(dir)}
-              onJumpToday={() => setSelectedDate(todayStr)}
+              onJumpToday={() => navigateDate(todayStr)}
+              disableKeyboardDateNav={isDateNavBlocked}
             />
             </Suspense>
           </div>
@@ -3052,16 +3579,52 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           actionsRef={listRowActionsRef}
                         />
 
-                      {showInlineAnomalyRow && rowAnomaly && (
+                      {showInlineAnomalyRow && rowAnomaly && (() => {
+                        const prevColorKey = cat?.color ?? tag?.color ?? null;
+                        const nextEntry = nextVisibleRow?.entry;
+                        const nextCat = nextEntry?.categoryId ? catMap.get(nextEntry.categoryId) : undefined;
+                        const nextTag = nextEntry?.tagId ? tagMap.get(nextEntry.tagId) : undefined;
+                        const nextColorKey = nextCat?.color ?? nextTag?.color ?? null;
+                        const canMergeUp = !isLiveTimer && row.role === 'normal';
+                        const canMergeDown = Boolean(
+                          nextVisibleRow &&
+                            nextVisibleRow.role === 'normal' &&
+                            !isLiveTimerLedgerEntry(nextVisibleRow.entry)
+                        );
+                        const activeHoverDir =
+                          hoveredGapMerge?.rowKey === row.rowKey ? hoveredGapMerge.dir : null;
+                        const prevStyle = prevColorKey ? TAG_COLOR_STYLES[prevColorKey] : null;
+                        const nextStyle = nextColorKey ? TAG_COLOR_STYLES[nextColorKey] : null;
+                        const activeHex =
+                          activeHoverDir === 'up'
+                            ? prevStyle?.hex || '#94a3b8'
+                            : activeHoverDir === 'down'
+                              ? nextStyle?.hex || '#94a3b8'
+                              : null;
+                        const prevLabel =
+                          (entry.dungeonId ? dungeonNameMap.get(entry.dungeonId) : undefined) ||
+                          entry.event ||
+                          'previous entry';
+                        const nextLabel =
+                          (nextEntry?.dungeonId ? dungeonNameMap.get(nextEntry.dungeonId) : undefined) ||
+                          nextEntry?.event ||
+                          'next entry';
+
+                        return (
                         <div
                           className={cn(
-                            'px-4 flex items-stretch gap-2.5',
+                            'px-4 flex items-stretch gap-2.5 transition-colors duration-150',
                             !isSplit &&
                               'sm:px-6 lg:grid lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_108px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_108px] lg:gap-x-3',
                             rowAnomaly.kind === 'gap'
-                              ? 'bg-amber-500/[0.06]'
+                              ? !activeHex && 'bg-amber-500/[0.06]'
                               : 'bg-rose-500/[0.06]'
                           )}
+                          style={
+                            rowAnomaly.kind === 'gap' && activeHex
+                              ? { backgroundColor: `${activeHex}18` }
+                              : undefined
+                          }
                         >
                           {/* Col 0 */}
                           <div className={cn('w-5 shrink-0', !isSplit && 'lg:w-auto')} />
@@ -3114,6 +3677,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                     onChange={(e) => setFillingGapVal(e.target.value)}
                                     onKeyDown={(e) => {
                                       if (e.nativeEvent.isComposing) return;
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        if (fillingGapVal.trim()) {
+                                          handleFillGap(rowAnomaly, fillingGapVal);
+                                        }
+                                        return;
+                                      }
                                       if (e.key === 'Escape') {
                                         setFillingGapAfterId(null);
                                         setFillingGapVal('');
@@ -3160,27 +3730,83 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
+                                  <div className="flex items-center flex-wrap gap-1.5 shrink-0">
                                     <button
                                       type="button"
                                       onClick={() => {
                                         clearListCellEditing();
+                                        setHoveredGapMerge(null);
                                         setFillingGapAfterId(entry.id);
                                         setFillingGapVal('');
                                       }}
                                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 ld-amber text-[11px] font-bold transition-colors cursor-pointer"
+                                      title={`Log an activity for ${formatIsoToHHMM(rowAnomaly.gapStartIso)}–${formatIsoToHHMM(rowAnomaly.gapEndIso)}`}
                                     >
                                       <Plus size={11} />
                                       <span>Fill gap</span>
                                     </button>
-                                    {!isLiveTimer && row.role === 'normal' && (
+                                    {canMergeUp && (
                                       <button
                                         type="button"
                                         onClick={() => handleExtendPrevAcrossGap(rowAnomaly)}
-                                        className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-slate-100 text-[11px] font-semibold transition-colors cursor-pointer"
-                                        title={`Extend previous entry end time to ${formatIsoToHHMM(rowAnomaly.gapEndIso)}`}
+                                        onMouseEnter={() => setHoveredGapMerge({ rowKey: row.rowKey, dir: 'up' })}
+                                        onMouseLeave={() =>
+                                          setHoveredGapMerge((cur) =>
+                                            cur?.rowKey === row.rowKey && cur.dir === 'up' ? null : cur
+                                          )
+                                        }
+                                        style={
+                                          activeHoverDir === 'up'
+                                            ? {
+                                                backgroundColor: `${prevStyle?.hex || '#94a3b8'}22`,
+                                                borderColor: `${prevStyle?.hex || '#94a3b8'}88`,
+                                              }
+                                            : undefined
+                                        }
+                                        className={cn(
+                                          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer',
+                                          activeHoverDir === 'up'
+                                            ? prevStyle
+                                              ? prevStyle.text
+                                              : 'text-slate-100'
+                                            : 'bg-slate-900/80 border-slate-700/80 text-slate-300'
+                                        )}
+                                        title={`Merge up into "${prevLabel}" (extend end to ${formatIsoToHHMM(rowAnomaly.gapEndIso)})`}
                                       >
-                                        Extend prev
+                                        <ArrowUp size={11} />
+                                        <span>Merge up</span>
+                                      </button>
+                                    )}
+                                    {canMergeDown && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleExtendNextAcrossGap(rowAnomaly)}
+                                        onMouseEnter={() => setHoveredGapMerge({ rowKey: row.rowKey, dir: 'down' })}
+                                        onMouseLeave={() =>
+                                          setHoveredGapMerge((cur) =>
+                                            cur?.rowKey === row.rowKey && cur.dir === 'down' ? null : cur
+                                          )
+                                        }
+                                        style={
+                                          activeHoverDir === 'down'
+                                            ? {
+                                                backgroundColor: `${nextStyle?.hex || '#94a3b8'}22`,
+                                                borderColor: `${nextStyle?.hex || '#94a3b8'}88`,
+                                              }
+                                            : undefined
+                                        }
+                                        className={cn(
+                                          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer',
+                                          activeHoverDir === 'down'
+                                            ? nextStyle
+                                              ? nextStyle.text
+                                              : 'text-slate-100'
+                                            : 'bg-slate-900/80 border-slate-700/80 text-slate-300'
+                                        )}
+                                        title={`Merge down into "${nextLabel}" (move start to ${formatIsoToHHMM(rowAnomaly.gapStartIso)})`}
+                                      >
+                                        <ArrowDown size={11} />
+                                        <span>Merge down</span>
                                       </button>
                                     )}
                                   </div>
@@ -3227,7 +3853,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           {/* Col 8 */}
                           <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-1.5 border-b border-slate-800/45')} />
                         </div>
-                      )}
+                        );
+                      })()}
                       </React.Fragment>
                     );
                   })}
@@ -3634,7 +4261,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         if (!isSplit) return listViewContent;
 
         return (
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] gap-3 md:flex-1 md:min-h-0 md:overflow-y-auto xl:overflow-hidden custom-scrollbar items-stretch">
+          <div
+            data-ledger-scroll="split-outer"
+            className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] gap-3 md:flex-1 md:min-h-0 md:overflow-y-auto xl:overflow-hidden custom-scrollbar items-stretch"
+          >
             <div className="min-w-0 flex flex-col xl:min-h-0">
               <Suspense fallback={<div className="flex-1 rounded-xl bg-slate-900 border border-slate-800 min-h-[420px]" aria-hidden="true" />}>
                 <LedgerCalendarView
@@ -3651,8 +4281,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   splitMode
                   timeSettings={state.timeSettings}
                   quickCreateNonce={calendarQuickCreateNonce}
-                  onSelectDayForList={(dayStr: string) => setSelectedDate(dayStr)}
-                  onViewReport={() => setSubView('analytics')}
+                  restoreScrollRequest={calendarRestoreScroll}
+                  onSelectDayForList={(dayStr: string) => navigateDate(dayStr)}
+                  onViewReport={() => navigateSubView('analytics')}
                   onPatchEntry={handlePatchEntry}
                   onSaveBlockEdit={handleSaveCalendarBlockEdit}
                   onSetEntryKind={handleSetEntryKind}
@@ -3668,11 +4299,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   onClickLiveEntry={(anchor: HTMLElement) => openLiveEntryControl(anchor)}
                   onLocateEntryInList={(dayStr: string, entryId: string) => jumpToListEntry(dayStr, entryId)}
                   onNavigateDate={(dir: -1 | 1) => handleShiftDate(dir)}
-                  onJumpToday={() => setSelectedDate(todayStr)}
+                  onJumpToday={() => navigateDate(todayStr)}
+                  disableKeyboardDateNav={isDateNavBlocked}
                 />
               </Suspense>
             </div>
-            <div className="min-w-0 xl:min-h-0 xl:overflow-y-auto custom-scrollbar">
+            <div data-ledger-scroll="split-list" className="min-w-0 xl:min-h-0 xl:overflow-y-auto custom-scrollbar">
               {listViewContent}
             </div>
           </div>

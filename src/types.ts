@@ -501,6 +501,9 @@ export interface AppState {
   ledgerFavorites?: LedgerFavorite[];
   ledgerDefaultsSeeded?: boolean;
 
+  // Cross-device Realtime-synced UI preferences (per-key LWW)
+  syncedPrefs?: Record<string, { value: string; updatedAt: number; deleted?: boolean }>;
+
   // Record View Options
   statsViewOpts?: {
     showDailyBar?: boolean;

@@ -36,6 +36,12 @@ import { useGameState } from './hooks/useGameState';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useSupabaseRealtimeSync } from './hooks/useSupabaseRealtimeSync';
 import { saveDailyLocalBackup } from './utils/localBackupStore';
+import {
+  installSyncedPrefsBridge,
+  mergeSyncedPrefs,
+  seedMissingLocalPrefs,
+  applySyncedPrefsToLocalStorage,
+} from './lib/syncedPrefs';
 import { useAuth } from './hooks/useAuth';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
@@ -2119,6 +2125,61 @@ function App() {
   const hideHeader = isFullPageTab;
   const lockLedgerViewport = activeTab === 'ledger' && isLedgerViewportLocked;
   const lockJournalViewport = activeTab === 'journal';
+  const appHeaderRef = useRef<HTMLElement | null>(null);
+
+  // Mirror allowlisted UI preferences into AppState.syncedPrefs so Supabase
+  // Realtime Sync keeps them consistent across devices (per-key LWW).
+  useEffect(() => {
+    setState((prev) => {
+      const { next, changed } = seedMissingLocalPrefs(prev.syncedPrefs);
+      return changed ? { ...prev, syncedPrefs: next } : prev;
+    });
+    return installSyncedPrefsBridge((updates) => {
+      setState((prev) => {
+        const patch: Record<string, { value: string; updatedAt: number; deleted?: boolean }> = {};
+        for (const item of updates) {
+          patch[item.key] = {
+            value: item.value,
+            updatedAt: item.updatedAt,
+            ...(item.deleted ? { deleted: true } : {}),
+          };
+        }
+        return {
+          ...prev,
+          syncedPrefs: mergeSyncedPrefs(prev.syncedPrefs, patch),
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    });
+  }, [setState]);
+
+  useEffect(() => {
+    if (!state.syncedPrefs) return;
+    applySyncedPrefsToLocalStorage(state.syncedPrefs);
+  }, [state.syncedPrefs]);
+
+  // Publish the live global top bar height so sticky page Banners dock cleanly underneath it.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isFullscreenExplore || hideHeader) {
+      root.style.setProperty('--sd-topbar-h', '0px');
+      return;
+    }
+    const el = appHeaderRef.current;
+    if (!el) return;
+    const sync = () => {
+      const h = Math.max(0, Math.floor(el.getBoundingClientRect().height));
+      root.style.setProperty('--sd-topbar-h', `${h}px`);
+    };
+    sync();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', sync);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, [hideHeader, isFullscreenExplore]);
 
   const navItems = [
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
@@ -2471,7 +2532,7 @@ function App() {
     }
     if (restWasActiveRef.current) {
       restWasActiveRef.current = false;
-      useTimerStore.getState().clearSessionNotes({ keepGoal: true });
+      useTimerStore.getState().clearSessionNotes();
     }
     if (!isResting) restOutputSessionIdRef.current = null;
   }, [isResting]);
@@ -2775,8 +2836,10 @@ function App() {
       logLedgerPauseSegment(plan.pauseSpan.startMs, plan.pauseSpan.endMs, pauseLabel);
     }
     store.setRunStartTime(null);
-    store.clearSessionNotes({ keepGoal: true, keepOutput: enableRest });
+    store.clearSessionNotes(enableRest ? { keepOutput: true } : undefined);
+    store.setStudyNote('');
     store.setPauseReason('');
+    store.patchStopwatch({ event: '', pauseEvent: '' });
 
     if (enableRest) {
       restOutputSessionIdRef.current = committedId;
@@ -2829,7 +2892,8 @@ function App() {
           logLedgerPauseSegment(stopPlan.pauseSpan.startMs, stopPlan.pauseSpan.endMs, pauseLabel);
         }
       }
-      store.clearSessionNotes({ keepGoal: true });
+      store.clearSessionNotes();
+      store.setStudyNote('');
       store.setPauseReason('');
       store.setTimerMode('stopwatch');
       store.patchStopwatch({
@@ -2903,7 +2967,9 @@ function App() {
       });
       if (!options?.keepNotes) {
         const restWillStart = Boolean(enableRest && restDuration > 0);
-        store.clearSessionNotes({ keepGoal: true, keepOutput: restWillStart });
+        store.clearSessionNotes(restWillStart ? { keepOutput: true } : undefined);
+        store.setStudyNote('');
+        store.patchStopwatch({ event: '', pauseEvent: '' });
       }
       store.setPauseReason('');
     },
@@ -3309,10 +3375,15 @@ function App() {
     setIsRestOvertime(false);
     setRestOvertimeStartMs(null);
     setDuration(focusDuration);
-    useTimerStore.getState().setTimeLeft(focusDuration * 60);
-    useTimerStore.getState().setRemainingMs(null);
-    useTimerStore.getState().setRunStartTime(null);
-    useTimerStore.getState().setPausedAt(null);
+    const store = useTimerStore.getState();
+    store.setTimeLeft(focusDuration * 60);
+    store.setRemainingMs(null);
+    store.setRunStartTime(null);
+    store.setPausedAt(null);
+    store.clearSessionNotes();
+    store.setStudyNote('');
+    store.setPauseReason('');
+    store.patchStopwatch({ event: '', pauseEvent: '' });
     setLoopCount(0);
   }, [focusDuration]);
 
@@ -3351,11 +3422,14 @@ function App() {
       isPaused: false,
       segmentStartMs: null,
       pauseStartMs: null,
+      event: '',
       pauseEvent: '',
       accumulatedSec: 0,
       accumulatedMs: 0,
       uncommittedMs: 0,
     });
+    store.clearSessionNotes();
+    store.setStudyNote('');
     store.setPauseReason('');
     store.setRunStartTime(null);
     store._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
@@ -3408,11 +3482,14 @@ function App() {
         isPaused: false,
         segmentStartMs: null,
         pauseStartMs: null,
+        event: '',
         pauseEvent: '',
         accumulatedSec: 0,
         accumulatedMs: 0,
         uncommittedMs: 0,
       });
+      store.clearSessionNotes();
+      store.setStudyNote('');
       store.setRunStartTime(null);
     }
   }, [focusDuration, isLooping, loopTarget, loopCount]);
@@ -3766,7 +3843,9 @@ function App() {
         } else {
           store._setDistractions({ internal: 0, external: 0, unavoidable: 0 });
         }
-        store.clearSessionNotes({ keepGoal: true });
+        store.clearSessionNotes();
+        store.setStudyNote('');
+        store.patchStopwatch({ event: '', pauseEvent: '' });
       } else {
         if (plan.focusSpan) {
           const settlementDate = getSettlementDay(
@@ -3807,7 +3886,9 @@ function App() {
           }
         }
         resetTimerPip();
-        store.clearSessionNotes({ keepGoal: true });
+        store.clearSessionNotes();
+        store.setStudyNote('');
+        store.patchStopwatch({ event: '', pauseEvent: '' });
       }
 
       if (plan.tailSpan) {
@@ -3853,7 +3934,9 @@ function App() {
     } else {
       resetTimerPip();
     }
-    store.clearSessionNotes({ keepGoal: true });
+    store.clearSessionNotes();
+    store.setStudyNote('');
+    store.patchStopwatch({ event: '', pauseEvent: '' });
   }, [longTimerPausePrompt, handleResetStopwatch, resetTimerPip]);
 
   const handleCreateTag = useCallback(
@@ -4103,7 +4186,10 @@ function App() {
         hideSidebar ? "m-0 p-0" : (isSidebarCollapsed ? "md:ml-20" : "md:ml-64")
       )}>
         {!isFullscreenExplore && !hideHeader && (
-          <header className="sticky top-0 z-40 shrink-0 bg-slate-950 border-b border-slate-800/90 px-[var(--sd-page-px)] py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3">
+          <header
+            ref={appHeaderRef}
+            className="sticky top-0 z-40 shrink-0 bg-slate-950 border-b border-slate-800/90 px-[var(--sd-page-px)] py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 sm:gap-3"
+          >
           {/* Left Group: Workstation Check-In + Global Toggl-Style Timer Bar */}
           <div className="flex items-center gap-1 flex-1 min-w-0">
             <div className="shrink-0">
