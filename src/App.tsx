@@ -56,6 +56,7 @@ import {
 } from './components/common/DatePicker';
 import { SplashScreen } from './components/common/SplashScreen';
 import { UpdateChecker } from './components/common/UpdateChecker';
+import { fetchLatestVersionManifest, triggerServiceWorkerPrefetch } from './lib/pwaUpdateClient';
 import { APP_VERSION } from './version';
 import { useHistoryRoute } from './hooks/useHistoryRoute';
 import { createPreloadedComponent } from './lib/preloaded';
@@ -224,6 +225,21 @@ function App() {
   // Flips once the start-of-day gate has waited long enough for the silent
   // startup check. A refused or hanging request must not hold the page back.
   const [startOfDaySyncWaitElapsed, setStartOfDaySyncWaitElapsed] = useState(false);
+  const [updateGate, setUpdateGate] = useState<{ initialCheckDone: boolean; isBlocking: boolean }>({
+    initialCheckDone: false,
+    isBlocking: false,
+  });
+  const [updateWaitElapsed, setUpdateWaitElapsed] = useState(false);
+  const handleUpdateStatusChange = useCallback(
+    (status: { initialCheckDone: boolean; isBlocking: boolean }) => {
+      setUpdateGate((prev) =>
+        prev.initialCheckDone === status.initialCheckDone && prev.isBlocking === status.isBlocking
+          ? prev
+          : status
+      );
+    },
+    []
+  );
   const [activeTab, setActiveTab] = useHistoryRoute(
     ['dashboard', 'agenda', 'journal', 'explore', 'ledger', 'dungeons', 'shop', 'stats', 'settings', 'vault', 'start-of-day', 'end-of-day'],
     'dashboard'
@@ -483,6 +499,25 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     return localStorage.getItem('sidebar_collapsed') === 'true';
   });
+  const [isCheckingVersionUpdate, setIsCheckingVersionUpdate] = useState(false);
+
+  const handleVersionClick = useCallback(async () => {
+    if (isCheckingVersionUpdate) return;
+    setIsCheckingVersionUpdate(true);
+    try {
+      const result = await fetchLatestVersionManifest();
+      if (result.status === 'available') {
+        triggerServiceWorkerPrefetch();
+        window.dispatchEvent(new CustomEvent('sd:show-update-modal', { detail: result.manifest }));
+      } else {
+        prefetchView('settings');
+        setActiveTab('settings');
+        setActiveSettingsSection('about');
+      }
+    } finally {
+      setIsCheckingVersionUpdate(false);
+    }
+  }, [isCheckingVersionUpdate]);
 
   useEffect(() => {
     localStorage.setItem('sidebar_collapsed', isSidebarCollapsed.toString());
@@ -1177,15 +1212,64 @@ function App() {
   const archivePromptOfferedRef = React.useRef(false);
 
   useEffect(() => {
+    if (!appReady || updateGate.initialCheckDone) return;
+    const timer = window.setTimeout(() => setUpdateWaitElapsed(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [appReady, updateGate.initialCheckDone]);
+
+  useEffect(() => {
     if (!appReady || isInitialSyncCheckDone) return;
     const timer = setTimeout(() => setStartOfDaySyncWaitElapsed(true), START_OF_DAY_SYNC_WAIT_MS);
     return () => clearTimeout(timer);
   }, [appReady, isInitialSyncCheckDone]);
 
+  // Strict startup popup priority:
+  // 1. SplashScreen (!appReady)
+  // 2. UpdateChecker (blocks until check finishes & modal dismissed)
+  // 3. Account sync & sync conflict/messages (must finish initial pull before reminders/day prompts)
+  // 4. Timer reminders (workstation timeout, long-timer pause, location check-in)
+  // 5. Start of the Day / End of the Day auto-prompts
+  const hasAccountSyncConfigured = Boolean(
+    state.account?.token ||
+      state.secretCode ||
+      state.syncProvider === 'WebDAV' ||
+      state.syncProvider === 'Google Drive'
+  );
+  const isRealtimeInitialPullPending = Boolean(
+    realtimeSync.configured &&
+      state.account?.token &&
+      state.account?.userId &&
+      !realtimeSync.initialPullDone &&
+      !startOfDaySyncWaitElapsed
+  );
+  const isCloudInitialCheckPending = Boolean(
+    hasAccountSyncConfigured &&
+      !realtimeSync.isActive &&
+      !isInitialSyncCheckDone &&
+      !startOfDaySyncWaitElapsed
+  );
+  const isAccountSyncPending = isRealtimeInitialPullPending || isCloudInitialCheckPending;
+  const isSyncModalOpen = Boolean(
+    showCloudSync ||
+      showLegacyCloudModal ||
+      syncCheckResult
+  );
+  const canShowAccountSync =
+    appReady && (updateGate.initialCheckDone || updateWaitElapsed) && !updateGate.isBlocking;
+  const canShowTimerReminders =
+    canShowAccountSync && !isAccountSyncPending && !isSyncModalOpen;
+  const hasActiveTimerReminder = Boolean(
+    workstationTimeoutInfo || longTimerPausePrompt || showLocationCheckInPrompt
+  );
+  const canAutoShowDayPrompt = canShowTimerReminders && !hasActiveTimerReminder;
+
   // Auto show start of day modal
   useEffect(() => {
     if (!appReady) return;
     if (!state.enableStartOfDayPrompt) return;
+    if (!canShowAccountSync) return;
+    if (isAccountSyncPending) return;
+    if (isSyncModalOpen) return;
 
     let now = new Date();
     if (state.timezone) {
@@ -1199,25 +1283,8 @@ function App() {
     if (!dueToday) return;
 
     // Archive comparison comes first: if this device has changes the cloud has
-    // not seen, let the user reconcile before the day starts.
-    const syncConfigured =
-      !!state.account?.token ||
-      !!state.secretCode ||
-      state.syncProvider === 'WebDAV' ||
-      state.syncProvider === 'Google Drive';
-
-    if (syncConfigured) {
-      // Wait for the silent startup check so any real cross-device conflict can
-      // surface first instead of racing Start of the Day.
-      if (!isInitialSyncCheckDone && !startOfDaySyncWaitElapsed) return;
-
-      // If checkCloudSync detected a real conflict (SyncDiffModal is open), hold
-      // off on Start of the Day until the user resolves it.
-      if (syncCheckResult) return;
-
-      // Only open ScholarPassportModal when auto-sync is explicitly 'manual'.
-      // In 'debounce' or 'interval' mode, morning daily/routine settlements mark
-      // hasUnsyncedChanges = true immediately and upload silently in the background.
+    // not seen, let the user reconcile before timer reminders or the day starts.
+    if (hasAccountSyncConfigured) {
       if (autoSyncMode === 'manual' && hasUnsyncedChanges && !archivePromptOfferedRef.current) {
         if (localStorage.getItem(ARCHIVE_PROMPT_DAY_KEY) !== todayStr) {
           archivePromptOfferedRef.current = true;
@@ -1228,6 +1295,9 @@ function App() {
       }
     }
 
+    // Hold Start of the Day until any active timer reminder is dismissed.
+    if (!canAutoShowDayPrompt) return;
+
     openStartOfDayPage();
   }, [
     openStartOfDayPage,
@@ -1236,15 +1306,13 @@ function App() {
     state.timezone,
     state.timeSettings,
     appReady,
-    state.account?.token,
-    state.secretCode,
-    state.syncProvider,
+    hasAccountSyncConfigured,
     autoSyncMode,
     hasUnsyncedChanges,
-    isInitialSyncCheckDone,
-    startOfDaySyncWaitElapsed,
-    syncCheckResult,
-    showCloudSync,
+    canShowAccountSync,
+    isAccountSyncPending,
+    isSyncModalOpen,
+    canAutoShowDayPrompt,
   ]);
 
   React.useEffect(() => {
@@ -2050,6 +2118,7 @@ function App() {
   // timer, streaks) — it is noise there. Explore keeps its header.
   const hideHeader = isFullPageTab || activeTab === 'journal';
   const lockLedgerViewport = activeTab === 'ledger' && isLedgerViewportLocked;
+  const lockJournalViewport = activeTab === 'journal';
 
   const navItems = [
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
@@ -2174,10 +2243,7 @@ function App() {
 
   const handleSplashComplete = useCallback(() => {
     setAppReady(true);
-    if (shouldShowStartOfDayOnStartup) {
-      openStartOfDayPage();
-    }
-  }, [shouldShowStartOfDayOnStartup, openStartOfDayPage]);
+  }, []);
 
   const pipTimerMode = useTimerStore((s) => s.timerMode);
   const pipStopwatchExpeditionId = useTimerStore((s) => s.stopwatch.expeditionId);
@@ -3915,9 +3981,12 @@ function App() {
         pipWindow.document.body
       )}
 
-      <UpdateChecker />
+      <UpdateChecker
+        canShow={appReady}
+        onStatusChange={handleUpdateStatusChange}
+      />
 
-      {autoPullNotice && (
+      {autoPullNotice && canShowAccountSync && (
         <div
           role="status"
           aria-live="polite"
@@ -3991,15 +4060,12 @@ function App() {
         <div className={cn("pb-2.5", isSidebarCollapsed ? "flex justify-center" : "px-7")}>
           <button
             type="button"
-            onClick={() => {
-              prefetchView('settings');
-              setActiveTab('settings');
-              setActiveSettingsSection('about');
-            }}
-            className="text-[11px] font-sans font-medium tabular-nums tracking-wide text-slate-500/75 hover:text-slate-300 transition-colors cursor-pointer select-none leading-none"
-            title={`Scholar's Dungeon ${APP_VERSION} — View release notes`}
+            disabled={isCheckingVersionUpdate}
+            onClick={handleVersionClick}
+            className="text-[11px] font-sans font-medium tabular-nums tracking-wide text-slate-500/75 hover:text-slate-300 transition-colors cursor-pointer select-none leading-none disabled:opacity-60 disabled:cursor-wait"
+            title={`Scholar's Dungeon ${APP_VERSION} — Click to check for updates`}
           >
-            {APP_VERSION}
+            {isCheckingVersionUpdate ? 'Checking...' : APP_VERSION}
           </button>
         </div>
 
@@ -4033,6 +4099,7 @@ function App() {
       <main className={cn(
         "min-h-[100dvh] flex flex-col md:pb-0",
         lockLedgerViewport && "md:h-[100dvh] md:overflow-hidden",
+        lockJournalViewport && "h-[100dvh] overflow-hidden",
         hideSidebar ? "m-0 p-0" : (isSidebarCollapsed ? "md:ml-20" : "md:ml-64")
       )}>
         {!isFullscreenExplore && !hideHeader && (
@@ -4044,7 +4111,7 @@ function App() {
                 state={state}
                 setState={setState}
                 syncToCloud={syncToCloud}
-                promptOpen={showLocationCheckInPrompt}
+                promptOpen={showLocationCheckInPrompt && canShowTimerReminders}
                 onDismissPrompt={() => setShowLocationCheckInPrompt(false)}
                 isTimerRunning={(isTimerActive || (isStopwatchRunning && !isStopwatchPaused)) && !isResting}
                 onLocationChanged={handleSyncDungeonLocationChange}
@@ -4294,7 +4361,7 @@ function App() {
         )}
 
         <div className={cn("relative mx-auto w-full flex-grow flex flex-col min-h-0 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]", activeTab === 'ledger' ? "max-w-none" : "max-w-[1600px]", isFullscreenExplore ? "h-[100dvh] justify-center"
-          : isFullPageTab ? "h-[100dvh] pb-0 md:pb-0"
+          : (isFullPageTab || lockJournalViewport) ? "h-[100dvh] overflow-hidden pb-0 md:pb-0"
           : lockLedgerViewport ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-0"
           : "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-8")}>
           <ErrorBoundary key={activeTab} label="This page" onReset={() => setActiveTab('dashboard')}>
@@ -4794,7 +4861,7 @@ function App() {
       <Suspense fallback={null}>
       {/* Scholar Passport Modal (Primary Unified Account & Cloud Sync UI) */}
       <AnimatePresence>
-        {(showCloudSync || (!!syncCheckResult && !showLegacyCloudModal && state.syncProvider !== 'Google Drive' && state.syncProvider !== 'WebDAV')) && (
+        {canShowAccountSync && (showCloudSync || (!!syncCheckResult && !showLegacyCloudModal && state.syncProvider !== 'Google Drive' && state.syncProvider !== 'WebDAV')) && (
           <ScholarPassportModal
             isOpen={true}
             onClose={() => {
@@ -4828,7 +4895,7 @@ function App() {
       </AnimatePresence>
 
       {/* Legacy Cloud Sync Modal (Google Drive, WebDAV, or raw legacy Secret Code fallback) */}
-      {(showLegacyCloudModal || ((!!syncCheckResult || !!syncError) && (state.syncProvider === 'Google Drive' || state.syncProvider === 'WebDAV'))) && createPortal(
+      {canShowAccountSync && (showLegacyCloudModal || ((!!syncCheckResult || !!syncError) && (state.syncProvider === 'Google Drive' || state.syncProvider === 'WebDAV'))) && createPortal(
         <AnimatePresence>
           <CloudSyncModal
             isOpen={true}
@@ -4917,7 +4984,7 @@ function App() {
       )}
 
       {/* Workstation Auto-Cutoff Timeout Prompt Modal */}
-      {!!workstationTimeoutInfo && (
+      {!!workstationTimeoutInfo && canShowTimerReminders && (
       <WorkstationTimeoutModal 
         isOpen={!!workstationTimeoutInfo}
         info={workstationTimeoutInfo}
@@ -4940,7 +5007,7 @@ function App() {
       />
       )}
 
-      {longTimerPausePrompt && (
+      {longTimerPausePrompt && canShowTimerReminders && (
         <Suspense fallback={null}>
           <LongTimerPauseModal
             mode={longTimerPausePrompt.mode}

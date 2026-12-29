@@ -3,8 +3,7 @@ import { rafThrottle } from '../../lib/timing';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { RewardCard, ShopItem, GachaPool } from '../../types';
-import { X, ChevronRight, Sparkles, Trophy, Timer as TimerIcon, Package, AlertTriangle, Scroll, Settings as SettingsIcon, ShoppingBag, Database, Target, User, Layers, Cloud, Wrench, Ticket, ArrowLeft, Search } from 'lucide-react';
-import { APP_VERSION, LAST_UPDATE_DATE } from '../../version';
+import { X, ChevronRight, Sparkles, Trophy, Timer as TimerIcon, Package, AlertTriangle, Scroll, Settings as SettingsIcon, ShoppingBag, Database, Target, Layers, Cloud, Wrench, Ticket, ArrowLeft, Search } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { SettingsNav, type SettingsNavGroup } from './SettingsNav';
 import { SETTINGS_SEARCH_INDEX } from './SettingsSearchIndex';
@@ -42,6 +41,9 @@ const CloudSettingsSection = React.lazy(() =>
 );
 const VaultView = React.lazy(() =>
   import('../vault/VaultView').then((m) => ({ default: m.VaultView }))
+);
+const AboutSection = React.lazy(() =>
+  import('./AboutSection').then((m) => ({ default: m.AboutSection }))
 );
 
 /** Nav grouping — five buckets, in the order the rail shows them. */
@@ -692,83 +694,7 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
                   onClearExpeditionCoinRewards={onClearExpeditionCoinRewards}
                 />
               )}
-              {effectiveTab === 'about' && (
-                <div className="space-y-8 py-4">
-                  <div className="flex flex-col items-center text-center space-y-4">
-                    <div className="w-20 h-20 bg-indigo-600 rounded-xl flex items-center justify-center shadow-2xl shadow-indigo-600/20">
-                      <SettingsIcon size={40} className="text-white-pure" />
-                    </div>
-                    <div>
-                      <h3 className="text-3xl font-black text-white tracking-tight">Scholar's Dungeon</h3>
-                      <div className="flex flex-col items-center gap-1 mt-2">
-                        <span className="px-3 py-1 bg-indigo-500/20 text-indigo-400 rounded-full font-bold tracking-widest uppercase text-xs border border-indigo-500/30">
-                          Version {APP_VERSION}
-                        </span>
-                        <span className="text-slate-500 text-xs font-medium">
-                          Updated: {LAST_UPDATE_DATE}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                    <div className="bg-slate-800/30 p-8 rounded-xl border border-slate-700/50 space-y-4">
-                      <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
-                        <Scroll size={20} />
-                        <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Project Info</h4>
-                      </div>
-                      <p className="text-slate-400 leading-relaxed">
-                        Scholar's Dungeon is a gamified learning system designed to turn study sessions into an immersive Roguelike adventure. 
-                        By combining the Pomodoro technique with RPG progression, it helps students and lifelong learners maintain focus and motivation.
-                      </p>
-                    </div>
-
-                    <div className="bg-slate-800/30 p-8 rounded-xl border border-slate-700/50 space-y-6">
-                      <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
-                        <User size={20} />
-                        <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Author & Links</h4>
-                      </div>
-                      
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-slate-500 text-sm font-bold uppercase tracking-wider leading-none">Author</span>
-                          <span className="text-white font-bold leading-none">Karakn</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-slate-500 text-sm font-bold uppercase tracking-wider leading-none">Email</span>
-                          <a href="mailto:pankechill@outlool.com" className="text-indigo-400 hover:text-indigo-300 transition-colors font-mono text-sm leading-none">pankechill@outlool.com</a>
-                        </div>
-                        <div className="pt-4 space-y-3">
-                          <a 
-                            href="https://github.com/pancakechillover/ScholarDungeon" 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="flex items-center justify-between gap-3 p-3 bg-slate-900 rounded-xl border border-slate-700 hover:border-indigo-500 transition-all group"
-                          >
-                            <span className="text-slate-300 text-sm font-bold leading-none">GitHub Repository</span>
-                            <ChevronRight size={16} className="text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" />
-                          </a>
-                          <a 
-                            href="https://github.com/pancakechillover/ScholarDungeon/blob/main/README.md" 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="flex items-center justify-between gap-3 p-3 bg-slate-900 rounded-xl border border-slate-700 hover:border-indigo-500 transition-all group"
-                          >
-                            <span className="text-slate-300 text-sm font-bold leading-none">Documentation (README)</span>
-                            <ChevronRight size={16} className="text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" />
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-center pt-4">
-                    <p className="text-slate-500 text-[10px] uppercase tracking-[0.3em] font-bold">
-                      Built with Passion for Learning & Gaming
-                    </p>
-                  </div>
-                </div>
-              )}
+              {effectiveTab === 'about' && <AboutSection />}
             </div>
             </Suspense>
           </div>

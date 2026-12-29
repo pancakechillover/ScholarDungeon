@@ -1,21 +1,17 @@
 {
-  "version": "v2.0.33",
+  "version": "v2.0.37",
   "date": "2026-12-29",
   "latestRelease": {
-    "version": "v2.0.33",
+    "version": "v2.0.37",
     "date": "2026-12-29",
-    "time": "15:09:00",
-    "title": "Version 2.0.33 - Neighbor-First Block Snap & Smaller Gap Fill",
+    "time": "15:42:00",
+    "title": "Version 2.0.37 - Sidebar Version Check for Updates",
     "items": [
       {
         "category": "UX",
-        "description": "New block creation (drag-create and double-click) now snaps magnetically to adjacent block edges before falling back to the time grid."
-      },
-      {
-        "category": "UX",
-        "description": "Lowered Calendar Fill Gap threshold to 1 minute so short gaps show a clickable floating chip even at default zoom."
+        "description": "Clicking the sidebar version label now checks for updates first, opening the update modal if available or jumping to About if up to date."
       }
     ]
   },
-  "timestamp": 1798527937433
+  "timestamp": 1798530171281
 }

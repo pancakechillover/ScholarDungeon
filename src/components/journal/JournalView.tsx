@@ -627,19 +627,19 @@ export const JournalView: React.FC<JournalViewProps> = ({
         </div>
 
         {/* Main Workspace Body — matches Start/End of the Day spacing while preserving the Tome spread */}
-        <div className="sd-page-pad pb-6 lg:pb-8 overflow-y-auto flex-grow custom-scrollbar flex flex-col">
-          <div className="w-full max-w-7xl mx-auto flex-1 flex flex-col">
+        <div className="sd-page-pad pb-4 lg:pb-5 overflow-y-auto lg:overflow-hidden flex-1 min-h-0 custom-scrollbar flex flex-col">
+          <div className="w-full max-w-7xl mx-auto flex-1 min-h-0 flex flex-col">
             {/* ========================================================================= */}
             {/* PATCHOULI / OPEN TOME SPREAD (摊开的学者日记圣典)                          */}
             {/* ========================================================================= */}
-            <div className="relative pr-0 md:pr-12 flex-1 flex flex-col">
+            <div className="relative pr-0 md:pr-12 flex-1 min-h-0 flex flex-col">
               {/* Tome Main Container */}
-              <div className="relative flex-1 flex flex-col rounded-xl bg-gradient-to-b from-slate-900 via-slate-950/90 to-slate-950 p-2 sm:p-3.5 md:p-5 border border-slate-800/90 shadow-2xl overflow-visible">
+              <div className="relative flex-1 min-h-0 flex flex-col rounded-xl bg-gradient-to-b from-slate-900 via-slate-950/90 to-slate-950 p-2 sm:p-3.5 md:p-5 border border-slate-800/90 shadow-2xl overflow-visible">
                 {/* Decorative Leather Tome Outer Binding Header Ornaments */}
                 <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-indigo-500/30 to-transparent" />
 
                 {/* Book Spread Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 relative flex-1 min-h-[540px] rounded-xl bg-slate-950/60 border border-slate-800/80 overflow-hidden">
+                <div className="grid grid-cols-1 lg:grid-cols-2 relative flex-1 min-h-[540px] lg:min-h-0 rounded-xl bg-slate-950/60 border border-slate-800/80 overflow-hidden">
                   {/* Central Book Spine Crease & Stitching (Desktop Only, Stationary) */}
                   <div className="hidden lg:block absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-8 pointer-events-none z-20">
                     <div className="w-full h-full bg-gradient-to-r from-black/40 via-slate-950/90 to-black/40 opacity-90" />
@@ -652,7 +652,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                   {/* LEFT PAGE CONTAINER: LOG & SNAPSHOT                                    */}
                   {/* (Turns around central spine right-edge when flipping backward)         */}
                   {/* --------------------------------------------------------------------- */}
-                  <div className="relative [perspective:1400px] border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-slate-900/30 overflow-hidden flex flex-col">
+                  <div className="relative [perspective:1400px] border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-slate-900/30 overflow-hidden flex flex-col min-h-0">
                     <AnimatePresence mode="wait" initial={false}>
                       <motion.div
                         key={`left-${selectedDateStr}`}
@@ -677,7 +677,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                           ease: [0.22, 1, 0.36, 1]
                         }}
                         style={{ transformStyle: 'preserve-3d' }}
-                        className="p-4 sm:p-6 lg:pr-9 flex flex-col justify-between space-y-4 relative flex-1 h-full will-change-transform"
+                        className="p-4 sm:p-6 lg:pr-9 flex flex-col justify-between space-y-4 relative flex-1 min-h-0 h-full overflow-y-auto custom-scrollbar will-change-transform"
                       >
                         {/* Dynamic Paper Page Turn Lighting Shimmer along Spine */}
                         {pageFlipDirection === 'left' && (
@@ -846,7 +846,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                   {/* RIGHT PAGE CONTAINER: REFLECTION WORKSPACE                            */}
                   {/* (Turns around central spine left-edge when flipping forward)          */}
                   {/* --------------------------------------------------------------------- */}
-                  <div className="relative [perspective:1400px] bg-slate-900/20 overflow-hidden flex flex-col">
+                  <div className="relative [perspective:1400px] bg-slate-900/20 overflow-hidden flex flex-col min-h-0">
                     <AnimatePresence mode="wait" initial={false}>
                       <motion.div
                         key={`right-${selectedDateStr}`}
@@ -871,7 +871,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                           ease: [0.22, 1, 0.36, 1]
                         }}
                         style={{ transformStyle: 'preserve-3d' }}
-                        className="p-4 sm:p-6 lg:pl-9 flex flex-col justify-between space-y-4 relative flex-1 h-full will-change-transform"
+                        className="p-4 sm:p-6 lg:pl-9 flex flex-col justify-between space-y-4 relative flex-1 min-h-0 h-full will-change-transform"
                       >
                         {/* Dynamic Paper Page Turn Lighting Shimmer along Spine */}
                         {pageFlipDirection === 'right' && (
@@ -885,7 +885,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                         )}
 
                         {/* Daily Reflection Card (Styled like Start/End of the Day) */}
-                        <div className="bg-slate-800/20 rounded-xl p-4 sm:p-5 border border-slate-700/30 space-y-3 flex flex-col flex-1">
+                        <div className="bg-slate-800/20 rounded-xl p-4 sm:p-5 border border-slate-700/30 space-y-3 flex flex-col flex-1 min-h-0">
                           <div className="flex items-center justify-between pb-2.5 border-b border-slate-700/40 gap-2.5 min-w-0">
                             {/* Left: Icon + Editable Title */}
                             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -933,7 +933,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
                             value={reflection}
                             onChange={handleReflectionChange}
                             placeholder={`Write your reflection for ${format(selectedDate, 'MMM do')}...`}
-                            className="h-[calc(100dvh-23.5rem)] min-h-[340px]"
+                            className="flex-1 min-h-[300px] lg:min-h-0"
                           />
                         </div>
 

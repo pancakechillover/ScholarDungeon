@@ -56,6 +56,8 @@ export interface SupabaseRealtimeStatus {
   mode: RealtimeSyncMode;
   isActive: boolean;
   isMigrating: boolean;
+  /** True once the initial connect/pull attempt finishes (or when disabled). */
+  initialPullDone: boolean;
   queuedCount: number;
   lastRealtimeAt: string | null;
   lastError: string | null;
@@ -179,6 +181,7 @@ export function useSupabaseRealtimeSync(params: {
 
   const [mode, setMode] = useState<RealtimeSyncMode>('disabled');
   const [isMigrating, setIsMigrating] = useState(false);
+  const [initialPullDone, setInitialPullDone] = useState(false);
   const [queuedCount, setQueuedCount] = useState(0);
   const [lastRealtimeAt, setLastRealtimeAt] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -698,6 +701,7 @@ export function useSupabaseRealtimeSync(params: {
       clearCachedSupabaseJwt();
       setMode('disabled');
       setLastError(null);
+      setInitialPullDone(true);
       return;
     }
 
@@ -709,6 +713,7 @@ export function useSupabaseRealtimeSync(params: {
 
     if (tokenRes.kind === 'disabled') {
       setMode('disabled');
+      setInitialPullDone(true);
       return;
     }
     if (tokenRes.kind === 'error') {
@@ -718,6 +723,7 @@ export function useSupabaseRealtimeSync(params: {
         setMode('error');
         setLastError(tokenRes.message);
       }
+      setInitialPullDone(true);
       return;
     }
 
@@ -748,6 +754,7 @@ export function useSupabaseRealtimeSync(params: {
         } catch {}
         setMode('needs_migration');
         await updateQueuedCount();
+        setInitialPullDone(true);
         return;
       }
 
@@ -789,6 +796,7 @@ export function useSupabaseRealtimeSync(params: {
       if (nonce !== connectNonceRef.current) return;
       subscribeChannel(client, userId);
       await updateQueuedCount();
+      setInitialPullDone(true);
     } catch (err: any) {
       if (nonce !== connectNonceRef.current) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -797,10 +805,12 @@ export function useSupabaseRealtimeSync(params: {
         setMode('error');
         setLastError(err?.message || 'Failed to connect to Supabase Realtime.');
       }
+      setInitialPullDone(true);
     }
   }, [envConfig, sessionToken, userId, teardownChannel, flushOutbox, runTablePull, subscribeChannel, updateQueuedCount]);
 
   useEffect(() => {
+    setInitialPullDone(false);
     void connect();
     return () => {
       connectNonceRef.current++;
@@ -1058,6 +1068,7 @@ export function useSupabaseRealtimeSync(params: {
     mode,
     isActive: mode === 'live' || mode === 'offline' || mode === 'connecting',
     isMigrating,
+    initialPullDone,
     queuedCount,
     lastRealtimeAt,
     lastError,

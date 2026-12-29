@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.0.33';
+export const APP_VERSION = 'v2.0.37';
 export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '15:09:00';
+export const LAST_UPDATE_TIME = '15:42:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,45 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.0.37',
+    date: '2026-12-29',
+    time: '15:42:00',
+    title: 'Version 2.0.37 - Sidebar Version Check for Updates',
+    items: [
+      { category: 'UX', description: 'Clicking the sidebar version label now checks for updates first, opening the update modal if available or jumping to About if up to date.' }
+    ]
+  },
+  {
+    version: 'v2.0.36',
+    date: '2026-12-29',
+    time: '15:39:00',
+    title: 'Version 2.0.36 - Lock Journal Viewport Height',
+    items: [
+      { category: 'UI', description: 'Locked the Journal page shell to 100dvh with no outer page scroll, matching full-page workspace views.' },
+      { category: 'UX', description: 'Switched the desktop Markdown editor to flex-1 min-h-0 so long entries scroll internally without overflowing.' }
+    ]
+  },
+  {
+    version: 'v2.0.35',
+    date: '2026-12-29',
+    time: '15:35:00',
+    title: 'Version 2.0.35 - Redesigned About Page & Manual Update Check',
+    items: [
+      { category: 'Feature', description: 'Added manual Check for Updates and one-click Refresh to Update on the About Scholar\'s Dungeon page.' },
+      { category: 'UI', description: 'Compact About layout with AppIcon hero, expandable Recent Changes log, and shared update helpers.' }
+    ]
+  },
+  {
+    version: 'v2.0.34',
+    date: '2026-12-29',
+    time: '15:21:00',
+    title: 'Version 2.0.34 - Strict Startup Modal Priority Queue',
+    items: [
+      { category: 'Bug Fix', description: 'Enforced startup priority: Splash > Update > Account Sync/Messages > Timer Reminders > Start/End of Day.' },
+      { category: 'Sync', description: 'Exposed initialPullDone from Realtime Sync and blocked timer reminders and Start of Day until initial sync pull completes.' }
+    ]
+  },
   {
     version: 'v2.0.33',
     date: '2026-12-29',
