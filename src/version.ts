@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.1.3';
+export const APP_VERSION = 'v2.1.4';
 export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '18:09:00';
+export const LAST_UPDATE_TIME = '18:18:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,15 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.1.4',
+    date: '2026-12-29',
+    time: '18:18:00',
+    title: 'Version 2.1.4 - Preserve Top Bar Input on Expedition Switch',
+    items: [
+      { category: 'Bug Fix', description: 'Preserved typed top bar input text when switching between an active expedition and Misc / No Expedition.' }
+    ]
+  },
   {
     version: 'v2.1.3',
     date: '2026-12-29',

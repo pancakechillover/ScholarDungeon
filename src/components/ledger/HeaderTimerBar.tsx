@@ -266,18 +266,59 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     switchMode(isCountdown ? 'stopwatch' : 'countdown');
   };
 
+  const hasExpedition = Boolean(boundId);
+  const manualActivityName = isCountdown
+    ? studyNote || stopwatch.event
+    : stopwatch.event || studyNote;
+  const isStopwatchPausedInput = !isCountdown && stopwatch.isPaused;
+  const isRestInput = isCountdownResting;
+  const headerInputValue = isRestInput
+    ? sessionNotes.output
+    : isStopwatchPausedInput
+    ? pauseReason || stopwatch.pauseEvent
+    : hasExpedition
+    ? sessionNotes.goal
+    : manualActivityName;
+
   const handleSelectExpeditionItem = (selection: ExpeditionSelection) => {
+    const canCarryInput = !isRestInput && !isStopwatchPausedInput;
+    const currentInputText = hasExpedition ? sessionNotes.goal : manualActivityName;
+
     if (!selection.id) {
       onSelectExpedition(null);
-      patchStopwatch(
-        boundId
-          ? { expeditionId: null, categoryId: null, tagId: undefined, tagAutoAssigned: false }
-          : { expeditionId: null }
-      );
+      const shouldCarryToManual = canCarryInput && hasExpedition && currentInputText.length > 0;
+      if (shouldCarryToManual) {
+        setStudyNote(currentInputText);
+      }
+      const nextBaseStopwatch = boundId
+        ? {
+            ...stopwatch,
+            expeditionId: null,
+            categoryId: null,
+            tagId: undefined,
+            tagAutoAssigned: false,
+          }
+        : { ...stopwatch, expeditionId: null };
+      const autoPatch = shouldCarryToManual
+        ? getFreeActivityAutoTagPatch(currentInputText, categories, tags, nextBaseStopwatch)
+        : null;
+      patchStopwatch({
+        expeditionId: null,
+        ...(boundId
+          ? { categoryId: null, tagId: undefined, tagAutoAssigned: false }
+          : {}),
+        ...(shouldCarryToManual
+          ? { event: currentInputText, ...(autoPatch ?? {}) }
+          : {}),
+      });
       return;
     }
+
     const dungeonId = selection.id;
     onSelectExpedition(dungeonId);
+    if (canCarryInput && !hasExpedition && currentInputText.length > 0) {
+      patchSessionNotes({ goal: currentInputText });
+    }
     const resolved = resolveTagAndCategoryFromDungeon(
       dungeonId,
       dungeons,
@@ -307,20 +348,6 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
       onBindTagToExpedition?.(boundId, tagId ?? categoryId ?? undefined);
     }
   };
-
-  const hasExpedition = Boolean(boundId);
-  const manualActivityName = isCountdown
-    ? studyNote || stopwatch.event
-    : stopwatch.event || studyNote;
-  const isStopwatchPausedInput = !isCountdown && stopwatch.isPaused;
-  const isRestInput = isCountdownResting;
-  const headerInputValue = isRestInput
-    ? sessionNotes.output
-    : isStopwatchPausedInput
-    ? pauseReason || stopwatch.pauseEvent
-    : hasExpedition
-    ? sessionNotes.goal
-    : manualActivityName;
 
   const handleHeaderInputChange = (val: string, skipAutoTag = false) => {
     if (isRestInput) {

@@ -1,21 +1,17 @@
 {
-  "version": "v2.1.3",
+  "version": "v2.1.4",
   "date": "2026-12-29",
   "latestRelease": {
-    "version": "v2.1.3",
+    "version": "v2.1.4",
     "date": "2026-12-29",
-    "time": "18:09:00",
-    "title": "Version 2.1.3 - Selectable Ledger Color Palettes",
+    "time": "18:18:00",
+    "title": "Version 2.1.4 - Preserve Top Bar Input on Expedition Switch",
     "items": [
       {
-        "category": "Feature",
-        "description": "Added a Color Palette picker in the Ledger top-right toolbar to switch between Muted, Vivid, and Tag Colors palettes (persisted per device)."
-      },
-      {
-        "category": "UI",
-        "description": "Synced Calendar blocks, distribution bars, Analytics charts, KPI figures, and Rhythm pills with the selected palette in light and dark themes."
+        "category": "Bug Fix",
+        "description": "Preserved typed top bar input text when switching between an active expedition and Misc / No Expedition."
       }
     ]
   },
-  "timestamp": 1798538962311
+  "timestamp": 1798539507203
 }
