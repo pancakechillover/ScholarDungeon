@@ -25,6 +25,7 @@ import {
   Coffee,
   Target,
   AlertTriangle,
+  Palette,
 } from 'lucide-react';
 import { TimelineIcon } from '../icons/TimelineIcon';
 import type {
@@ -103,6 +104,10 @@ import {
 import { LiveTimerControlPopover } from './LiveTimerControlPopover';
 import { LedgerListRow, type LedgerListRowActions } from './LedgerListRow';
 import type { AnalyticsRangeKey } from './LedgerAnalyticsPanel';
+import {
+  LEDGER_PALETTE_OPTIONS,
+  useLedgerPalette,
+} from '../../lib/ledgerPalette';
 import { createPreloadedComponent } from '../../lib/preloaded';
 
 const LedgerCalendarView = createPreloadedComponent<any>(() =>
@@ -276,6 +281,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const [initialPageState] = useState<LedgerPageState>(() => readLedgerPageState(todayStr));
   const [selectedDate, setSelectedDate] = useState<string>(initialPageState.selectedDate);
+  const [paletteMode, setPaletteMode] = useLedgerPalette();
+  const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
+  const paletteBtnRef = useRef<HTMLButtonElement | null>(null);
   const [subView, setSubView] = useState<LedgerSubView>(initialPageState.subView);
   const wantsViewportLock = subView === 'calendar' || subView === 'split';
   useEffect(() => {
@@ -805,7 +813,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     }
 
     return segments;
-  }, [dayEntries, selectedDate, dayStartHour, catMap, dungeonNameMap, listFilterCat, state.timeSettings, effectiveNowMs]);
+  }, [dayEntries, selectedDate, dayStartHour, catMap, dungeonNameMap, listFilterCat, state.timeSettings, effectiveNowMs, paletteMode]);
 
   const ribbonTicks = useMemo(() => {
     const fmt = (offsetH: number) => {
@@ -2287,6 +2295,73 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
           <span className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" aria-hidden="true" />
           <div className="flex items-center gap-0.5">
+            <button
+              ref={paletteBtnRef}
+              type="button"
+              onClick={() => setPaletteMenuOpen((o) => !o)}
+              className={cn(
+                'inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer',
+                paletteMenuOpen
+                  ? 'bg-indigo-500/15 ld-indigo'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+              )}
+              title="Color Palette"
+              aria-label="Choose Ledger color palette"
+            >
+              <Palette size={14} />
+            </button>
+            {paletteMenuOpen && paletteBtnRef.current && (
+              <PopoverPortal
+                anchorElement={paletteBtnRef.current}
+                onRequestClose={() => setPaletteMenuOpen(false)}
+                preferPlacement="below"
+                showArrow={false}
+              >
+                <div className="w-[236px] rounded-xl border border-slate-700/80 bg-slate-900 shadow-2xl p-1.5 space-y-0.5">
+                  <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Ledger Palette
+                  </div>
+                  {LEDGER_PALETTE_OPTIONS.map((opt) => {
+                    const active = paletteMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPaletteMode(opt.id);
+                          setPaletteMenuOpen(false);
+                        }}
+                        className={cn(
+                          'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer',
+                          active
+                            ? 'bg-indigo-500/12 text-slate-100'
+                            : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
+                        )}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold leading-none">{opt.label}</span>
+                            <span className="inline-flex items-center gap-1">
+                              {opt.swatches.map((hex) => (
+                                <span
+                                  key={hex}
+                                  className="w-2 h-2 rounded-full shrink-0 border border-black/10"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-tight truncate">
+                            {opt.desc}
+                          </div>
+                        </div>
+                        {active && <Check size={14} className="ld-indigo shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverPortal>
+            )}
             <button
               type="button"
               onClick={() => setShowImportModal(true)}
@@ -3865,10 +3940,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     {splitSegmentViews.map(({ seg }) => {
                       const segCat = seg.categoryId ? catMap.get(seg.categoryId) : undefined;
                       const segTag = seg.tagId ? tagMap.get(seg.tagId) : undefined;
-                      const colorStyle = segTag
-                        ? TAG_COLOR_STYLES[segTag.color]
-                        : segCat
+                      const colorStyle = segCat
                         ? TAG_COLOR_STYLES[segCat.color]
+                        : segTag
+                        ? TAG_COLOR_STYLES[segTag.color]
                         : null;
                       return (
                         <div
@@ -3897,10 +3972,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   {splitSegmentViews.map(({ seg, index, isLast, startLabel, endLabel }) => {
                     const segCat = seg.categoryId ? catMap.get(seg.categoryId) : undefined;
                     const segTag = seg.tagId ? tagMap.get(seg.tagId) : undefined;
-                    const colorStyle = segTag
-                      ? TAG_COLOR_STYLES[segTag.color]
-                      : segCat
+                    const colorStyle = segCat
                       ? TAG_COLOR_STYLES[segCat.color]
+                      : segTag
+                      ? TAG_COLOR_STYLES[segTag.color]
                       : null;
                     const pickerOpen = splitPicker?.segmentId === seg.id;
                     return (

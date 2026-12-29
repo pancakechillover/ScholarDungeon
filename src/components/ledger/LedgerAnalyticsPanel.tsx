@@ -31,6 +31,7 @@ import {
   getCalendarTone,
   shiftCalendarAnchor,
 } from '../../lib/ledgerCalendar';
+import { useLedgerPalette } from '../../lib/ledgerPalette';
 
 export type AnalyticsRangeKey =
   | 'day'
@@ -109,6 +110,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
   onSelectDate,
   onSelectEntry,
 }) => {
+  const [paletteMode] = useLedgerPalette();
   const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
   const [hoveredDonutKey, setHoveredDonutKey] = useState<string | null>(null);
   const [hoveredHour, setHoveredHour] = useState<number | null>(null);
@@ -230,7 +232,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
         path: roundedAnnularSector(110, 110, 60, 92, startDeg, endDeg, 5),
       };
     });
-  }, [breakdown]);
+  }, [breakdown, paletteMode]);
 
   const hoveredDonutItem = useMemo(() => {
     if (!hoveredDonutKey) return null;
@@ -351,7 +353,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
 
       return { dateStr, segments };
     });
-  }, [activeDates, entries, catMap, dayStartHour, timeSettings]);
+  }, [activeDates, entries, catMap, dayStartHour, timeSettings, paletteMode]);
 
   if (entries.length === 0) {
     return (
@@ -396,11 +398,11 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
 
         <div className="px-4 py-3.5">
           <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-            <Sparkles size={12} className="ld-indigo" />
+            <Sparkles size={12} className="ld-kpi-prod" />
             Productive
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-black ld-indigo tabular-nums">
+            <span className="text-xl font-black ld-kpi-prod tabular-nums">
               {breakdown.awakeTotal > 0
                 ? `${((breakdown.productiveTotal / breakdown.awakeTotal) * 100).toFixed(1)}%`
                 : '0.0%'}
@@ -413,11 +415,11 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
 
         <div className="px-4 py-3.5">
           <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-            <Activity size={12} className="ld-amber" />
+            <Activity size={12} className="ld-kpi-drift" />
             Drift
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-black ld-amber tabular-nums">
+            <span className="text-xl font-black ld-kpi-drift tabular-nums">
               {breakdown.awakeTotal > 0
                 ? `${((driftMinutes / breakdown.awakeTotal) * 100).toFixed(1)}%`
                 : '0.0%'}
@@ -430,11 +432,11 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
 
         <div className="px-4 py-3.5">
           <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-            <Moon size={12} className="ld-sky" />
+            <Moon size={12} className="ld-kpi-sleep" />
             Sleep Avg
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-black ld-sky tabular-nums">
+            <span className="text-xl font-black ld-kpi-sleep tabular-nums">
               {sleepDaysCount > 0
                 ? formatMinutesCompact(breakdown.sleepTotal / sleepDaysCount)
                 : '—'}
@@ -779,15 +781,15 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
           </h3>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums">
             {rhythmSummary.peakFocusHour !== null && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/30 ld-indigo">
-                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border ld-pill-prod">
+                <span className="w-1.5 h-1.5 rounded-full ld-dot-prod" />
                 Peak Focus {String(rhythmSummary.peakFocusHour).padStart(2, '0')}:00–
                 {String((rhythmSummary.peakFocusHour + 1) % 24).padStart(2, '0')}:00
               </span>
             )}
             {rhythmSummary.peakDriftHour !== null && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 ld-amber">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border ld-pill-drift">
+                <span className="w-1.5 h-1.5 rounded-full ld-dot-drift" />
                 Peak Drift {String(rhythmSummary.peakDriftHour).padStart(2, '0')}:00–
                 {String((rhythmSummary.peakDriftHour + 1) % 24).padStart(2, '0')}:00
               </span>
@@ -805,13 +807,13 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                   <span className="font-mono font-bold text-slate-100">
                     {String(b.hour).padStart(2, '0')}:00–{String((b.hour + 1) % 24).padStart(2, '0')}:00
                   </span>
-                  <span className="ld-indigo font-bold">
+                  <span className="ld-kpi-prod font-bold">
                     Productive {formatMinutesCompact(b.productiveMinutes)}
                   </span>
                   <span className="text-slate-300 font-semibold">
                     Other {formatMinutesCompact(b.otherMinutes)}
                   </span>
-                  <span className="ld-amber font-bold">
+                  <span className="ld-kpi-drift font-bold">
                     Drift {formatMinutesCompact(b.driftMinutes)}
                   </span>
                 </div>
@@ -820,7 +822,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
           ) : (
             <div className="flex items-center gap-4 font-semibold text-slate-400">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-indigo-600" />
+                <span className="w-2 h-2 rounded-xs" style={{ backgroundColor: getCatHex('indigo') }} />
                 Productive
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -828,7 +830,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                 Other Awake
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-xs bg-amber-500" />
+                <span className="w-2 h-2 rounded-xs" style={{ backgroundColor: getCatHex('amber') }} />
                 Drift
               </span>
             </div>
@@ -870,13 +872,13 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                     style={{ height: `${b.totalMinutes > 0 ? Math.max(4, totalH) : 0}%` }}
                   >
                     {prodPct > 0 && (
-                      <div style={{ height: `${prodPct}%` }} className="w-full bg-indigo-600/95" />
+                      <div style={{ height: `${prodPct}%`, backgroundColor: getCatHex('indigo') }} className="w-full" />
                     )}
                     {otherPct > 0 && (
                       <div style={{ height: `${otherPct}%` }} className="w-full bg-slate-500/65" />
                     )}
                     {driftPct > 0 && (
-                      <div style={{ height: `${driftPct}%` }} className="w-full bg-amber-500/95" />
+                      <div style={{ height: `${driftPct}%`, backgroundColor: getCatHex('amber') }} className="w-full" />
                     )}
                   </div>
                 </button>

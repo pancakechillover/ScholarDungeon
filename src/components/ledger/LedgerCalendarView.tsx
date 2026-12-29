@@ -36,6 +36,7 @@ import type {
   TimeSettings,
 } from '../../types';
 import { TAG_COLOR_STYLES } from '../../lib/tags';
+import { useLedgerPalette } from '../../lib/ledgerPalette';
 import {
   formatIsoToHHMM,
   formatMinutesCompact,
@@ -302,10 +303,10 @@ const LedgerBlockForm: React.FC<LedgerBlockFormProps> = ({
 
   const selectedCategory = value.categoryId ? categoryMap.get(value.categoryId) : undefined;
   const selectedTag = value.tagId ? tagMap.get(value.tagId) : undefined;
-  const selectedColorStyle = selectedTag
-    ? TAG_COLOR_STYLES[selectedTag.color]
-    : selectedCategory
+  const selectedColorStyle = selectedCategory
     ? TAG_COLOR_STYLES[selectedCategory.color]
+    : selectedTag
+    ? TAG_COLOR_STYLES[selectedTag.color]
     : null;
 
   const isLiveEnd = kind === 'edit' && !value.endHHMM;
@@ -783,6 +784,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
   onClickLiveEntry,
   onLocateEntryInList,
 }) => {
+  const [paletteMode] = useLedgerPalette();
   const [pxPerHour, setPxPerHour] = useState<number>(BASE_PX_PER_HOUR);
   const pxPerHourRef = useRef<number>(pxPerHour);
   pxPerHourRef.current = pxPerHour;
@@ -1087,7 +1089,7 @@ export const LedgerCalendarView: React.FC<LedgerCalendarViewProps> = ({
         nowMs,
         axisStartHour
       ),
-    [effectiveEntries, categories, days, todayStr, pxPerHour, nowMs, axisStartHour]
+    [effectiveEntries, categories, days, todayStr, pxPerHour, nowMs, axisStartHour, paletteMode]
   );
 
   // Auto-scroll to active hours on initial mount

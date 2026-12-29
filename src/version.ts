@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.1.0';
+export const APP_VERSION = 'v2.1.3';
 export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '16:31:00';
+export const LAST_UPDATE_TIME = '18:09:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,34 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.1.3',
+    date: '2026-12-29',
+    time: '18:09:00',
+    title: 'Version 2.1.3 - Selectable Ledger Color Palettes',
+    items: [
+      { category: 'Feature', description: 'Added a Color Palette picker in the Ledger top-right toolbar to switch between Muted, Vivid, and Tag Colors palettes (persisted per device).' },
+      { category: 'UI', description: 'Synced Calendar blocks, distribution bars, Analytics charts, KPI figures, and Rhythm pills with the selected palette in light and dark themes.' }
+    ]
+  },
+  {
+    version: 'v2.1.2',
+    date: '2026-12-29',
+    time: '16:56:00',
+    title: 'Version 2.1.2 - Lock Level-2 Tag Colors to Parent Category',
+    items: [
+      { category: 'UX', description: 'Level-2 tags now strictly inherit and sync their color from their parent level-1 category; color editing is locked for categorized tags.' }
+    ]
+  },
+  {
+    version: 'v2.1.1',
+    date: '2026-12-29',
+    time: '16:37:00',
+    title: 'Version 2.1.1 - Reorder Journal Sidebar Entry',
+    items: [
+      { category: 'UI', description: 'Moved Journal directly before Record in the desktop sidebar navigation.' }
+    ]
+  },
   {
     version: 'v2.1.0',
     date: '2026-12-29',

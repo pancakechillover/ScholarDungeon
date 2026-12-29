@@ -2123,11 +2123,11 @@ function App() {
   const navItems = [
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
     { id: 'agenda', label: 'Agenda', icon: ListPlus },
-    { id: 'journal', label: 'Journal', icon: BookOpen },
     { id: 'dungeons', label: 'Dungeons', icon: Sword },
     { id: 'explore', label: 'Explore', icon: TimerIcon },
     { id: 'ledger', label: 'Ledger', icon: TimelineIcon },
     { id: 'shop', label: 'Merchant', icon: ShoppingBag },
+    { id: 'journal', label: 'Journal', icon: BookOpen },
     { id: 'stats', label: 'Record', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];

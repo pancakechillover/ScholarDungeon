@@ -2,6 +2,11 @@ import { addDays, format, parseISO, startOfWeek, subDays } from 'date-fns';
 import type { LedgerCategory, LedgerEntry, TagColor, TimeSettings } from '../types';
 import { getSettlementDay } from './utils';
 import {
+  getLedgerPaletteMode,
+  TAG_PALETTE_TONES,
+  VIVID_PALETTE_TONES,
+} from './ledgerPalette';
+import {
   generateLedgerId,
   getLedgerEntrySettlementDate,
   getOpenLedgerEntryCutoffMs,
@@ -43,8 +48,15 @@ export const CALENDAR_BLOCK_TONES: Record<TagColor | 'slate', CalendarBlockTone>
 };
 
 export function getCalendarTone(color?: TagColor | null): CalendarBlockTone {
-  if (!color) return CALENDAR_BLOCK_TONES.slate;
-  return CALENDAR_BLOCK_TONES[color] || CALENDAR_BLOCK_TONES.slate;
+  const mode = getLedgerPaletteMode();
+  const table =
+    mode === 'vivid'
+      ? VIVID_PALETTE_TONES
+      : mode === 'tag'
+        ? TAG_PALETTE_TONES
+        : CALENDAR_BLOCK_TONES;
+  if (!color) return table.slate;
+  return table[color] || table.slate;
 }
 
 export const MIN_CALENDAR_BLOCK_PX = 20;
@@ -444,7 +456,7 @@ export function buildCalendarColumnsAndSummary(
     segments.push({
       categoryId: null,
       name: 'Uncategorized',
-      hex: CALENDAR_BLOCK_TONES.slate.bar,
+      hex: getCalendarTone(null).bar,
       minutes: uncatMins,
       pct: totalMinutes > 0 ? (uncatMins / totalMinutes) * 100 : 0,
     });

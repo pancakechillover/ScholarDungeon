@@ -221,7 +221,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
   );
 
   const catStyle = selectedCategory ? TAG_COLOR_STYLES[selectedCategory.color] : null;
-  const tagStyle = selectedTag ? TAG_COLOR_STYLES[selectedTag.color] : null;
+  const tagStyle = catStyle || (selectedTag ? TAG_COLOR_STYLES[selectedTag.color] : null);
   const tagButtonTitle = selectedTag
     ? selectedCategory
       ? `${selectedCategory.name} / ${selectedTag.name}`

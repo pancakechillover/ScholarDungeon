@@ -503,6 +503,10 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
           : c
       )
     );
+    // Level-2 tags always inherit their level-1 category color.
+    setDraftTags((prev) =>
+      prev.map((t) => (t.categoryId === catId ? { ...t, color: editCatColor } : t))
+    );
     setEditingCatId(null);
     setError(null);
   };
@@ -596,7 +600,9 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
     const remaining = normalizeCategories(draftCategories.filter((c) => c.id !== catId));
     const fallback = remaining.find((c) => !c.archived) || remaining[0];
     setDraftTags((prev) =>
-      prev.map((t) => (t.categoryId === catId ? { ...t, categoryId: fallback.id } : t))
+      prev.map((t) =>
+        t.categoryId === catId ? { ...t, categoryId: fallback.id, color: fallback.color } : t
+      )
     );
     setDraftCategories(remaining);
     if (selectedBucket === catId) setSelectedBucket(fallback.id);
@@ -628,10 +634,13 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       selectedBucket !== UNCATEGORIZED && draftCategories.some((c) => c.id === selectedBucket)
         ? selectedBucket
         : undefined;
+    const parentCat = validBucketCategory
+      ? draftCategories.find((c) => c.id === validBucketCategory)
+      : undefined;
     const next: Tag = {
       id: `tag_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36).slice(-3)}`,
       name,
-      color: newTagColor,
+      color: parentCat ? parentCat.color : newTagColor,
       categoryId: validBucketCategory,
     };
     setDraftTags((prev) => [...prev, next]);
@@ -666,6 +675,9 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       editTagCategoryId !== UNCATEGORIZED && draftCategories.some((c) => c.id === editTagCategoryId)
         ? editTagCategoryId
         : undefined;
+    const targetParentCat = targetCategory
+      ? draftCategories.find((c) => c.id === targetCategory)
+      : undefined;
     const keywords = parseKeywordsInput(editTagKeywords);
     const original = draftTags.find((t) => t.id === tagId);
     setDraftTags((prev) =>
@@ -674,7 +686,7 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
           ? {
               ...t,
               name,
-              color: editTagColor,
+              color: targetParentCat ? targetParentCat.color : editTagColor,
               categoryId: targetCategory,
               keywords: keywords.length > 0 ? keywords : undefined,
             }
@@ -704,8 +716,15 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
 
   const handleMoveTag = (tagId: string, targetBucket: string) => {
     const targetCategoryId = targetBucket === UNCATEGORIZED ? undefined : targetBucket;
+    const targetCat = targetCategoryId
+      ? draftCategories.find((c) => c.id === targetCategoryId)
+      : undefined;
     setDraftTags((prev) =>
-      prev.map((t) => (t.id === tagId ? { ...t, categoryId: targetCategoryId } : t))
+      prev.map((t) =>
+        t.id === tagId
+          ? { ...t, categoryId: targetCategoryId, color: targetCat ? targetCat.color : t.color }
+          : t
+      )
     );
     setMovingTagId(null);
     setConfirmDeleteTagId(null);
@@ -771,10 +790,14 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
       ...c,
       name: c.name.trim(),
     }));
+    const catById = new Map(cleanCategories.map((c) => [c.id, c]));
     const cleanTags = draftTags.map((t) => {
       const next: Tag = { ...t, name: t.name.trim() };
-      if (!next.categoryId || !draftCategories.some((c) => c.id === next.categoryId)) {
+      const parentCat = next.categoryId ? catById.get(next.categoryId) : undefined;
+      if (!parentCat) {
         delete next.categoryId;
+      } else {
+        next.color = parentCat.color;
       }
       return next;
     });
@@ -1642,7 +1665,19 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
                       <X size={14} />
                     </button>
                   </div>
-                  <ColorSwatches value={newTagColor} onChange={setNewTagColor} />
+                  {selectedBucket !== UNCATEGORIZED && selectedCategory ? (
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <span
+                        className={cn(
+                          'w-2.5 h-2.5 rounded-full shrink-0',
+                          (TAG_COLOR_STYLES[selectedCategory.color] || TAG_COLOR_STYLES.indigo).dot
+                        )}
+                      />
+                      <span>Inherits {selectedCategory.name} color</span>
+                    </div>
+                  ) : (
+                    <ColorSwatches value={newTagColor} onChange={setNewTagColor} />
+                  )}
                 </div>
               )}
 
@@ -1665,7 +1700,11 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
 
               <div className="divide-y divide-slate-800/50">
                 {visibleTags.map((tag) => {
-                  const style = TAG_COLOR_STYLES[tag.color] || TAG_COLOR_STYLES.indigo;
+                  const parentCat = tag.categoryId
+                    ? draftCategories.find((c) => c.id === tag.categoryId)
+                    : undefined;
+                  const effectiveColor = parentCat ? parentCat.color : tag.color;
+                  const style = TAG_COLOR_STYLES[effectiveColor] || TAG_COLOR_STYLES.indigo;
                   const isEditing = editingTagId === tag.id;
                   const isMoving = movingTagId === tag.id;
                   const isConfirmingDelete = confirmDeleteTagId === tag.id;
@@ -1862,7 +1901,26 @@ export const TagRegistryModal: React.FC<TagRegistryModalProps> = ({
                               autoFocus
                               className="flex-1 min-w-[160px] h-8 bg-slate-900 border border-slate-800 rounded-lg px-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 theme-caret"
                             />
-                            <ColorSwatches value={editTagColor} onChange={setEditTagColor} />
+                            {(() => {
+                              const editParentCat =
+                                editTagCategoryId !== UNCATEGORIZED
+                                  ? draftCategories.find((c) => c.id === editTagCategoryId)
+                                  : undefined;
+                              if (editParentCat) {
+                                return (
+                                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0 px-1">
+                                    <span
+                                      className={cn(
+                                        'w-2.5 h-2.5 rounded-full shrink-0',
+                                        (TAG_COLOR_STYLES[editParentCat.color] || TAG_COLOR_STYLES.indigo).dot
+                                      )}
+                                    />
+                                    <span>Matches {editParentCat.name}</span>
+                                  </div>
+                                );
+                              }
+                              return <ColorSwatches value={editTagColor} onChange={setEditTagColor} />;
+                            })()}
                           </div>
                           <div>
                             <div className="text-[10.5px] font-semibold text-slate-500 mb-1.5">

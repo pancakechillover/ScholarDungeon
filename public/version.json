@@ -1,21 +1,21 @@
 {
-  "version": "v2.1.0",
+  "version": "v2.1.3",
   "date": "2026-12-29",
   "latestRelease": {
-    "version": "v2.1.0",
+    "version": "v2.1.3",
     "date": "2026-12-29",
-    "time": "16:31:00",
-    "title": "Version 2.1.0 - Unified Agenda & Journal, About Redesign",
+    "time": "18:09:00",
+    "title": "Version 2.1.3 - Selectable Ledger Color Palettes",
     "items": [
       {
-        "category": "UI",
-        "description": "Aligned Agenda and Journal with the app-wide PageHeader, flat borders, daylight contrast, and locked Journal viewport."
+        "category": "Feature",
+        "description": "Added a Color Palette picker in the Ledger top-right toolbar to switch between Muted, Vivid, and Tag Colors palettes (persisted per device)."
       },
       {
-        "category": "Feature",
-        "description": "Added manual update checks on the About page and sidebar version label, with a spacious classic layout and below-the-fold changelog."
+        "category": "UI",
+        "description": "Synced Calendar blocks, distribution bars, Analytics charts, KPI figures, and Rhythm pills with the selected palette in light and dark themes."
       }
     ]
   },
-  "timestamp": 1798533095592
+  "timestamp": 1798538962311
 }

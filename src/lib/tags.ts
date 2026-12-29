@@ -111,19 +111,23 @@ export interface TagNode extends Tag {
  * themselves so existing tag -> category resolvers keep working.
  */
 export function buildTagNodes(tags: Tag[] = [], categories: LedgerCategory[] = []): TagNode[] {
-  const safeCats = (Array.isArray(categories) ? categories : [])
-    .filter((c): c is LedgerCategory => Boolean(c && typeof c === 'object' && typeof c.id === 'string' && typeof c.name === 'string'))
-    .map((c) => ({
-      id: c.id,
-      name: c.name,
-      color: c.color,
-      archived: c.archived,
-      categoryId: c.id,
-      isCategory: true,
-    }));
+  const validCats = (Array.isArray(categories) ? categories : [])
+    .filter((c): c is LedgerCategory => Boolean(c && typeof c === 'object' && typeof c.id === 'string' && typeof c.name === 'string'));
+  const catColorMap = new Map(validCats.map((c) => [c.id, c.color]));
+  const safeCats = validCats.map((c) => ({
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    archived: c.archived,
+    categoryId: c.id,
+    isCategory: true,
+  }));
   const safeTags = (Array.isArray(tags) ? tags : [])
     .filter((t): t is Tag => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && typeof t.name === 'string'))
-    .map((t) => ({ ...t, isCategory: false }));
+    .map((t) => {
+      const parentColor = t.categoryId ? catColorMap.get(t.categoryId) : undefined;
+      return { ...t, color: parentColor || t.color, isCategory: false };
+    });
   return [...safeCats, ...safeTags];
 }
 
