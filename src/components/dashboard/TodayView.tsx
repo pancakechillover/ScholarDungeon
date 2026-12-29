@@ -23,6 +23,7 @@ import { DatePicker } from '../common/DatePicker';
 import { ExpeditionSelect } from '../common/ExpeditionSelect';
 import { TagBadge } from '../common/TagBadge';
 import { DurationText } from '../common/DurationText';
+import { PageHeader } from '../common/PageHeader';
 import { buildTagNodes, getTodoEffectiveTagIds } from '../../lib/tags';
 import { useExpeditionViewPrefs } from '../../hooks/useExpeditionViewPrefs';
 import { useAgenda } from '../../hooks/useAgenda';
@@ -247,22 +248,22 @@ export const TodayView: React.FC<TodayViewProps> = ({
   }, []);
 
   return (
-    <div className="w-full sd-page-pad">
-      <div className="max-w-3xl mx-auto space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-50 tracking-tighter uppercase italic pr-3 flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <ListPlus className="text-indigo-400 w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
-              <span className="leading-none whitespace-nowrap pr-2">Agenda</span>
-            </h1>
-            <p className="text-sm text-slate-500 font-medium mt-0.5">
-              {format(startTime, 'MMM do, HH:mm')} - {format(endTime, 'MMM do, HH:mm')}
-            </p>
-          </div>
-            
-          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap sm:flex-nowrap">
+    <div className="w-full sd-page-pad flex flex-col gap-4">
+      <PageHeader
+        title="Agenda"
+        description={`${format(startTime, 'MMM do, HH:mm')} - ${format(endTime, 'MMM do, HH:mm')}`}
+        icon={ListPlus}
+        action={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="hidden lg:inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 tabular-nums mr-1.5">
+              <span className="text-indigo-400 font-semibold">{format(startTime, 'MM/dd')}</span>
+              <span>{format(startTime, 'HH:mm')}</span>
+              <span className="text-slate-600">→</span>
+              <span>{format(endTime, 'MM/dd')} {format(endTime, 'HH:mm')}</span>
+            </span>
+
             {todos.length > 0 && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-2 h-10 rounded-xl bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300 shadow-sm shrink-0">
+              <div className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums text-slate-300 shrink-0">
                 <span className={cn("font-bold", completedTodosCount > 0 ? "text-emerald-400" : "text-slate-400")}>
                   {completedTodosCount}
                 </span>
@@ -275,17 +276,15 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <button
                 type="button"
                 onClick={handleAutoSortTodos}
-                className={cn(
-                  "w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm shrink-0",
-                  "bg-slate-900 hover:bg-indigo-500/15 border border-slate-800 hover:border-indigo-500/40 text-slate-300 hover:text-indigo-300 active:scale-95"
-                )}
+                className="w-8 h-8 rounded-md flex items-center justify-center transition-colors shrink-0 text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 cursor-pointer"
                 title="Auto-Sort: Overdue DDL → Left DDL → Yesterday → Routine → General"
+                aria-label="Auto-sort agenda"
               >
-                <ArrowUpDown size={16} className="text-indigo-400" />
+                <ArrowUpDown size={15} />
               </button>
             )}
 
-            <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 shrink-0 h-10">
+            <div className="flex items-center bg-slate-900 border border-slate-800 rounded-md p-0.5 shrink-0 h-8">
               <DatePicker
                 value={format(viewDate, 'yyyy-MM-dd')}
                 onChange={(newDateStr) => setViewDate(parseISO(newDateStr))}
@@ -295,113 +294,127 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   onPrev: () => setViewDate(prev => subDays(prev, 1)),
                   onNext: () => setViewDate(prev => addDays(prev, 1)),
                   onToday: () => setViewDate(parseISO(getSettlementDay(new Date(), state.timeSettings))),
-                  size: 'md',
+                  size: 'sm',
                 }}
               >
-                <div className="px-3 text-xs sm:text-sm font-bold text-white whitespace-nowrap min-w-[110px] text-center hover:bg-slate-800 rounded-lg h-8 transition-colors flex items-center justify-center cursor-pointer gap-1.5">
-                  <Calendar size={13} className="text-indigo-400" />
+                <div className="px-2.5 text-xs font-semibold text-slate-200 whitespace-nowrap min-w-[88px] text-center hover:bg-slate-800/70 rounded h-7 transition-colors flex items-center justify-center cursor-pointer gap-1.5">
+                  <Calendar size={13} className="text-indigo-500 shrink-0" />
                   <span>{isSettlementToday(baseDate, state.timeSettings) ? 'Today' : format(baseDate, 'MMM do')}</span>
                 </div>
               </DatePicker>
             </div>
 
             {onBack && (
-              <button
-                onClick={onBack}
-                className="w-10 h-10 bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-all shrink-0"
-                title="Back to Sanctum"
-              >
-                <ArrowLeft size={20} />
-              </button>
+              <>
+                <span className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="w-8 h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors shrink-0 cursor-pointer"
+                  title="Back to Sanctum"
+                  aria-label="Back to Sanctum"
+                >
+                  <ArrowLeft size={16} />
+                </button>
+              </>
             )}
           </div>
+        }
+      />
+
+      {/* Flat Task Composer — matches Ledger/Dungeons control density */}
+      <form onSubmit={(e) => handleAddTodo(e)} className="flex items-center gap-1.5 sm:gap-2">
+        <input
+          type="text"
+          placeholder="What do you want to focus on this day?"
+          value={newTaskTitle}
+          onChange={e => setNewTaskTitle(e.target.value)}
+          className="flex-1 min-w-0 h-10 bg-slate-900/60 border border-slate-800 rounded-lg px-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
+        />
+
+        <button
+          type="button"
+          onClick={handleImportPendingAndDdl}
+          disabled={importableTasks.length === 0}
+          className={cn(
+            "relative h-10 px-3 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors shrink-0 cursor-pointer",
+            importableTasks.length > 0
+              ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/25 hover:border-indigo-500/60"
+              : "bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed opacity-50"
+          )}
+          title={
+            importableTasks.length > 0
+              ? `Import ${importableTasks.length} pending task${importableTasks.length > 1 ? 's' : ''} (yesterday's unfinished, active deadlines & routines)`
+              : "No pending, deadline, or routine tasks to import"
+          }
+        >
+          <CalendarClock size={16} />
+          {importableTasks.length > 0 && (
+            <span className="font-mono text-[11px] font-bold tabular-nums">
+              {importableTasks.length}
+            </span>
+          )}
+        </button>
+
+        <div className="relative shrink-0 flex items-stretch">
+          <ExpeditionSelect
+            dungeons={dungeons}
+            majorDungeons={majorDungeons}
+            includeCompleted
+            timePerRoom={getSessionUnitMinutes(state)}
+            onSelect={(item) => handleAddTodo(undefined, item.name, item.id)}
+            renderTrigger={({ open, toggle, triggerRef }) => (
+              <button
+                ref={triggerRef}
+                type="button"
+                onClick={toggle}
+                className={cn(
+                  "h-10 w-10 rounded-lg border flex items-center justify-center transition-colors cursor-pointer",
+                  open
+                    ? "bg-indigo-500/15 border-indigo-500/50 text-indigo-400"
+                    : "bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-100 hover:bg-slate-800/70"
+                )}
+                title="Select from Expedition"
+                aria-label="Select from Expedition"
+              >
+                <ListPlus size={16} />
+              </button>
+            )}
+          />
         </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
-            <form onSubmit={(e) => handleAddTodo(e)} className="flex items-stretch gap-1.5 sm:gap-2 mb-4">
-              <input
-                type="text"
-                placeholder="What do you want to focus on this day?"
-                value={newTaskTitle}
-                onChange={e => setNewTaskTitle(e.target.value)}
-                className="flex-1 min-w-0 bg-slate-800/50 border border-slate-700/50 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50 transition-all"
-              />
+        <button
+          type="submit"
+          disabled={!newTaskTitle.trim()}
+          className={cn(
+            "h-10 px-3.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shrink-0",
+            newTaskTitle.trim()
+              ? "bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
+              : "bg-slate-900/60 border border-slate-800 text-slate-500 cursor-not-allowed"
+          )}
+          title="Add Task"
+        >
+          <Plus size={16} />
+          <span className="hidden sm:inline">Add</span>
+        </button>
+      </form>
 
-              <button
-                type="button"
-                onClick={handleImportPendingAndDdl}
-                disabled={importableTasks.length === 0}
-                className={cn(
-                  "relative px-3 sm:px-4 rounded-xl border flex items-center justify-center transition-all shrink-0",
-                  importableTasks.length > 0
-                    ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/25 hover:border-indigo-500/60 hover:text-indigo-300 shadow-sm"
-                    : "bg-slate-800/40 border-slate-800/60 text-slate-500 cursor-not-allowed opacity-40"
-                )}
-                title={
-                  importableTasks.length > 0 
-                    ? `Import ${importableTasks.length} pending task${importableTasks.length > 1 ? 's' : ''} (yesterday's unfinished, active deadlines & routines)`
-                    : "No pending, deadline, or routine tasks to import"
-                }
-              >
-                <CalendarClock size={20} />
-                {importableTasks.length > 0 && (
-                  <span className="absolute -bottom-0.5 -right-0.5 px-1 py-0.2 bg-indigo-500 text-white text-[9px] font-black rounded-full leading-tight shadow-sm">
-                    {importableTasks.length}
-                  </span>
-                )}
-              </button>
-
-              <div className="relative shrink-0 flex items-stretch">
-                <ExpeditionSelect
-                  dungeons={dungeons}
-                  majorDungeons={majorDungeons}
-                  includeCompleted
-                  timePerRoom={getSessionUnitMinutes(state)}
-                  onSelect={(item) => handleAddTodo(undefined, item.name, item.id)}
-                  renderTrigger={({ open, toggle, triggerRef }) => (
-                    <button
-                      ref={triggerRef}
-                      type="button"
-                      onClick={toggle}
-                      className={cn(
-                        "h-full px-3 sm:px-4 rounded-xl border flex items-center justify-center transition-all",
-                        open
-                          ? "bg-indigo-500/20 border-indigo-500/50 text-indigo-400"
-                          : "bg-slate-800 border-slate-700/60 text-slate-400 hover:text-slate-200 hover:bg-slate-700 hover:border-slate-600"
-                      )}
-                      title="Select from Expedition"
-                    >
-                      <ListPlus size={20} />
-                    </button>
-                  )}
-                />
-              </div>
-
-              <button 
-                type="submit"
-                disabled={!newTaskTitle.trim()}
-                className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 font-bold transition-all flex items-center justify-center shrink-0"
-                title="Add Task"
-              >
-                <Plus size={20} />
-              </button>
-            </form>
-
-            <div className="space-y-2">
-              {todos.length === 0 ? (
-                <div className="py-12 text-center flex flex-col items-center justify-center border-2 border-dashed border-slate-800/50 rounded-2xl">
-                  <Target size={32} className="text-slate-600 mb-3" />
-                  <p className="text-slate-500 text-sm font-medium">Your agenda is clear.</p>
-                  <p className="text-slate-600 text-xs mt-1">Add tasks above or pick from expeditions.</p>
-                </div>
-              ) : (
-                <Reorder.Group
-                  as="div"
-                  axis="y"
-                  values={todos}
-                  onReorder={handleReorderTodos}
-                  className="space-y-2 w-full"
-                >
+      {/* Flat Task List Surface — single border with hairline row dividers */}
+      <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl overflow-hidden">
+        {todos.length === 0 ? (
+          <div className="py-12 px-4 text-center flex flex-col items-center justify-center">
+            <Target size={28} className="text-slate-600 mb-2.5" />
+            <p className="text-slate-400 text-sm font-medium">Your agenda is clear.</p>
+            <p className="text-slate-500 text-xs mt-1">Add tasks above or pick from expeditions.</p>
+          </div>
+        ) : (
+          <Reorder.Group
+            as="div"
+            axis="y"
+            values={todos}
+            onReorder={handleReorderTodos}
+            className="divide-y divide-slate-800/60 w-full"
+          >
                   {todos.map(todo => {
                     const isExpeditionTask = !!todo.dungeonId;
                     const isCurrentActiveFocus = isExpeditionTask && state.currentDungeonId === todo.dungeonId;
@@ -491,19 +504,17 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     const cleanTitle = (dungeonItem?.name || todo.title).replace(/^\[Tier\s*\d+\]\s*/i, '').trim();
 
                     return (
-                      <DraggableAgendaItem 
+                      <DraggableAgendaItem
                         key={todo.id}
                         todo={todo}
                         onClick={() => handleTaskClick(todo)}
                         className={cn(
-                          "group flex items-center gap-3 p-3.5 rounded-2xl border transition-colors cursor-pointer select-none",
-                          isChecked 
-                            ? "bg-slate-900/30 border-slate-800/50 opacity-60" 
+                          "group flex items-center gap-3 px-3.5 py-2.5 sm:px-4 sm:py-3 transition-colors cursor-pointer select-none",
+                          isChecked
+                            ? "opacity-60 hover:bg-slate-800/30"
                             : isCurrentActiveFocus
-                              ? (isDarkTheme 
-                                  ? "bg-indigo-500/10 border-indigo-500/50 ring-1 ring-indigo-500/30"
-                                  : "bg-indigo-500/10 border-indigo-500/40 ring-1 ring-indigo-500/20")
-                              : "bg-slate-800/50 border-slate-700/80 hover:border-indigo-500/40 hover:bg-slate-800/80"
+                              ? "bg-indigo-500/10"
+                              : "hover:bg-slate-800/40"
                         )}
                       >
                         {/* Checkbox Icon */}
@@ -626,28 +637,28 @@ export const TodayView: React.FC<TodayViewProps> = ({
                         </div>
 
                         {/* Action buttons */}
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <div className="flex items-center gap-1 flex-shrink-0">
                           {!isChecked && isExpeditionTask && (
-                            <button 
+                            <button
                               type="button"
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => startTask(todo, e)}
                               className={cn(
-                                "w-8 h-8 rounded-lg transition-all flex items-center justify-center border",
+                                "w-7 h-7 rounded-md transition-colors flex items-center justify-center cursor-pointer",
                                 isCurrentActiveFocus
-                                  ? "bg-indigo-500 text-white border-indigo-400 hover:bg-indigo-400"
-                                  : (isDarkTheme ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/20 hover:bg-indigo-500/20" : "bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100")
+                                  ? "bg-indigo-600 text-white hover:bg-indigo-500"
+                                  : "text-indigo-400 hover:bg-indigo-500/15"
                               )}
                               title={isCurrentActiveFocus ? "Currently Focusing (Click to open Explore)" : "Focus in Explore"}
                             >
                               <Play size={13} className={isCurrentActiveFocus ? "fill-current" : ""} />
                             </button>
                           )}
-                          <button 
+                          <button
                             type="button"
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => removeTodo(todo.id, e)}
-                            className="w-8 h-8 rounded-lg bg-slate-800/80 text-slate-400 hover:text-rose-400 hover:bg-rose-500/20 flex items-center justify-center transition-colors border border-slate-700/50 hover:border-rose-500/30"
+                            className="w-7 h-7 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/15 flex items-center justify-center transition-colors cursor-pointer"
                             title="Remove from agenda"
                           >
                             <Trash2 size={14} />
@@ -657,10 +668,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     );
                   })}
                 </Reorder.Group>
-              )}
-            </div>
-          </div>
-        </div>
+        )}
+      </div>
     </div>
   );
 };

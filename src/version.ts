@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.0.37';
+export const APP_VERSION = 'v2.1.0';
 export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '15:42:00';
+export const LAST_UPDATE_TIME = '16:31:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,53 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.1.0',
+    date: '2026-12-29',
+    time: '16:31:00',
+    title: 'Version 2.1.0 - Unified Agenda & Journal, About Redesign',
+    items: [
+      { category: 'UI', description: 'Aligned Agenda and Journal with the app-wide PageHeader, flat borders, daylight contrast, and locked Journal viewport.' },
+      { category: 'Feature', description: 'Added manual update checks on the About page and sidebar version label, with a spacious classic layout and below-the-fold changelog.' }
+    ]
+  },
+  {
+    version: 'v2.0.41',
+    date: '2026-12-29',
+    time: '16:28:00',
+    title: 'Version 2.0.41 - About Logo Radius & Card Gap Polish',
+    items: [
+      { category: 'UI', description: 'Increased About hero logo radius to 22px and tightened spacing between Software Updates and Project Info cards.' }
+    ]
+  },
+  {
+    version: 'v2.0.40',
+    date: '2026-12-29',
+    time: '16:25:00',
+    title: 'Version 2.0.40 - Spacious About First Fold & Plain Version Line',
+    items: [
+      { category: 'UI', description: 'Merged version and update timestamp onto one plain line without the blue pill badge; restored spacious p-8 cards and placed Recent Changes below the fold.' }
+    ]
+  },
+  {
+    version: 'v2.0.39',
+    date: '2026-12-29',
+    time: '16:18:00',
+    title: 'Version 2.0.39 - Restore About Banner Layout & Reorder Changelog',
+    items: [
+      { category: 'UI', description: 'Restored the centered About page hero banner and moved Recent Changes below Project Info & Author.' }
+    ]
+  },
+  {
+    version: 'v2.0.38',
+    date: '2026-12-29',
+    time: '15:56:00',
+    title: 'Version 2.0.38 - Align Agenda & Journal UI With App Design',
+    items: [
+      { category: 'UI', description: 'Aligned Agenda with full-width PageHeader, flat single-border task list with dividers, and compact h-8 toolbar controls.' },
+      { category: 'UI', description: 'Unified Journal with the global top bar, SettingsNav-style entries rail (fixing daylight contrast), and a flat 2-column workspace.' }
+    ]
+  },
   {
     version: 'v2.0.37',
     date: '2026-12-29',

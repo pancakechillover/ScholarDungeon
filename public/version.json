@@ -1,17 +1,21 @@
 {
-  "version": "v2.0.37",
+  "version": "v2.1.0",
   "date": "2026-12-29",
   "latestRelease": {
-    "version": "v2.0.37",
+    "version": "v2.1.0",
     "date": "2026-12-29",
-    "time": "15:42:00",
-    "title": "Version 2.0.37 - Sidebar Version Check for Updates",
+    "time": "16:31:00",
+    "title": "Version 2.1.0 - Unified Agenda & Journal, About Redesign",
     "items": [
       {
-        "category": "UX",
-        "description": "Clicking the sidebar version label now checks for updates first, opening the update modal if available or jumping to About if up to date."
+        "category": "UI",
+        "description": "Aligned Agenda and Journal with the app-wide PageHeader, flat borders, daylight contrast, and locked Journal viewport."
+      },
+      {
+        "category": "Feature",
+        "description": "Added manual update checks on the About page and sidebar version label, with a spacious classic layout and below-the-fold changelog."
       }
     ]
   },
-  "timestamp": 1798530171281
+  "timestamp": 1798533095592
 }

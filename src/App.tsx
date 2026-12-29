@@ -2116,7 +2116,7 @@ function App() {
   const hideSidebar = isFullscreenExplore || isFullPageTab;
   // Writing and planning surfaces do not want the global header (level bar,
   // timer, streaks) — it is noise there. Explore keeps its header.
-  const hideHeader = isFullPageTab || activeTab === 'journal';
+  const hideHeader = isFullPageTab;
   const lockLedgerViewport = activeTab === 'ledger' && isLedgerViewportLocked;
   const lockJournalViewport = activeTab === 'journal';
 
@@ -4360,8 +4360,9 @@ function App() {
         </header>
         )}
 
-        <div className={cn("relative mx-auto w-full flex-grow flex flex-col min-h-0 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]", activeTab === 'ledger' ? "max-w-none" : "max-w-[1600px]", isFullscreenExplore ? "h-[100dvh] justify-center"
-          : (isFullPageTab || lockJournalViewport) ? "h-[100dvh] overflow-hidden pb-0 md:pb-0"
+        <div className={cn("relative mx-auto w-full flex-grow flex flex-col min-h-0 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]", (activeTab === 'ledger' || activeTab === 'journal') ? "max-w-none" : "max-w-[1600px]", isFullscreenExplore ? "h-[100dvh] justify-center"
+          : isFullPageTab ? "h-[100dvh] pb-0 md:pb-0 overflow-hidden"
+          : lockJournalViewport ? "flex-1 min-h-0 overflow-hidden pb-0 md:pb-0"
           : lockLedgerViewport ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-0"
           : "pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-8")}>
           <ErrorBoundary key={activeTab} label="This page" onReset={() => setActiveTab('dashboard')}>
