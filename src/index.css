@@ -736,23 +736,23 @@ html, body, #root {
 
 /* Fix DatePicker highlight text contrast for Light vs Dark themes */
 .date-highlight {
-  background-color: var(--color-indigo-200, #c7d2fe) !important;
-  color: var(--color-indigo-900, #312e81) !important;
+  background-color: rgba(99, 102, 241, 0.2) !important;
+  color: #e0e7ff !important;
 }
 .date-highlight:hover {
-  background-color: var(--color-indigo-300, #a5b4fc) !important;
+  background-color: rgba(99, 102, 241, 0.32) !important;
 }
 
 [data-theme="daylight"] .date-highlight,
 [data-theme="warm"] .date-highlight,
 [data-theme="candy"] .date-highlight {
-  background-color: var(--color-indigo-600, #4f46e5) !important;
-  color: #ffffff !important;
+  background-color: rgba(79, 70, 229, 0.13) !important;
+  color: #3730a3 !important;
 }
 [data-theme="daylight"] .date-highlight:hover,
 [data-theme="warm"] .date-highlight:hover,
 [data-theme="candy"] .date-highlight:hover {
-  background-color: var(--color-indigo-500, #6366f1) !important;
+  background-color: rgba(79, 70, 229, 0.22) !important;
 }
 
 /* High-contrast tag badge text & active state for light themes */

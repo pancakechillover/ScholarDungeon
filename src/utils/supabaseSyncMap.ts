@@ -619,6 +619,48 @@ export function applyTableRowsToLocalBundle(params: {
   return { state: nextState, dungeons: nextDungeons, majorDungeons: nextMajorDungeons, liveTimer };
 }
 
+export const CURSOR_OVERLAP_MS = 2 * 60_000;
+
+/**
+ * Returns the `updated_at` lower bound for a delta pull, rewinding by
+ * `overlapMs` so out-of-order DB commits or minor clock skew can never skip
+ * rows. Returns `null` when no valid cursor exists (triggering a full pull).
+ */
+export function computePullSinceIso(
+  cursorIso: string | null | undefined,
+  overlapMs = CURSOR_OVERLAP_MS
+): string | null {
+  if (!cursorIso) return null;
+  const ms = Date.parse(cursorIso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(Math.max(0, ms - Math.max(0, overlapMs))).toISOString();
+}
+
+/**
+ * Returns the lexicographically/chronologically newest valid ISO timestamp.
+ */
+export function pickNewestIso(
+  currentIso: string | null | undefined,
+  candidateIso: string | null | undefined
+): string {
+  const curMs = currentIso ? Date.parse(currentIso) : NaN;
+  const candMs = candidateIso ? Date.parse(candidateIso) : NaN;
+  if (!Number.isFinite(candMs)) return Number.isFinite(curMs) ? String(currentIso) : '';
+  if (!Number.isFinite(curMs) || candMs > curMs) return String(candidateIso);
+  return String(currentIso);
+}
+
+/**
+ * Detects PostgREST / Supabase JWT expiration or auth failures so sync can
+ * force-refresh the short-lived HS256 token and retry once after sleep.
+ */
+export function isSupabaseAuthError(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return /\b(jwt|pgrst301|pgrst302|unauthorized|invalid token|token.*expired|401)\b/i.test(
+    message
+  );
+}
+
 export function chunkArray<T>(items: T[], size = 200): T[][] {
   if (items.length === 0) return [];
   const chunks: T[][] = [];

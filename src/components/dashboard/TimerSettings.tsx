@@ -614,7 +614,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
                           const next = typeof val === 'number' ? Math.max(1, Math.min(120, Math.round(val))) : 5;
                           setStopwatchRestReminderMinutes(next);
                         }}
-                        className="w-16 h-7 py-0 px-2 rounded-lg text-xs leading-normal text-center bg-slate-950/60 border-slate-800/90 ld-emerald focus:border-emerald-500/60 font-mono font-bold"
+                        className="w-20 h-7 py-0 rounded-lg text-xs leading-normal text-center bg-slate-950/60 border-slate-800/90 ld-emerald focus:border-emerald-500/60 font-mono font-bold"
                       />
                       <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider select-none">
                         min
@@ -645,7 +645,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
                         }
                         setLoopCount(0);
                       }}
-                      className="w-20 h-7 py-0 px-2 rounded-lg text-xs leading-normal text-center bg-slate-950/50 border-slate-800/90 text-slate-100 focus:border-indigo-500/60 font-mono font-bold"
+                      className="w-20 h-7 py-0 rounded-lg text-xs leading-normal text-center bg-slate-950/50 border-slate-800/90 text-slate-100 focus:border-indigo-500/60 font-mono font-bold"
                     />
                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider select-none">
                       Times

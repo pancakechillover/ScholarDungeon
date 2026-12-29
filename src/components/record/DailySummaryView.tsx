@@ -37,9 +37,7 @@ import {
   formatIsoToHHMM,
   formatMinutesCompact,
   getActiveLedgerCategories,
-  insertPointEntry,
   isLiveTimerLedgerEntry,
-  LEDGER_CAT_IDS,
   summarizeLedgerDayAudit,
   updateEntryEndTime,
   type LedgerChainAnomaly,
@@ -309,23 +307,6 @@ export const DailySummaryView: React.FC<DailySummaryViewProps> = ({ state, dunge
 
   const handleSaveAndSleepNow = () => {
     onSave(today.dateString, rating, reflection, mood, title);
-    if (!ledgerAudit.hasOpenSleepEntry) {
-      const sleepCat =
-        ledgerCategories.find((c) => c.isSleep)?.id || LEDGER_CAT_IDS.sleep;
-      const { entries: nextEntries } = insertPointEntry(
-        state.ledgerEntries || [],
-        {
-          settlementDate: today.dateString,
-          startedAt: new Date().toISOString(),
-          event: 'Sleep',
-          categoryId: sleepCat,
-          source: 'point',
-        },
-        state.timeSettings,
-        state.ledgerCategories
-      );
-      onUpdateState?.({ ledgerEntries: nextEntries, lastUpdated: new Date().toISOString() });
-    }
     onNavigateToStats();
   };
 

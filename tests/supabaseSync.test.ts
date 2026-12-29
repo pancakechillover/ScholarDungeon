@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { mintSupabaseJwt } from '../api/_shared/supabaseJwt';
 import {
+  CURSOR_OVERLAP_MS,
   applyTableRowsToLocalBundle,
   buildCanonicalSyncState,
   chunkArray,
+  computePullSinceIso,
   diffSyncSnapshots,
+  isSupabaseAuthError,
   mergeRemoteProfileIntoState,
+  pickNewestIso,
   shouldApplyRemoteRow,
 } from '../src/utils/supabaseSyncMap';
 import {
@@ -256,4 +260,57 @@ test('chunkArray partitions large migrations evenly', () => {
   assert.equal(chunkArray([], 200).length, 0);
   const chunks = chunkArray(Array.from({ length: 450 }, (_, i) => i), 200);
   assert.deepEqual(chunks.map((c) => c.length), [200, 200, 50]);
+});
+
+test('computePullSinceIso rewinds cursor by overlap window and handles empty/invalid cursors', () => {
+  assert.equal(computePullSinceIso(null), null);
+  assert.equal(computePullSinceIso(''), null);
+  assert.equal(computePullSinceIso('not-a-date'), null);
+  const cursor = '2026-12-29T04:10:00.000Z';
+  const expected = new Date(Date.parse(cursor) - CURSOR_OVERLAP_MS).toISOString();
+  assert.equal(computePullSinceIso(cursor), expected);
+});
+
+test('pickNewestIso keeps newest valid server timestamp and ignores invalid values', () => {
+  assert.equal(pickNewestIso('', '2026-12-29T04:00:00.000Z'), '2026-12-29T04:00:00.000Z');
+  assert.equal(pickNewestIso('2026-12-29T04:05:00.000Z', '2026-12-29T04:02:00.000Z'), '2026-12-29T04:05:00.000Z');
+  assert.equal(pickNewestIso('2026-12-29T04:05:00.000Z', '2026-12-29T04:09:00.000Z'), '2026-12-29T04:09:00.000Z');
+  assert.equal(pickNewestIso('2026-12-29T04:05:00.000Z', 'invalid'), '2026-12-29T04:05:00.000Z');
+});
+
+test('isSupabaseAuthError matches expired JWT / 401 errors without matching generic failures', () => {
+  assert.equal(isSupabaseAuthError('JWT expired'), true);
+  assert.equal(isSupabaseAuthError('PGRST301: JWSError'), true);
+  assert.equal(isSupabaseAuthError('Unauthorized (401)'), true);
+  assert.equal(isSupabaseAuthError('network timeout'), false);
+  assert.equal(isSupabaseAuthError(null), false);
+});
+
+test('applyTableRowsToLocalBundle merges missed remote rows non-destructively when replaceMissing is false', () => {
+  const local = makeBaseState();
+  const bundled = applyTableRowsToLocalBundle({
+    prevState: local,
+    prevDungeons: [],
+    prevMajorDungeons: [],
+    replaceMissing: false,
+    rowsByTable: {
+      sd_ledger_entries: [
+        {
+          id: 'ios_backfill_1',
+          deleted_at: null,
+          payload: {
+            id: 'ios_backfill_1',
+            settlementDate: '2026-12-28',
+            startedAt: '2026-12-28T13:00:00.000Z',
+            event: 'Reading on iOS',
+            categoryId: 'cat_work',
+          },
+        },
+      ],
+    },
+  });
+  assert.deepEqual(
+    (bundled.state.ledgerEntries || []).map((e) => e.id).sort(),
+    ['ios_backfill_1', 'l1', 'l2']
+  );
 });

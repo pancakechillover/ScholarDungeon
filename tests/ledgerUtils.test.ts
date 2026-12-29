@@ -5,6 +5,7 @@ import {
   applySleepRecordToLedgerAndLogs,
   applyStartOfDaySleepEntry,
   buildInitialLedgerDefaults,
+  buildLedgerListRowsForDay,
   buildListPointIso,
   buildLiveTimerLedgerEntries,
   buildPointIso,
@@ -13,6 +14,7 @@ import {
   computeDayLedgerStats,
   DEFAULT_LEDGER_CATEGORIES,
   detectLedgerDayAnomalies,
+  detectLedgerListRowAnomalies,
   getDaySleepSummaryFromLedger,
   getEntryDurationMinutes,
   getLedgerEntrySettlementDate,
@@ -1581,6 +1583,95 @@ test('previewRematchUnclassifiedLedgerEntries & applyRematchUnclassifiedLedgerEn
   assert.equal(applied.find((e) => e.id === 'u_nomatch')?.categoryId, null);
   assert.equal(applied.find((e) => e.id === 'classified_keep')?.categoryId, LEDGER_CAT_IDS.leisure);
   assert.equal(applied.find((e) => e.id === 'pause_skip')?.categoryId, null);
+});
+
+test('buildLedgerListRowsForDay places Wake up first and Fell asleep last across overnight and night-owl sleep without duplicating stats', () => {
+  const ts = {
+    morning: { start: 4, end: 14 },
+    afternoon: { start: 14, end: 19 },
+    night: { start: 19, end: 4 },
+  };
+  const entries = [
+    {
+      id: 'slp_night',
+      settlementDate: '2026-12-29',
+      startedAt: new Date(2026, 11, 28, 23, 30, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 29, 7, 30, 0, 0).toISOString(),
+      event: 'Sleep',
+      categoryId: LEDGER_CAT_IDS.sleep,
+      source: 'point' as const,
+    },
+    {
+      id: 'eve_study',
+      settlementDate: '2026-12-28',
+      startedAt: new Date(2026, 11, 28, 22, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 28, 23, 0, 0, 0).toISOString(),
+      event: 'Reading',
+      categoryId: LEDGER_CAT_IDS.study,
+      source: 'point' as const,
+    },
+    {
+      id: 'mor_bk',
+      settlementDate: '2026-12-29',
+      startedAt: new Date(2026, 11, 29, 7, 30, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 29, 8, 0, 0, 0).toISOString(),
+      event: 'Breakfast',
+      categoryId: LEDGER_CAT_IDS.life,
+      source: 'point' as const,
+    },
+    {
+      id: 'nap_pm',
+      settlementDate: '2026-12-29',
+      startedAt: new Date(2026, 11, 29, 13, 0, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 29, 13, 45, 0, 0).toISOString(),
+      event: 'Nap',
+      categoryId: LEDGER_CAT_IDS.sleep,
+      source: 'point' as const,
+    },
+    {
+      id: 'owl_sleep',
+      settlementDate: '2026-12-30',
+      startedAt: new Date(2026, 11, 30, 3, 15, 0, 0).toISOString(),
+      endedAt: new Date(2026, 11, 30, 9, 0, 0, 0).toISOString(),
+      event: 'Sleep',
+      categoryId: LEDGER_CAT_IDS.sleep,
+      source: 'point' as const,
+    },
+  ];
+
+  // Dec 28 ends with Fell asleep (23:30) and flags 30m gap after 23:00 Reading
+  const dec28 = buildLedgerListRowsForDay(entries, '2026-12-28', DEFAULT_LEDGER_CATEGORIES, ts);
+  assert.deepEqual(
+    dec28.map((r) => [r.rowKey, r.role, r.countsOnNextDay ?? false]),
+    [
+      ['eve_study', 'normal', false],
+      ['slp_night__start', 'sleep-start', true],
+    ]
+  );
+  const anom28 = detectLedgerListRowAnomalies(dec28, Date.now(), ts);
+  assert.equal(anom28.get('eve_study')?.kind, 'gap');
+  assert.equal(anom28.get('eve_study')?.diffMinutes, 30);
+  assert.equal(anom28.has('slp_night__start'), false);
+
+  // Dec 29 begins with Wake up (07:30, above 07:30 Breakfast!), keeps afternoon Nap as 1 normal row,
+  // and ends with night-owl Fell asleep (03:15 next calendar day, still Dec 29 settlement day)
+  const dec29 = buildLedgerListRowsForDay(entries, '2026-12-29', DEFAULT_LEDGER_CATEGORIES, ts);
+  assert.deepEqual(
+    dec29.map((r) => [r.rowKey, r.role]),
+    [
+      ['slp_night__end', 'sleep-end'],
+      ['mor_bk', 'normal'],
+      ['nap_pm', 'normal'],
+      ['owl_sleep__start', 'sleep-start'],
+    ]
+  );
+
+  // Dec 30 begins with Wake up (09:00) from the 03:15 night-owl sleep
+  const dec30 = buildLedgerListRowsForDay(entries, '2026-12-30', DEFAULT_LEDGER_CATEGORIES, ts);
+  assert.deepEqual(
+    dec30.map((r) => [r.rowKey, r.role]),
+    [['owl_sleep__end', 'sleep-end']]
+  );
 });
 
 

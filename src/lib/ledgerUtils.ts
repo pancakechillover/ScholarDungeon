@@ -1007,6 +1007,197 @@ export function detectLedgerDayAnomalies(
   return result;
 }
 
+export type LedgerListRowRole = 'normal' | 'sleep-start' | 'sleep-end';
+
+export interface LedgerListRowItem {
+  rowKey: string;
+  entry: LedgerEntry;
+  role: LedgerListRowRole;
+  /** Chronological anchor ISO for ordering and time-column display. */
+  anchorIso: string;
+  /** Opposite sleep boundary ISO (`endedAt` for sleep-start, `startedAt` for sleep-end). */
+  counterpartIso?: string;
+  /** True when a closed sleep-start anchor belongs to sleep counted on a later settlement day. */
+  countsOnNextDay?: boolean;
+}
+
+/**
+ * Builds the chronological row projection for a single settlement day in the
+ * Ledger List view. Non-sleep items and short daytime naps render once as
+ * normal rows; overnight/primary sleep renders a `sleep-start` (Fell asleep)
+ * anchor at bedtime on its start day and a `sleep-end` (Wake up) anchor at
+ * wake time on its wake-up day, so a fully recorded day begins with Wake up
+ * and ends with Fell asleep without duplicating records or double-counting stats.
+ */
+export function buildLedgerListRowsForDay(
+  allEntries: LedgerEntry[],
+  selectedDate: string,
+  categories?: LedgerCategory[],
+  timeSettings?: TimeSettings
+): LedgerListRowItem[] {
+  const rows: LedgerListRowItem[] = [];
+
+  for (const entry of allEntries) {
+    if (!entry.startedAt) continue;
+    const isSleep = isSleepCategoryId(entry.categoryId, categories);
+
+    if (!isSleep) {
+      const effectiveDay =
+        entry.settlementDate ||
+        getSettlementDay(new Date(entry.startedAt), timeSettings);
+      if (effectiveDay === selectedDate) {
+        rows.push({
+          rowKey: entry.id,
+          entry,
+          role: 'normal',
+          anchorIso: entry.startedAt,
+        });
+      }
+      continue;
+    }
+
+    const startDate = new Date(entry.startedAt);
+    if (Number.isNaN(startDate.getTime())) continue;
+    const startDay = getSettlementDay(startDate, timeSettings);
+
+    if (!entry.endedAt) {
+      const openDay = startDay || entry.settlementDate;
+      if (openDay === selectedDate) {
+        rows.push({
+          rowKey: entry.id,
+          entry,
+          role: 'sleep-start',
+          anchorIso: entry.startedAt,
+        });
+      }
+      continue;
+    }
+
+    const endDay = getLedgerEntrySettlementDate(entry, categories, timeSettings);
+    const shouldSplit = startDay !== endDay || isPrimarySleepCandidate(entry, endDay);
+    if (!shouldSplit) {
+      if (endDay === selectedDate) {
+        rows.push({
+          rowKey: entry.id,
+          entry,
+          role: 'normal',
+          anchorIso: entry.startedAt,
+        });
+      }
+      continue;
+    }
+
+    if (startDay === selectedDate) {
+      rows.push({
+        rowKey: `${entry.id}__start`,
+        entry,
+        role: 'sleep-start',
+        anchorIso: entry.startedAt,
+        counterpartIso: entry.endedAt,
+        countsOnNextDay: startDay !== endDay,
+      });
+    }
+    if (endDay === selectedDate) {
+      rows.push({
+        rowKey: `${entry.id}__end`,
+        entry,
+        role: 'sleep-end',
+        anchorIso: entry.endedAt,
+        counterpartIso: entry.startedAt,
+      });
+    }
+  }
+
+  const roleRank = (role: LedgerListRowRole): number => {
+    if (role === 'sleep-end') return 0; // Wake up stays above same-minute morning tasks
+    if (role === 'sleep-start') return 2; // Fell asleep stays below same-minute evening tasks
+    return 1;
+  };
+
+  return rows.sort((a, b) => {
+    const diff = new Date(a.anchorIso).getTime() - new Date(b.anchorIso).getTime();
+    if (diff !== 0) return diff;
+    const rankDiff = roleRank(a.role) - roleRank(b.role);
+    if (rankDiff !== 0) return rankDiff;
+    return a.rowKey.localeCompare(b.rowKey);
+  });
+}
+
+/**
+ * Checks consecutive rows in a List day projection (including `sleep-end` /
+ * `sleep-start` bookends) for unlogged gaps or overlaps, keyed by `rowKey`.
+ * Skips pairs after `sleep-start` because sleep continues until wake-up.
+ */
+export function detectLedgerListRowAnomalies(
+  rows: LedgerListRowItem[],
+  nowMs = Date.now(),
+  timeSettings?: TimeSettings
+): Map<string, LedgerChainAnomaly> {
+  const result = new Map<string, LedgerChainAnomaly>();
+  if (rows.length < 2) return result;
+
+  for (let i = 0; i < rows.length - 1; i++) {
+    const curRow = rows[i];
+    const nextRow = rows[i + 1];
+    if (curRow.role === 'sleep-start') continue;
+
+    const curEndIso =
+      curRow.role === 'sleep-end'
+        ? curRow.anchorIso
+        : curRow.entry.endedAt ||
+          new Date(getOpenLedgerEntryCutoffMs(curRow.entry, nowMs, timeSettings)).toISOString();
+    const curStartMs =
+      curRow.role === 'sleep-end'
+        ? new Date(curRow.anchorIso).getTime()
+        : new Date(curRow.entry.startedAt).getTime();
+    const curEndMs = new Date(curEndIso).getTime();
+    const nextStartIso = nextRow.anchorIso;
+    const nextStartMs = new Date(nextStartIso).getTime();
+    if (!Number.isFinite(curStartMs) || !Number.isFinite(curEndMs) || !Number.isFinite(nextStartMs)) {
+      continue;
+    }
+
+    const recordedDurationMin =
+      curRow.role === 'sleep-end'
+        ? 0
+        : getEntryDurationMinutes(curRow.entry, nowMs, timeSettings);
+    const spanToNextMin = Math.round((nextStartMs - curStartMs) / 60_000);
+    const rawGapMs = nextStartMs - curEndMs;
+    const diffMin = curRow.role === 'sleep-end' ? Math.round(rawGapMs / 60_000) : spanToNextMin - recordedDurationMin;
+
+    if (
+      rawGapMs >= 60_000 ||
+      (rawGapMs > 0 && diffMin >= 1 && formatIsoToHHMM(curEndIso) !== formatIsoToHHMM(nextStartIso))
+    ) {
+      const diffMinutes = Math.max(1, diffMin > 0 ? diffMin : Math.round(rawGapMs / 60_000));
+      result.set(curRow.rowKey, {
+        kind: 'gap',
+        afterEntryId: curRow.entry.id,
+        beforeEntryId: nextRow.entry.id,
+        gapStartIso: curEndIso,
+        gapEndIso: nextStartIso,
+        diffMinutes,
+        recordedDurationMin,
+        spanToNextMin,
+      });
+    } else if (curRow.role !== 'sleep-end' && rawGapMs <= -60_000 && recordedDurationMin > spanToNextMin) {
+      const diffMinutes = Math.max(1, recordedDurationMin - spanToNextMin);
+      result.set(curRow.rowKey, {
+        kind: 'overlap',
+        afterEntryId: curRow.entry.id,
+        beforeEntryId: nextRow.entry.id,
+        gapStartIso: nextStartIso,
+        gapEndIso: curEndIso,
+        diffMinutes,
+        recordedDurationMin,
+        spanToNextMin,
+      });
+    }
+  }
+
+  return result;
+}
+
 export interface LedgerNavigationTarget {
   dateStr: string;
   subView?: 'calendar' | 'entries' | 'analytics';

@@ -119,7 +119,7 @@ interface TodayViewProps {
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   dungeons: Dungeon[];
   majorDungeons?: MajorDungeon[];
-  onBack: () => void;
+  onBack?: () => void;
   setActiveTab: (tab: string) => void;
 }
 
@@ -149,7 +149,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   // Derive date boundaries based strictly on the selected `viewDate` settlement day
   const settlementDateStr = getSettlementDay(viewDate, state.timeSettings);
-  const baseDate = new Date(settlementDateStr);
+  const baseDate = parseISO(settlementDateStr);
   const startTime = new Date(baseDate);
   startTime.setHours(borderHour, 0, 0, 0);
   const endTime = new Date(startTime);
@@ -247,12 +247,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
   }, []);
 
   return (
-    <div className="w-full px-4 py-4 sm:px-8 sm:py-6">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <div className="w-full sd-page-pad">
+      <div className="max-w-3xl mx-auto space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-3xl font-black text-slate-50 tracking-tighter uppercase italic pr-3 flex items-center gap-2 sm:gap-3 min-w-0">
-              <ListPlus className="text-indigo-400 w-5 h-5 sm:w-7 sm:h-7 shrink-0" />
+            <h1 className="text-xl sm:text-2xl font-black text-slate-50 tracking-tighter uppercase italic pr-3 flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <ListPlus className="text-indigo-400 w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
               <span className="leading-none whitespace-nowrap pr-2">Agenda</span>
             </h1>
             <p className="text-sm text-slate-500 font-medium mt-0.5">
@@ -288,7 +288,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
             <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 shrink-0 h-10">
               <DatePicker
                 value={format(viewDate, 'yyyy-MM-dd')}
-                onChange={(newDateStr) => setViewDate(new Date(newDateStr))}
+                onChange={(newDateStr) => setViewDate(parseISO(newDateStr))}
                 indicators={datePickerIndicators}
                 timeSettings={state.timeSettings}
                 nav={{
@@ -305,17 +305,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
               </DatePicker>
             </div>
 
-            <button
-              onClick={onBack}
-              className="w-10 h-10 bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-all shrink-0"
-              title="Back to Sanctum"
-            >
-              <ArrowLeft size={20} />
-            </button>
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="w-10 h-10 bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-all shrink-0"
+                title="Back to Sanctum"
+              >
+                <ArrowLeft size={20} />
+              </button>
+            )}
           </div>
         </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6">
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
             <form onSubmit={(e) => handleAddTodo(e)} className="flex items-stretch gap-1.5 sm:gap-2 mb-4">
               <input
                 type="text"

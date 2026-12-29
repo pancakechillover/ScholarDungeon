@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.0.22';
+export const APP_VERSION = 'v2.0.33';
 export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '01:46:00';
+export const LAST_UPDATE_TIME = '15:09:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,115 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.0.33',
+    date: '2026-12-29',
+    time: '15:09:00',
+    title: 'Version 2.0.33 - Neighbor-First Block Snap & Smaller Gap Fill',
+    items: [
+      { category: 'UX', description: 'New block creation (drag-create and double-click) now snaps magnetically to adjacent block edges before falling back to the time grid.' },
+      { category: 'UX', description: 'Lowered Calendar Fill Gap threshold to 1 minute so short gaps show a clickable floating chip even at default zoom.' }
+    ]
+  },
+  {
+    version: 'v2.0.32',
+    date: '2026-12-29',
+    time: '15:05:00',
+    title: 'Version 2.0.32 - Floating Right-Side Time Block Inspector',
+    items: [
+      { category: 'UI', description: 'Floated the desktop New/Edit Time Block inspector over the right edge of the Calendar instead of docking it, preventing the calendar grid from squeezing.' }
+    ]
+  },
+  {
+    version: 'v2.0.31',
+    date: '2026-12-29',
+    time: '15:02:00',
+    title: 'Version 2.0.31 - Soft Date Highlight Contrast in Light & Dark Themes',
+    items: [
+      { category: 'UI', description: 'Softened .date-highlight tint so recorded days stay clearly distinct from the solid selected date in both light and dark themes; kept selected-day indicator dot pure white.' }
+    ]
+  },
+  {
+    version: 'v2.0.30',
+    date: '2026-12-29',
+    time: '14:59:00',
+    title: 'Version 2.0.30 - Merge Global Record Indicators in Every DatePicker',
+    items: [
+      { category: 'Bug Fix', description: 'DatePicker now merges app-wide record indicators with caller-supplied indicators so Agenda and all other views always highlight recorded and journal days.' }
+    ]
+  },
+  {
+    version: 'v2.0.29',
+    date: '2026-12-29',
+    time: '14:56:00',
+    title: 'Version 2.0.29 - Night-Owl Analytics Daily Timelines',
+    items: [
+      { category: 'Bug Fix', description: 'Anchored Daily Timelines ribbons in Ledger Analytics to dayStartHour with overnight clipping and midnight marker (no wrap-around).' },
+      { category: 'UI', description: 'Tightened Ledger analytics tooltip radius to rounded-xl.' }
+    ]
+  },
+  {
+    version: 'v2.0.28',
+    date: '2026-12-29',
+    time: '14:53:00',
+    title: 'Version 2.0.28 - Standalone Agenda & Journal Sidebar Entries',
+    items: [
+      { category: 'Feature', description: 'Added Agenda (/agenda) and Journal (/journal) as independent top-level desktop sidebar entries while keeping all existing jumps.' },
+      { category: 'Bug Fix', description: 'Fixed TodayView UTC date parsing and aligned its padding/radius with .sd-page-pad and rounded-xl.' }
+    ]
+  },
+  {
+    version: 'v2.0.27',
+    date: '2026-12-29',
+    time: '14:49:00',
+    title: 'Version 2.0.27 - Unified Date & Time Pickers with Record Highlights',
+    items: [
+      { category: 'Feature', description: 'Added global DatePicker record indicator context so every date picker marks recorded days (indigo dot) and journal days (amber dot).' },
+      { category: 'Bug Fix', description: 'Fixed DatePicker UTC parsing, added month/year quick-jump, Escape close, timeSettings-aware Today button, and replaced remaining native date/datetime-local inputs.' },
+      { category: 'UX', description: 'TimePicker now supports 9/930/9.30 shorthand, Escape close, ±5m/±15m nudge buttons, and dynamic viewport positioning.' }
+    ]
+  },
+  {
+    version: 'v2.0.26',
+    date: '2026-12-29',
+    time: '12:56:00',
+    title: 'Version 2.0.26 - Forward & Backward Merge Buttons in Ledger List',
+    items: [
+      { category: 'Feature', description: 'Added inline Merge with previous (↑) and Merge with next (↓) buttons on Ledger List rows and single-selection toolbar.' },
+      { category: 'Bug Fix', description: 'mergeLedgerEntries now honors preferredPrimaryId so merging forward/backward keeps the target block label/category while preserving linkedSessionId.' }
+    ]
+  },
+  {
+    version: 'v2.0.25',
+    date: '2026-12-29',
+    time: '12:51:00',
+    title: 'Version 2.0.25 - Sleep Bedtime & Wake-Up Bookends in Ledger List',
+    items: [
+      { category: 'Feature', description: 'Overnight and primary Sleep entries now show both Fell asleep (end of start day) and Wake up (top of wake-up day) points in Ledger List without duplicating records or double-counting stats.' },
+      { category: 'UX', description: 'Editing Wake up updates endedAt; editing bedtime updates startedAt; gap checks run after Wake up and before Fell asleep.' }
+    ]
+  },
+  {
+    version: 'v2.0.24',
+    date: '2026-12-29',
+    time: '12:46:00',
+    title: 'Version 2.0.24 - Reliable Cross-Device Realtime Sync Catch-Up',
+    items: [
+      { category: 'Bug Fix', description: 'Stopped local uploads and single Realtime events from advancing the pull cursor, eliminating skipped iOS/PC Ledger rows.' },
+      { category: 'Sync', description: 'Added paginated pulls (>1000 rows), 2-min overlap window, one-time safe reconciliation, focus/45s catch-up, JWT refresh retry, and offline/error outbox queueing.' }
+    ]
+  },
+  {
+    version: 'v2.0.23',
+    date: '2026-12-29',
+    time: '12:41:00',
+    title: 'Version 2.0.23 - Merge Qoder Fixes (Rest Output, Spinner, Ledger Tablet & EOD Sleep)',
+    items: [
+      { category: 'Bug Fix', description: 'End of Day "Save & Sleep Now" no longer inserts an extra Sleep entry; aligned SpinnerInput padding and Rest Reminder width.' },
+      { category: 'Feature', description: 'Switched top bar input to Output during Rest, syncing edits back to the finished session and linked Ledger entry.' },
+      { category: 'UI', description: 'Merged Ledger tablet/desktop breakpoint improvements (lg table grid, always-visible checkboxes, 7-day fit in Split/1024px).' }
+    ]
+  },
   {
     version: 'v2.0.22',
     date: '2026-12-29',

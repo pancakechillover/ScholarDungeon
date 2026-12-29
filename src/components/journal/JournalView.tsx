@@ -34,7 +34,7 @@ export interface JournalViewProps {
   onUpdateState?: (updates: Partial<AppState>) => void;
   dungeons?: Dungeon[];
   majorDungeons?: MajorDungeon[];
-  onBack: () => void;
+  onBack?: () => void;
   initialDate?: Date;
 }
 
@@ -613,13 +613,15 @@ export const JournalView: React.FC<JournalViewProps> = ({
                 <span className="hidden sm:inline">Export</span>
               </button>
 
-              <button
-                onClick={onBack}
-                className="w-10 h-10 rounded-xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors shrink-0"
-                title="Close Journal"
-              >
-                <X size={20} />
-              </button>
+              {onBack && (
+                <button
+                  onClick={onBack}
+                  className="w-10 h-10 rounded-xl bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors shrink-0"
+                  title="Close Journal"
+                >
+                  <X size={20} />
+                </button>
+              )}
             </div>
           </div>
         </div>

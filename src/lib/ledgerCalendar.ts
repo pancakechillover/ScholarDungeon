@@ -920,7 +920,8 @@ export function mergeLedgerEntries(
   entries: LedgerEntry[],
   targetIds: string[],
   timeSettings?: TimeSettings,
-  categories?: LedgerCategory[]
+  categories?: LedgerCategory[],
+  options?: { preferredPrimaryId?: string }
 ): { entries: LedgerEntry[]; merged: LedgerEntry | null } {
   const idSet = new Set(targetIds);
   if (idSet.size < 2) return { entries, merged: null };
@@ -930,11 +931,16 @@ export function mergeLedgerEntries(
     .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
   if (targets.length < 2) return { entries, merged: null };
 
+  const preferredPrimary = options?.preferredPrimaryId
+    ? targets.find((e) => e.id === options.preferredPrimaryId)
+    : undefined;
   const primary =
+    preferredPrimary ||
     targets.find((e) => getLedgerEntryKind(e) === 'focus' && Boolean(e.linkedSessionId)) ||
     targets.find((e) => getLedgerEntryKind(e) === 'focus') ||
     targets.find((e) => !e.isPause) ||
     targets[0];
+  const linkedFallback = targets.find((e) => Boolean(e.linkedSessionId))?.linkedSessionId;
   const first = targets[0];
   const last = targets[targets.length - 1];
 
@@ -970,6 +976,7 @@ export function mergeLedgerEntries(
     primary.categoryId ?? targets.find((t) => t.categoryId)?.categoryId ?? null;
   const baseMerged: LedgerEntry = {
     ...primary,
+    linkedSessionId: primary.linkedSessionId ?? linkedFallback,
     settlementDate: getSettlementDay(new Date(startedAt), timeSettings),
     startedAt,
     endedAt,
@@ -1035,6 +1042,42 @@ export function duplicateCalendarEntry(
     categories,
   });
   return { entries: nextEntries, created };
+}
+
+/**
+ * Snaps a minute offset (0..1440) for new-block creation with magnetic priority
+ * on nearby existing block edges (`startMin` / `endMin`), falling back to the
+ * regular time grid only when no neighbor edge is within the snap threshold.
+ */
+export function snapMinuteToNeighbors(
+  rawMin: number,
+  blocks: Array<{ startMin: number; endMin: number }>,
+  options?: { snapStepMin?: number; pxPerHour?: number; thresholdPx?: number }
+): { minute: number; snappedToNeighbor: boolean } {
+  const clamped = Math.max(0, Math.min(1440, rawMin));
+  const snapStep = Math.max(1, options?.snapStepMin ?? 5);
+  const pxPerHour = Math.max(1, options?.pxPerHour ?? 60);
+  const thresholdPx = options?.thresholdPx ?? 10;
+  const thresholdMin = Math.min(20, Math.max(snapStep, (thresholdPx / pxPerHour) * 60));
+
+  let bestEdge: number | null = null;
+  let bestDist = Infinity;
+  for (const b of blocks) {
+    for (const rawEdge of [b.startMin, b.endMin]) {
+      const edge = Math.max(0, Math.min(1440, Math.round(rawEdge)));
+      const dist = Math.abs(clamped - edge);
+      if (dist <= thresholdMin && dist < bestDist) {
+        bestDist = dist;
+        bestEdge = edge;
+      }
+    }
+  }
+
+  if (bestEdge !== null) {
+    return { minute: bestEdge, snappedToNeighbor: true };
+  }
+  const grid = Math.round(clamped / snapStep) * snapStep;
+  return { minute: Math.max(0, Math.min(1440, grid)), snappedToNeighbor: false };
 }
 
 export interface CalendarGapMatch {

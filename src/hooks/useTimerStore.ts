@@ -74,7 +74,7 @@ interface TimerStore {
   setShowFocusPrompt: (show: boolean) => void;
   setStudyNote: (note: string) => void;
   patchSessionNotes: (patch: Partial<SessionNoteDraft>) => void;
-  clearSessionNotes: (options?: { keepGoal?: boolean }) => void;
+  clearSessionNotes: (options?: { keepGoal?: boolean; keepOutput?: boolean }) => void;
   setPauseReason: (reason: string) => void;
   setLastCompletedSession: (session: LastCompletedSessionInfo | null) => void;
   setTimerMode: (mode: TimerMode) => void;
@@ -272,9 +272,11 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
     }),
   clearSessionNotes: (options) =>
     set((state) => {
-      const next = options?.keepGoal
-        ? { ...DEFAULT_SESSION_NOTES, goal: state.sessionNotes.goal }
-        : { ...DEFAULT_SESSION_NOTES };
+      const next = {
+        ...DEFAULT_SESSION_NOTES,
+        ...(options?.keepGoal ? { goal: state.sessionNotes.goal } : {}),
+        ...(options?.keepOutput ? { output: state.sessionNotes.output } : {}),
+      };
       try {
         localStorage.setItem('timer_sessionNotes', JSON.stringify(next));
       } catch {}

@@ -22,6 +22,7 @@ import {
   recalculateEfficiencyHistory 
 } from '../../lib/efficiencyUtils';
 import { playSound } from '../../lib/sound';
+import { DatePicker } from '../common/DatePicker';
 
 type RangePreset = 'all' | '7d' | '30d' | '90d' | 'month' | 'custom';
 
@@ -263,28 +264,26 @@ export const RecalculateHistoryModal: React.FC<RecalculateHistoryModalProps> = (
                     <label className="text-[11px] text-slate-400 block mb-1 font-medium">
                       Start Date
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={startDate}
-                      onChange={(e) => {
-                        setStartDate(e.target.value);
+                      onChange={(next) => {
+                        setStartDate(next);
                         setPreset('custom');
                       }}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 hover:border-indigo-500 font-mono"
                     />
                   </div>
                   <div>
                     <label className="text-[11px] text-slate-400 block mb-1 font-medium">
                       End Date
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={endDate}
-                      onChange={(e) => {
-                        setEndDate(e.target.value);
+                      onChange={(next) => {
+                        setEndDate(next);
                         setPreset('custom');
                       }}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 hover:border-indigo-500 font-mono"
                     />
                   </div>
                 </div>

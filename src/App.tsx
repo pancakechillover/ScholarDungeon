@@ -12,7 +12,9 @@ import {
   Coins,
   Scroll,
   RefreshCw,
-  Flame
+  Flame,
+  BookOpen,
+  ListPlus
 } from 'lucide-react';
 import { AppIcon } from './components/icons/AppIcon';
 import { TimelineIcon } from './components/icons/TimelineIcon';
@@ -42,8 +44,16 @@ import { playSound } from './lib/sound';
 import { getSessionRateAmount } from './lib/rewardLogic';
 import { getTierTargetMinutes } from './lib/expeditionPlan';
 import { generateTagId } from './lib/tags';
-import { parseSessionNoteToLedgerFields } from './lib/sessionLedgerSync';
+import {
+  buildSessionNoteFromLedgerEntry,
+  parseSessionNoteToLedgerFields,
+} from './lib/sessionLedgerSync';
 import { Dungeon, MajorDungeon, DungeonReward, AppState, ActiveWorkstationSession, Tag, TagColor, StudySession } from './types';
+import { buildDateRecordIndicators } from './lib/dateIndicators';
+import {
+  DatePickerIndicatorsProvider,
+  DatePickerTimeSettingsProvider,
+} from './components/common/DatePicker';
 import { SplashScreen } from './components/common/SplashScreen';
 import { UpdateChecker } from './components/common/UpdateChecker';
 import { APP_VERSION } from './version';
@@ -80,6 +90,7 @@ import type { WorkstationTimeoutInfo } from './components/modals/WorkstationTime
 // requests from triggering preview rate limits and to speed up initial boot.
 const viewComponents = {
   dashboard: createPreloadedComponent<any>(() => import('./components/dashboard/DashboardView').then(m => ({ default: m.DashboardView }))),
+  agenda: createPreloadedComponent<any>(() => import('./components/dashboard/TodayView').then(m => ({ default: m.TodayView }))),
   explore: createPreloadedComponent<any>(() => import('./components/expedition/ExploreView').then(m => ({ default: m.ExploreView }))),
   ledger: createPreloadedComponent<any>(() => import('./components/ledger/LedgerView').then(m => ({ default: m.LedgerView }))),
   dungeons: createPreloadedComponent<any>(() => import('./components/dungeons/DungeonsView').then(m => ({ default: m.DungeonsView }))),
@@ -97,6 +108,7 @@ const prefetchView = (id: string) => {
 };
 
 const DashboardView = viewComponents.dashboard;
+const TodayView = viewComponents.agenda;
 const ExploreView = viewComponents.explore;
 const LedgerView = viewComponents.ledger;
 const DungeonsView = viewComponents.dungeons;
@@ -198,7 +210,7 @@ function App() {
   });
 
   useEffect(() => {
-    const order = ['ledger', 'explore', 'dungeons', 'shop', 'journal', 'stats', 'settings', 'start-of-day', 'end-of-day'];
+    const order = ['agenda', 'journal', 'ledger', 'explore', 'dungeons', 'shop', 'stats', 'settings', 'start-of-day', 'end-of-day'];
     for (const id of order) prefetchView(id);
     const modalTimer = window.setTimeout(() => {
       [
@@ -213,7 +225,7 @@ function App() {
   // startup check. A refused or hanging request must not hold the page back.
   const [startOfDaySyncWaitElapsed, setStartOfDaySyncWaitElapsed] = useState(false);
   const [activeTab, setActiveTab] = useHistoryRoute(
-    ['dashboard', 'explore', 'ledger', 'dungeons', 'shop', 'stats', 'journal', 'settings', 'vault', 'start-of-day', 'end-of-day'],
+    ['dashboard', 'agenda', 'journal', 'explore', 'ledger', 'dungeons', 'shop', 'stats', 'settings', 'vault', 'start-of-day', 'end-of-day'],
     'dashboard'
   );
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
@@ -313,6 +325,8 @@ function App() {
   const restStartedAtRef = useRef<number | null>(readStoredRestStartedAt());
   const [restStartedAtMs, setRestStartedAtMs] = useState<number | null>(() => readStoredRestStartedAt());
   const prevIsRestingRef = useRef(isResting);
+  // Session whose output is being edited while the timer is in Rest.
+  const restOutputSessionIdRef = useRef<string | null>(null);
 
   const [pipVictorySummary, setPipVictorySummary] = useState<{ xp: number, coins: number, ts: number } | null>(null);
 
@@ -486,6 +500,7 @@ function App() {
   const [guideInitialPage, setGuideInitialPage] = useState(0);
   const [journalInitialDate, setJournalInitialDate] = useState<Date | undefined>(undefined);
   const [journalReturnTab, setJournalReturnTab] = useState<string>('stats');
+  const [journalOpenedAsSubpage, setJournalOpenedAsSubpage] = useState<boolean>(false);
 
   // Start of the Day and End of the Day are pages, like the journal: they own a
   // URL, they replace the tab instead of covering it, and each remembers where
@@ -509,6 +524,7 @@ function App() {
     } else {
       setJournalInitialDate(undefined);
     }
+    setJournalOpenedAsSubpage(true);
     setJournalReturnTab(returnTab ?? (activeTab === 'journal' ? 'stats' : activeTab));
     setActiveTab('journal');
   }, [activeTab, setActiveTab]);
@@ -684,6 +700,8 @@ function App() {
     getNow
   } = useGameState();
   setStateRef.current = setState;
+  const appStateRef = useRef(state);
+  appStateRef.current = state;
 
   const {
     authLoading,
@@ -2024,15 +2042,19 @@ function App() {
   // Every full-screen page owns the whole viewport; the rail would eat 256px of
   // a page that is itself a workspace.
   const isFullPageTab =
-    activeTab === 'journal' || activeTab === 'start-of-day' || activeTab === 'end-of-day';
+    activeTab === 'start-of-day' ||
+    activeTab === 'end-of-day' ||
+    (activeTab === 'journal' && journalOpenedAsSubpage);
   const hideSidebar = isFullscreenExplore || isFullPageTab;
   // Writing and planning surfaces do not want the global header (level bar,
   // timer, streaks) — it is noise there. Explore keeps its header.
-  const hideHeader = isFullPageTab;
+  const hideHeader = isFullPageTab || activeTab === 'journal';
   const lockLedgerViewport = activeTab === 'ledger' && isLedgerViewportLocked;
 
   const navItems = [
     { id: 'dashboard', label: 'Sanctum', icon: LayoutDashboard },
+    { id: 'agenda', label: 'Agenda', icon: ListPlus },
+    { id: 'journal', label: 'Journal', icon: BookOpen },
     { id: 'dungeons', label: 'Dungeons', icon: Sword },
     { id: 'explore', label: 'Explore', icon: TimerIcon },
     { id: 'ledger', label: 'Ledger', icon: TimelineIcon },
@@ -2371,6 +2393,50 @@ function App() {
     logRestSegment,
   ]);
 
+  // While resting, the top-bar (and Session Notes) Output edits belong to the
+  // just-finished session: mirror draft output changes into that session's note
+  // (which updateSession syncs to its linked Ledger entry). Leaving rest clears
+  // the Output draft so the next focus starts clean while keeping the Goal.
+  const restWasActiveRef = useRef(isResting);
+  useEffect(() => {
+    if (isResting) {
+      restWasActiveRef.current = true;
+      return;
+    }
+    if (restWasActiveRef.current) {
+      restWasActiveRef.current = false;
+      useTimerStore.getState().clearSessionNotes({ keepGoal: true });
+    }
+    if (!isResting) restOutputSessionIdRef.current = null;
+  }, [isResting]);
+
+  useEffect(() => {
+    if (!isResting) return;
+    const storeNow = useTimerStore.getState();
+    const resolveSid = () =>
+      restOutputSessionIdRef.current || useTimerStore.getState().lastCompletedSession?.id || null;
+    if (!resolveSid()) return;
+    let lastSynced = storeNow.sessionNotes.output.trim();
+    const unsubscribe = useTimerStore.subscribe((nextStore) => {
+      const nextOutput = nextStore.sessionNotes.output.trim();
+      if (nextOutput === lastSynced) return;
+      lastSynced = nextOutput;
+      const sid = resolveSid();
+      if (!sid) return;
+      const session = appStateRef.current.history.find((s) => s.id === sid);
+      if (!session) return;
+      const parsed = parseSessionNoteToLedgerFields(session.note);
+      if ((parsed.output || '').trim() === nextOutput) return;
+      const nextNote = buildSessionNoteFromLedgerEntry({
+        goal: parsed.goal,
+        note: parsed.note,
+        output: nextOutput || undefined,
+      });
+      updateSession(sid, { note: nextNote });
+    });
+    return unsubscribe;
+  }, [isResting, updateSession]);
+
   // Open-ended Rest (Stopwatch Rest and Flexible Rest overtime) auto-ends at
   // the 2h cap and resets to idle so an abandoned session cannot linger overnight.
   useEffect(() => {
@@ -2442,7 +2508,7 @@ function App() {
       const store = useTimerStore.getState();
       const sw = store.stopwatch;
       const notes = store.sessionNotes;
-      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
       const durMs = endMs - startMs;
       const mins = computeSpanFocusMinutes(startMs, endMs, 0);
       const expId = sw.expeditionId || null;
@@ -2479,6 +2545,7 @@ function App() {
         getEffectiveTimerLocation(state, taskBoundLocation, new Date(endMs)) ||
         undefined;
 
+      let committedId: string | null = null;
       if (durMs >= 30_000 || mins >= 1) {
         const effectiveMins = Math.max(1, mins);
         const settlementDate = getSettlementDay(new Date(startMs), state.timeSettings);
@@ -2511,7 +2578,16 @@ function App() {
             skipRewards: !expId,
           }
         );
-        if (sess?.id) linkedSessionId = sess.id;
+        if (sess?.id) {
+          linkedSessionId = sess.id;
+          committedId = sess.id;
+          store.setLastCompletedSession({
+            id: sess.id,
+            timestamp: endMs,
+            duration: effectiveMins,
+            dungeonName: eventLabel,
+          });
+        }
 
         appendLedgerSegment({
           startMs,
@@ -2532,6 +2608,7 @@ function App() {
           settledXp: sess?.xpEarned || 0,
         });
       }
+      return committedId;
     },
     [dungeons, majorDungeons, state, ledgerCategories, completeSession, appendLedgerSegment]
   );
@@ -2539,6 +2616,7 @@ function App() {
   const handleStartStopwatch = useCallback(() => {
     const store = useTimerStore.getState();
     const nowMs = Date.now();
+    restOutputSessionIdRef.current = null;
     if (isResting || isRestOvertime) {
       stopwatchRestTransitionLockRef.current = false;
       flexibleRestActionLockRef.current = false;
@@ -2623,17 +2701,19 @@ function App() {
       accumulatedMs: 0,
       uncommittedMs: 0,
     });
+    let committedId: string | null = null;
     if (plan.commitFocusSpan) {
-      commitStopwatchSpan(plan.commitFocusSpan.startMs, plan.commitFocusSpan.endMs);
+      committedId = commitStopwatchSpan(plan.commitFocusSpan.startMs, plan.commitFocusSpan.endMs);
     }
     if (plan.pauseSpan) {
       logLedgerPauseSegment(plan.pauseSpan.startMs, plan.pauseSpan.endMs, pauseLabel);
     }
     store.setRunStartTime(null);
-    store.clearSessionNotes({ keepGoal: true });
+    store.clearSessionNotes({ keepGoal: true, keepOutput: enableRest });
     store.setPauseReason('');
 
     if (enableRest) {
+      restOutputSessionIdRef.current = committedId;
       // Stopwatch Rest is open-ended count-up (no time limit); it runs until the next task starts.
       stopwatchRestTransitionLockRef.current = false;
       flexibleRestActionLockRef.current = false;
@@ -2729,6 +2809,7 @@ function App() {
         ledgerCategories
       );
       const store = useTimerStore.getState();
+      restOutputSessionIdRef.current = session.id;
       const notes = store.sessionNotes;
       const customNote = store.studyNote.trim() || store.stopwatch.event.trim();
       const isBound = Boolean(dungeonId);
@@ -2755,11 +2836,12 @@ function App() {
         settledXp: session.xpEarned || 0,
       });
       if (!options?.keepNotes) {
-        store.clearSessionNotes({ keepGoal: true });
+        const restWillStart = Boolean(enableRest && restDuration > 0);
+        store.clearSessionNotes({ keepGoal: true, keepOutput: restWillStart });
       }
       store.setPauseReason('');
     },
-    [dungeons, majorDungeons, state.tags, ledgerCategories, appendLedgerSegment]
+    [dungeons, majorDungeons, state.tags, ledgerCategories, appendLedgerSegment, enableRest, restDuration]
   );
 
   const logBackfilledSessionToLedger = useCallback(
@@ -2875,6 +2957,7 @@ function App() {
     if (!isResting || !isRestOvertime || store.timerMode !== 'countdown') return false;
     if (flexibleRestActionLockRef.current) return false;
     flexibleRestActionLockRef.current = true;
+    restOutputSessionIdRef.current = null;
     const nowMs = Date.now();
     const prevCompleted = store.lastCompletedSession;
     if (prevCompleted) {
@@ -2946,6 +3029,7 @@ function App() {
       });
       if (!plan.changed) return false;
 
+      restOutputSessionIdRef.current = null;
       if (!isResting && isLooping && loopTarget > 0 && loopCount >= loopTarget) {
         setLoopCount(0);
       }
@@ -3729,8 +3813,14 @@ function App() {
     [state.tags]
   );
 
+  const globalDateIndicators = useMemo(
+    () => buildDateRecordIndicators(state),
+    [state.ledgerEntries, state.history, state.dailyLogs, state.todayTodos, state.timeSettings]
+  );
+
   return (
-    <>
+    <DatePickerIndicatorsProvider value={globalDateIndicators}>
+      <DatePickerTimeSettingsProvider value={state.timeSettings}>
       <AnimatePresence>
         {!appReady && (
           <SplashScreen 
@@ -3878,7 +3968,14 @@ function App() {
             <NavItem 
               key={item.id}
               active={activeTab === item.id} 
-              onClick={() => { prefetchView(item.id); setActiveTab(item.id as any); }} 
+              onClick={() => {
+                if (item.id === 'journal') {
+                  setJournalOpenedAsSubpage(false);
+                  setJournalInitialDate(undefined);
+                }
+                prefetchView(item.id);
+                setActiveTab(item.id as any);
+              }} 
               onPrefetch={() => prefetchView(item.id)}
               icon={<item.icon size={22} />} 
               label={item.label} 
@@ -4473,6 +4570,16 @@ function App() {
               />
             )}
 
+            {activeTab === 'agenda' && (
+              <TodayView
+                state={state}
+                setState={setState}
+                dungeons={dungeons}
+                majorDungeons={majorDungeons}
+                setActiveTab={setActiveTab}
+              />
+            )}
+
             {activeTab === 'journal' && (
               <JournalView
                 state={state}
@@ -4481,7 +4588,14 @@ function App() {
                 dungeons={dungeons}
                 majorDungeons={majorDungeons}
                 initialDate={journalInitialDate}
-                onBack={() => setActiveTab((journalReturnTab as any) || 'stats')}
+                onBack={
+                  journalOpenedAsSubpage
+                    ? () => {
+                        setJournalOpenedAsSubpage(false);
+                        setActiveTab((journalReturnTab as any) || 'stats');
+                      }
+                    : undefined
+                }
               />
             )}
 
@@ -4658,7 +4772,7 @@ function App() {
       {!isFullscreenExplore && !isFullPageTab && (
         <div className="md:hidden fixed bottom-6 left-2.5 right-2.5 z-[90] pb-[env(safe-area-inset-bottom)]">
           <div className="bg-slate-900 border border-slate-700/80 rounded-[2rem] px-1.5 py-2 flex justify-between items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.7)] shadow-indigo-500/10 mx-auto max-w-md">
-            {navItems.filter(i => i.id !== 'settings').map(item => (
+            {navItems.filter(i => i.id !== 'settings' && i.id !== 'agenda' && i.id !== 'journal').map(item => (
               <MobileNavItem 
                 key={item.id}
                 active={activeTab === item.id} 
@@ -4859,7 +4973,8 @@ function App() {
       )}
       </Suspense>
     </div>
-    </>
+      </DatePickerTimeSettingsProvider>
+    </DatePickerIndicatorsProvider>
   );
 }
 

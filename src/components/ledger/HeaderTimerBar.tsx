@@ -313,13 +313,20 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     ? studyNote || stopwatch.event
     : stopwatch.event || studyNote;
   const isStopwatchPausedInput = !isCountdown && stopwatch.isPaused;
-  const headerInputValue = isStopwatchPausedInput
+  const isRestInput = isCountdownResting;
+  const headerInputValue = isRestInput
+    ? sessionNotes.output
+    : isStopwatchPausedInput
     ? pauseReason || stopwatch.pauseEvent
     : hasExpedition
     ? sessionNotes.goal
     : manualActivityName;
 
   const handleHeaderInputChange = (val: string, skipAutoTag = false) => {
+    if (isRestInput) {
+      patchSessionNotes({ output: val });
+      return;
+    }
     if (isStopwatchPausedInput) {
       setPauseReason(val);
       patchStopwatch({ pauseEvent: val });
@@ -555,7 +562,9 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
               }
             }}
             placeholder={
-              isStopwatchPausedInput
+              isRestInput
+                ? 'Output...'
+                : isStopwatchPausedInput
                 ? 'Pause reason...'
                 : hasExpedition
                 ? 'Session goal...'
@@ -950,7 +959,9 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
 
               <div className="space-y-1">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {isStopwatchPausedInput
+                  {isRestInput
+                    ? 'Output'
+                    : isStopwatchPausedInput
                     ? 'Pause Reason'
                     : hasExpedition
                     ? 'Session Goal'
@@ -964,7 +975,9 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
                     onCompositionEnd={handleHeaderCompositionEnd}
                     onChange={handleHeaderInputChangeEvent}
                     placeholder={
-                      isStopwatchPausedInput
+                      isRestInput
+                        ? 'Output...'
+                        : isStopwatchPausedInput
                         ? 'Pause reason...'
                         : hasExpedition
                         ? 'Session goal...'

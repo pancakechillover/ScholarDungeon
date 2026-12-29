@@ -14,6 +14,7 @@ import {
   moveCalendarEntry,
   resolveEditedBlockTimeRange,
   shiftCalendarAnchor,
+  snapMinuteToNeighbors,
   snapCalendarResizeEdge,
   updateCalendarEntryRange,
   type CalendarBlockSlice,
@@ -458,6 +459,64 @@ test('mergeLedgerEntries prefers a linked focus entry as primary over an unlinke
   assert.equal(res.merged.linkedSessionId, 'sess_keep');
   assert.equal(res.merged.startedAt, manual.startedAt);
   assert.equal(res.merged.endedAt, linked.endedAt);
+});
+
+test('mergeLedgerEntries honors preferredPrimaryId for merging with previous or next block while preserving linkedSessionId', () => {
+  const prev = makeEntry({
+    id: 'p_prev',
+    startedAt: new Date(2026, 11, 10, 9, 0, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 10, 9, 30, 0, 0).toISOString(),
+    event: 'Reading',
+    categoryId: 'cat_study',
+  });
+  const next = makeEntry({
+    id: 'p_next',
+    startedAt: new Date(2026, 11, 10, 9, 30, 0, 0).toISOString(),
+    endedAt: new Date(2026, 11, 10, 10, 15, 0, 0).toISOString(),
+    event: 'Writing',
+    categoryId: 'cat_work',
+    linkedSessionId: 'sess_1',
+  });
+
+  const mergePrev = mergeLedgerEntries([prev, next], ['p_prev', 'p_next'], undefined, undefined, {
+    preferredPrimaryId: 'p_prev',
+  });
+  assert.ok(mergePrev.merged);
+  assert.equal(mergePrev.merged.id, 'p_prev');
+  assert.equal(mergePrev.merged.event, 'Reading');
+  assert.equal(mergePrev.merged.categoryId, 'cat_study');
+  assert.equal(mergePrev.merged.linkedSessionId, 'sess_1');
+  assert.equal(mergePrev.merged.startedAt, prev.startedAt);
+  assert.equal(mergePrev.merged.endedAt, next.endedAt);
+
+  const mergeNext = mergeLedgerEntries([prev, next], ['p_prev', 'p_next'], undefined, undefined, {
+    preferredPrimaryId: 'p_next',
+  });
+  assert.ok(mergeNext.merged);
+  assert.equal(mergeNext.merged.id, 'p_next');
+  assert.equal(mergeNext.merged.event, 'Writing');
+  assert.equal(mergeNext.merged.categoryId, 'cat_work');
+  assert.equal(mergeNext.merged.startedAt, prev.startedAt);
+  assert.equal(mergeNext.merged.endedAt, next.endedAt);
+});
+
+test('snapMinuteToNeighbors prioritizes nearby block edges over the regular grid', () => {
+  const blocks = [
+    { startMin: 60, endMin: 133 }, // 01:00..02:13
+    { startMin: 152, endMin: 210 }, // 02:32..03:30
+  ];
+  assert.deepEqual(
+    snapMinuteToNeighbors(136, blocks, { snapStepMin: 5, pxPerHour: 60 }),
+    { minute: 133, snappedToNeighbor: true }
+  );
+  assert.deepEqual(
+    snapMinuteToNeighbors(149, blocks, { snapStepMin: 5, pxPerHour: 60 }),
+    { minute: 152, snappedToNeighbor: true }
+  );
+  assert.deepEqual(
+    snapMinuteToNeighbors(318, blocks, { snapStepMin: 5, pxPerHour: 60 }),
+    { minute: 320, snappedToNeighbor: false }
+  );
 });
 
 test('filterEntriesForCalendarWindow prunes outside entries while preserving overlaps, live entries, and pinned drags', () => {

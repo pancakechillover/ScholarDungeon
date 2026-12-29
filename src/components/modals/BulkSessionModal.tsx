@@ -68,6 +68,7 @@ import {
 } from '../../lib/sessionImport';
 import { StudySession, Dungeon, MajorDungeon, TimeSettings, Tag } from '../../types';
 import { DatePicker } from '../common/DatePicker';
+import { DateTime24Picker } from '../common/DateTime24Picker';
 import { TimePicker } from '../common/TimePicker';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { resolveMatchingDungeonIds } from '../../lib/recentSessionsFilter';
@@ -1016,16 +1017,11 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                               Auto from End
                             </button>
                           </div>
-                          <input
-                            type="datetime-local"
+                          <DateTime24Picker
                             value={singleStartInput}
-                            onChange={(e) => setSingleStartInput(e.target.value)}
-                            className={cn(
-                              'w-full bg-slate-950/70 border rounded-xl py-2 px-3 text-sm outline-none transition-all font-mono',
-                              flashedField === 'start'
-                                ? 'text-indigo-400 font-semibold border-indigo-500/60 ring-2 ring-indigo-500/30'
-                                : 'text-white border-slate-800 focus:border-indigo-500'
-                            )}
+                            onChange={setSingleStartInput}
+                            tone={flashedField === 'start' ? 'indigo' : 'default'}
+                            flashed={flashedField === 'start'}
                           />
                         </div>
 
@@ -1046,18 +1042,11 @@ export const BulkSessionModal: React.FC<BulkSessionModalProps> = ({
                               Auto from Start
                             </button>
                           </div>
-                          <input
-                            type="datetime-local"
+                          <DateTime24Picker
                             value={singleEndInput}
-                            onChange={(e) => setSingleEndInput(e.target.value)}
-                            className={cn(
-                              'w-full bg-slate-950/70 border rounded-xl py-2 px-3 text-sm outline-none transition-all font-mono',
-                              isSingleRangeInvalid
-                                ? 'text-rose-400 font-semibold border-rose-500/70'
-                                : flashedField === 'end'
-                                  ? 'text-emerald-400 font-semibold border-emerald-500/60 ring-2 ring-emerald-500/30'
-                                  : 'text-white border-slate-800 focus:border-emerald-500'
-                            )}
+                            onChange={setSingleEndInput}
+                            tone={isSingleRangeInvalid ? 'rose' : flashedField === 'end' ? 'emerald' : 'default'}
+                            flashed={flashedField === 'end'}
                           />
                           {isSingleRangeInvalid && (
                             <p className="text-[11px] text-rose-400 font-medium">

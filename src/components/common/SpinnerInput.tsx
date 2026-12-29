@@ -119,7 +119,7 @@ export const SpinnerInput: React.FC<SpinnerInputProps> = ({
         className={cn(
           "w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white text-sm focus:border-indigo-500 transition-colors",
           className,
-          "!pr-6",
+          "px-6",
           isInfinity && "text-indigo-400 font-bold"
         )} 
         {...props}

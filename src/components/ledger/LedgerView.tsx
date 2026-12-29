@@ -48,11 +48,13 @@ import { useTimerStore } from '../../hooks/useTimerStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import {
   applyRematchUnclassifiedLedgerEntries,
+  buildLedgerListRowsForDay,
   buildListPointIso,
   buildLiveTimerLedgerEntries,
   buildPointIso,
   computeDayLedgerStats,
   detectLedgerDayAnomalies,
+  detectLedgerListRowAnomalies,
   formatIsoToHHMM,
   formatMinutesCompact,
   getActiveLedgerCategories,
@@ -76,6 +78,7 @@ import {
   updateEntryEndTime,
   updatePointStartTime,
   type LedgerChainAnomaly,
+  type LedgerListRowRole,
   type LedgerNavigationRequest,
 } from '../../lib/ledgerUtils';
 import { cn, getSettlementDay, getSessionUnitMinutes } from '../../lib/utils';
@@ -542,6 +545,13 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     [displayEntries, selectedDate, state.timeSettings]
   );
 
+  // List-only chronological projection: adds Fell asleep (at bedtime on start day)
+  // and Wake up (at wake time on wake-up day) bookends for overnight/primary sleep.
+  const dayListRows = useMemo(
+    () => buildLedgerListRowsForDay(displayEntries, selectedDate, categories, state.timeSettings),
+    [displayEntries, selectedDate, categories, state.timeSettings]
+  );
+
   // Apply external jump requests (e.g. from End of the Day gap audit or Stats)
   useEffect(() => {
     if (!navigationRequest || navigationRequest.nonce === lastHandledNavNonceRef.current) return;
@@ -589,8 +599,9 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
 
   const normalizedListSearch = listSearch.trim().toLowerCase();
 
-  const filteredDayEntries = useMemo(() => {
-    return dayEntries.filter((e) => {
+  const filteredDayListRows = useMemo(() => {
+    return dayListRows.filter((row) => {
+      const e = row.entry;
       if (listFilterCat === 'untagged') {
         if (e.categoryId || e.isPause) return false;
       } else if (listFilterCat !== 'all') {
@@ -607,13 +618,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         const catName = e.categoryId ? catMap.get(e.categoryId)?.name || '' : '';
         const tagName = e.tagId ? tagMap.get(e.tagId)?.name || '' : '';
         const kindLabel = getLedgerEntryKind(e);
-        const haystack = `${e.event} ${boundName} ${e.note || ''} ${e.output || ''} ${catName} ${tagName} ${kindLabel}`.toLowerCase();
+        const roleLabel =
+          row.role === 'sleep-end' ? 'wake up' : row.role === 'sleep-start' ? 'fell asleep sleep' : '';
+        const haystack = `${e.event} ${boundName} ${e.note || ''} ${e.output || ''} ${catName} ${tagName} ${kindLabel} ${roleLabel}`.toLowerCase();
         if (!haystack.includes(normalizedListSearch)) return false;
       }
       return true;
     });
   }, [
-    dayEntries,
+    dayListRows,
     listFilterCat,
     listOnlyMissingOutput,
     listOnlyUnbound,
@@ -623,6 +636,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     catMap,
     tagMap,
   ]);
+
+  const filteredDayEntries = useMemo(
+    () => filteredDayListRows.map((r) => r.entry),
+    [filteredDayListRows]
+  );
 
   const dayCategoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -672,10 +690,20 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     [dayEntries, selectedDate, state.timeSettings, categories, nextDayFirstStartMs]
   );
 
+  const lastDayListRow = dayListRows.length > 0 ? dayListRows[dayListRows.length - 1] : null;
+  const lastFilteredListRow =
+    filteredDayListRows.length > 0 ? filteredDayListRows[filteredDayListRows.length - 1] : null;
   const showTrailingEndAnchor = Boolean(
     trailingEndAnchor &&
-      filteredDayEntries.length > 0 &&
-      filteredDayEntries[filteredDayEntries.length - 1].id === trailingEndAnchor.sourceEntryId
+      lastDayListRow?.role !== 'sleep-start' &&
+      lastFilteredListRow &&
+      lastFilteredListRow.role === 'normal' &&
+      lastFilteredListRow.entry.id === trailingEndAnchor.sourceEntryId
+  );
+
+  const dayListRowAnomalies = useMemo(
+    () => detectLedgerListRowAnomalies(dayListRows, effectiveNowMs, state.timeSettings),
+    [dayListRows, effectiveNowMs, state.timeSettings]
   );
 
   const dayAnomalies = useMemo(
@@ -1043,11 +1071,16 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     });
   };
 
-  const handleMergeEntries = (targetIds: string[]) => {
+  const handleMergeEntries = (
+    targetIds: string[],
+    options?: { preferredPrimaryId?: string; label?: string }
+  ) => {
     if (targetIds.length < 2) return;
     const count = targetIds.length;
-    commitEntriesWithUndo(`Merged ${count} blocks`, (prev) => {
-      const res = mergeLedgerEntries(prev, targetIds, state.timeSettings, categories);
+    commitEntriesWithUndo(options?.label || `Merged ${count} blocks`, (prev) => {
+      const res = mergeLedgerEntries(prev, targetIds, state.timeSettings, categories, {
+        preferredPrimaryId: options?.preferredPrimaryId,
+      });
       return res.merged ? res.entries : prev;
     });
     setSelectedRowIds(new Set());
@@ -1152,16 +1185,23 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const focusListCell = (
     entry: LedgerEntry,
     cell: EditableListCell,
-    anchor?: HTMLElement | null
+    anchor?: HTMLElement | null,
+    opts?: { rowKey?: string; role?: LedgerListRowRole; anchorIso?: string }
   ) => {
     if (isLiveTimerLedgerEntry(entry)) {
       openLiveEntryControl(anchor);
       return;
     }
+    const targetKey = opts?.rowKey || entry.id;
     skipInlineBlurRef.current = false;
     setEditingTrailingCell(null);
-    setEditingTimeRowId(cell === 'time' ? entry.id : null);
-    if (cell === 'time') setEditingTimeVal(formatIsoToHHMM(entry.startedAt));
+    setEditingTimeRowId(cell === 'time' ? targetKey : null);
+    if (cell === 'time') {
+      const iso =
+        opts?.anchorIso ||
+        (opts?.role === 'sleep-end' ? entry.endedAt || entry.startedAt : entry.startedAt);
+      setEditingTimeVal(formatIsoToHHMM(iso));
+    }
     setEditingEventRowId(cell === 'event' ? entry.id : null);
     if (cell === 'event') setEditingEventVal(entry.event);
     setEditingNoteRowId(cell === 'note' ? entry.id : null);
@@ -1500,24 +1540,51 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     }
   };
 
-  const handleCommitTimeEdit = (entry: LedgerEntry) => {
+  const handleCommitTimeEdit = (entry: LedgerEntry, role: LedgerListRowRole = 'normal') => {
     const parsed = parseClockInput(editingTimeVal);
     setEditingTimeRowId(null);
     if (!parsed) return;
+    if (role === 'sleep-end' && entry.endedAt) {
+      const startMs = new Date(entry.startedAt).getTime();
+      let nextEndIso = buildListPointIso(selectedDate, parsed, {
+        timeSettings: state.timeSettings,
+        existingDayEntries: dayEntries,
+        referenceStartedAtIso: entry.endedAt,
+      });
+      if (new Date(nextEndIso).getTime() <= startMs) {
+        nextEndIso = buildPointIso(selectedDate, parsed, entry.startedAt, dayStartHour);
+      }
+      if (new Date(nextEndIso).getTime() <= startMs) {
+        showToast('Wake-up time must be after bedtime.');
+        return;
+      }
+      if (nextEndIso === entry.endedAt) return;
+      commitEntriesWithUndo('Edited wake-up time', (prev) =>
+        updateEntryEndTime(prev, entry.id, nextEndIso, {
+          categories,
+          timeSettings: state.timeSettings,
+        })
+      );
+      return;
+    }
     const isClosedSleep = Boolean(entry.endedAt && isSleepCategoryId(entry.categoryId, categories));
     const nextIso =
       (isClosedSleep && entry.endedAt
         ? resolveSleepStartIsoBeforeEnd(parsed, entry.endedAt)
         : null) ||
-      buildListPointIso(entry.settlementDate, parsed, {
-        timeSettings: state.timeSettings,
-        existingDayEntries: dayEntries,
-        referenceStartedAtIso: entry.startedAt,
-      });
+      buildListPointIso(
+        role === 'sleep-start' ? selectedDate : entry.settlementDate,
+        parsed,
+        {
+          timeSettings: state.timeSettings,
+          existingDayEntries: dayEntries,
+          referenceStartedAtIso: entry.startedAt,
+        }
+      );
     if (nextIso === entry.startedAt) return;
-    commitEntriesWithUndo('Edited start time', (prev) =>
+    commitEntriesWithUndo(isClosedSleep ? 'Edited bedtime' : 'Edited start time', (prev) =>
       updatePointStartTime(prev, entry.id, nextIso, state.timeSettings, {
-        preserveSettlementDate: true,
+        preserveSettlementDate: role !== 'sleep-start',
         categories,
       })
     );
@@ -1941,8 +2008,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     listOnlyUnbound ||
     normalizedListSearch.length > 0;
   const selectableFilteredEntries = useMemo(
-    () => filteredDayEntries.filter((e) => !isLiveTimerLedgerEntry(e)),
-    [filteredDayEntries]
+    () =>
+      filteredDayListRows
+        .filter((r) => r.role === 'normal' && !isLiveTimerLedgerEntry(r.entry))
+        .map((r) => r.entry),
+    [filteredDayListRows]
   );
   const allFilteredSelected =
     selectableFilteredEntries.length > 0 &&
@@ -1983,6 +2053,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     },
     onResumeEntry,
     openSplitModal,
+    handleMergeEntries,
     handleDeleteEntry,
   };
 
@@ -2033,7 +2104,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {(subView === 'calendar' || subView === 'split') && (
             <>
               <button
@@ -2656,6 +2727,60 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     )}
                   />
 
+                  {selectedRowIds.size === 1 && (() => {
+                    const onlyId = Array.from(selectedRowIds)[0];
+                    const rowIdx = filteredDayListRows.findIndex(
+                      (r) => r.role === 'normal' && r.entry.id === onlyId
+                    );
+                    const prevR = rowIdx > 0 ? filteredDayListRows[rowIdx - 1] : null;
+                    const nextR =
+                      rowIdx >= 0 && rowIdx < filteredDayListRows.length - 1
+                        ? filteredDayListRows[rowIdx + 1]
+                        : null;
+                    const canPrev = Boolean(
+                      prevR && prevR.role === 'normal' && !isLiveTimerLedgerEntry(prevR.entry)
+                    );
+                    const canNext = Boolean(
+                      nextR && nextR.role === 'normal' && !isLiveTimerLedgerEntry(nextR.entry)
+                    );
+                    return (
+                      <>
+                        {canPrev && prevR && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleMergeEntries([prevR.entry.id, onlyId], {
+                                preferredPrimaryId: prevR.entry.id,
+                                label: 'Merged with previous block',
+                              })
+                            }
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
+                            title={`Merge with previous: "${prevR.entry.event}"`}
+                          >
+                            <GitMerge size={11.5} className="text-indigo-500" />
+                            <span>Merge prev</span>
+                          </button>
+                        )}
+                        {canNext && nextR && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleMergeEntries([onlyId, nextR.entry.id], {
+                                preferredPrimaryId: nextR.entry.id,
+                                label: 'Merged with next block',
+                              })
+                            }
+                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
+                            title={`Merge with next: "${nextR.entry.event}"`}
+                          >
+                            <GitMerge size={11.5} className="text-indigo-500" />
+                            <span>Merge next</span>
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
+
                   {selectedRowIds.size >= 2 && (
                     <button
                       type="button"
@@ -2681,7 +2806,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             )}
 
             {/* Continuous Single-Line Columnar Timeline */}
-            {dayEntries.length === 0 ? (
+            {dayListRows.length === 0 ? (
               <div className="px-6 py-12 text-center space-y-2">
                 <TimelineIcon size={26} className="mx-auto text-slate-500" />
                 <div className="text-sm font-bold text-slate-200">
@@ -2691,7 +2816,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   Start the top timer bar, log a starting time point below, or click Import to load your notebook.
                 </p>
               </div>
-            ) : filteredDayEntries.length === 0 ? (
+            ) : filteredDayListRows.length === 0 ? (
               <div className="px-6 py-10 text-center space-y-2">
                 <div className="text-sm font-bold text-slate-200">
                   No matching entries for this filter
@@ -2718,7 +2843,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   className={cn(
                     isSplit
                       ? 'hidden'
-                      : 'hidden md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3 px-4 sm:px-6 py-2 border-b border-slate-800/70 bg-slate-950/20 text-[10px] font-bold uppercase tracking-wider text-slate-500 items-center'
+                      : 'hidden lg:grid lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_108px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_108px] lg:gap-x-3 px-4 sm:px-6 py-2 border-b border-slate-800/70 bg-slate-950/20 text-[10px] font-bold uppercase tracking-wider text-slate-500 items-center'
                   )}
                 >
                   <button
@@ -2757,24 +2882,54 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 </div>
 
                 <div className="py-1">
-                  {filteredDayEntries.map((entry, idx) => {
+                  {filteredDayListRows.map((row, idx) => {
+                    const entry = row.entry;
                     const isFirst = idx === 0;
-                    const isLast = idx === filteredDayEntries.length - 1;
-                    const rowAnomaly = dayAnomalies.get(entry.id);
-                    const nextVisibleEntry = filteredDayEntries[idx + 1];
+                    const isLast = idx === filteredDayListRows.length - 1;
+                    const rowAnomaly = dayListRowAnomalies.get(row.rowKey);
+                    const prevVisibleRow = idx > 0 ? filteredDayListRows[idx - 1] : null;
+                    const nextVisibleRow = filteredDayListRows[idx + 1];
                     const showInlineAnomalyRow = Boolean(
-                      rowAnomaly && nextVisibleEntry && nextVisibleEntry.id === rowAnomaly.beforeEntryId
+                      rowAnomaly && nextVisibleRow && nextVisibleRow.entry.id === rowAnomaly.beforeEntryId
                     );
                     const hasRowBelow = !isLast || showTrailingEndAnchor;
                     const isLiveTimer = isLiveTimerLedgerEntry(entry);
+                    const prevMergeTarget =
+                      row.role === 'normal' &&
+                      !isLiveTimer &&
+                      prevVisibleRow &&
+                      prevVisibleRow.role === 'normal' &&
+                      !isLiveTimerLedgerEntry(prevVisibleRow.entry)
+                        ? {
+                            id: prevVisibleRow.entry.id,
+                            label:
+                              (prevVisibleRow.entry.dungeonId
+                                ? dungeonNameMap.get(prevVisibleRow.entry.dungeonId)
+                                : undefined) || prevVisibleRow.entry.event,
+                          }
+                        : null;
+                    const nextMergeTarget =
+                      row.role === 'normal' &&
+                      !isLiveTimer &&
+                      nextVisibleRow &&
+                      nextVisibleRow.role === 'normal' &&
+                      !isLiveTimerLedgerEntry(nextVisibleRow.entry)
+                        ? {
+                            id: nextVisibleRow.entry.id,
+                            label:
+                              (nextVisibleRow.entry.dungeonId
+                                ? dungeonNameMap.get(nextVisibleRow.entry.dungeonId)
+                                : undefined) || nextVisibleRow.entry.event,
+                          }
+                        : null;
                     const mins = getEntryDurationMinutes(entry, effectiveNowMs, state.timeSettings);
                     const cat = entry.categoryId ? catMap.get(entry.categoryId) : undefined;
                     const tag = entry.tagId ? tagMap.get(entry.tagId) : undefined;
-                    const isEditingTime = editingTimeRowId === entry.id;
-                    const isEditingEvent = editingEventRowId === entry.id;
-                    const isEditingNote = editingNoteRowId === entry.id;
-                    const isEditingOutput = editingOutputRowId === entry.id;
-                    const isSelected = selectedRowIds.has(entry.id);
+                    const isEditingTime = editingTimeRowId === row.rowKey;
+                    const isEditingEvent = editingEventRowId === entry.id && row.role !== 'sleep-end';
+                    const isEditingNote = editingNoteRowId === entry.id && row.role !== 'sleep-end';
+                    const isEditingOutput = editingOutputRowId === entry.id && row.role !== 'sleep-end';
+                    const isSelected = row.role === 'normal' && selectedRowIds.has(entry.id);
                     const isHighlighted = highlightedEntryId === entry.id;
                     const isLive = isOpenLedgerEntryLive(entry, effectiveNowMs, state.timeSettings);
                     const dungeonName = entry.dungeonId
@@ -2783,9 +2938,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                     const canBindExpedition = isLedgerEntryBindingAllowed(entry, categories);
 
                     return (
-                      <React.Fragment key={entry.id}>
+                      <React.Fragment key={row.rowKey}>
                         <LedgerListRow
                           entry={entry}
+                          rowKey={row.rowKey}
+                          rowRole={row.role}
+                          anchorIso={row.anchorIso}
+                          counterpartIso={row.counterpartIso}
+                          countsOnNextDay={row.countsOnNextDay}
                           isFirst={isFirst}
                           hasRowBelow={hasRowBelow}
                           isLiveTimer={isLiveTimer}
@@ -2811,6 +2971,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           editingNoteVal={isEditingNote ? editingNoteVal : ''}
                           editingOutputVal={isEditingOutput ? editingOutputVal : ''}
                           hasResumeHandler={Boolean(onResumeEntry)}
+                          prevMergeTarget={prevMergeTarget}
+                          nextMergeTarget={nextMergeTarget}
                           compact={isSplit}
                           actionsRef={listRowActionsRef}
                         />
@@ -2820,17 +2982,17 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           className={cn(
                             'px-4 flex items-stretch gap-2.5',
                             !isSplit &&
-                              'sm:px-6 md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3',
+                              'sm:px-6 lg:grid lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_108px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_108px] lg:gap-x-3',
                             rowAnomaly.kind === 'gap'
                               ? 'bg-amber-500/[0.06]'
                               : 'bg-rose-500/[0.06]'
                           )}
                         >
                           {/* Col 0 */}
-                          <div className={cn('w-5 shrink-0', !isSplit && 'md:w-auto')} />
+                          <div className={cn('w-5 shrink-0', !isSplit && 'lg:w-auto')} />
 
                           {/* Col 1: Gap start time */}
-                          <div className={cn('w-11 shrink-0 py-1.5 flex items-center justify-end', !isSplit && 'md:w-auto')}>
+                          <div className={cn('w-11 shrink-0 py-1.5 flex items-center justify-end', !isSplit && 'lg:w-auto')}>
                             <span
                               className={cn(
                                 'font-mono text-[11px] font-semibold tabular-nums',
@@ -2858,7 +3020,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           <div
                             className={cn(
                               'flex-1 min-w-0 py-1.5 flex flex-wrap items-center gap-2 border-b border-slate-800/45',
-                              !isSplit && 'md:col-span-2 lg:col-span-3 xl:col-span-4'
+                              !isSplit && 'lg:col-span-3 xl:col-span-4'
                             )}
                           >
                             {rowAnomaly.kind === 'gap' ? (
@@ -2905,17 +3067,23 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                 </form>
                               ) : (
                                 <>
-                                  <div className="flex items-center gap-1.5 text-xs min-w-0">
+                                  <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-xs min-w-0">
                                     <AlertTriangle size={12} className="ld-amber shrink-0" />
-                                    <span className="font-semibold ld-amber">
+                                    <span className="font-semibold ld-amber whitespace-nowrap">
                                       Unlogged gap
                                     </span>
-                                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                    <span className="text-[11px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
                                       {formatIsoToHHMM(rowAnomaly.gapStartIso)}–{formatIsoToHHMM(rowAnomaly.gapEndIso)}
                                     </span>
-                                    <span className="hidden sm:inline text-[11px] text-slate-500">
-                                      · prev {formatMinutesCompact(rowAnomaly.recordedDurationMin)} vs {formatMinutesCompact(rowAnomaly.spanToNextMin)} span
-                                    </span>
+                                    {isSplit ? (
+                                      <span className="text-[11px] font-mono font-bold ld-amber tabular-nums whitespace-nowrap">
+                                        +{formatMinutesCompact(rowAnomaly.diffMinutes)}
+                                      </span>
+                                    ) : (
+                                      <span className="hidden sm:inline text-[11px] text-slate-500">
+                                        · prev {formatMinutesCompact(rowAnomaly.recordedDurationMin)} vs {formatMinutesCompact(rowAnomaly.spanToNextMin)} span
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     <button
@@ -2930,7 +3098,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                       <Plus size={11} />
                                       <span>Fill gap</span>
                                     </button>
-                                    {!isLiveTimer && (
+                                    {!isLiveTimer && row.role === 'normal' && (
                                       <button
                                         type="button"
                                         onClick={() => handleExtendPrevAcrossGap(rowAnomaly)}
@@ -2972,7 +3140,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                             className={cn(
                               isSplit
                                 ? 'hidden'
-                                : 'hidden md:flex items-center justify-end py-1.5 font-mono text-[11px] font-bold tabular-nums border-b border-slate-800/45'
+                                : 'hidden lg:flex items-center justify-end py-1.5 font-mono text-[11px] font-bold tabular-nums border-b border-slate-800/45'
                             )}
                           >
                             <span className={rowAnomaly.kind === 'gap' ? 'ld-amber' : 'ld-rose'}>
@@ -2982,7 +3150,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                           </div>
 
                           {/* Col 8 */}
-                          <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-1.5 border-b border-slate-800/45')} />
+                          <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-1.5 border-b border-slate-800/45')} />
                         </div>
                       )}
                       </React.Fragment>
@@ -2996,14 +3164,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       className={cn(
                         'group/row transition-colors px-4 flex items-stretch gap-2.5 hover:bg-slate-800/15',
                         !isSplit &&
-                          'sm:px-6 md:grid md:grid-cols-[20px_44px_16px_minmax(140px,1.6fr)_minmax(108px,0.95fr)_56px_68px] lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_64px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_64px] md:gap-x-3'
+                          'sm:px-6 lg:grid lg:grid-cols-[20px_44px_16px_minmax(140px,1.4fr)_minmax(108px,0.85fr)_minmax(140px,1.25fr)_54px_108px] xl:grid-cols-[20px_44px_16px_minmax(150px,1.4fr)_minmax(115px,0.85fr)_minmax(150px,1.25fr)_minmax(130px,1.05fr)_54px_108px] lg:gap-x-3'
                       )}
                     >
                       {/* Col 0 */}
-                      <div className={cn('w-5 shrink-0 py-2.5', !isSplit && 'md:w-auto')} />
+                      <div className={cn('w-5 shrink-0 py-2.5', !isSplit && 'lg:w-auto')} />
 
                       {/* Col 1: Previous Entry End Time (Inline Editable) */}
-                      <div className={cn('w-11 shrink-0 py-2.5 flex items-start justify-end', !isSplit && 'md:w-auto')}>
+                      <div className={cn('w-11 shrink-0 py-2.5 flex items-start justify-end', !isSplit && 'lg:w-auto')}>
                         {editingTrailingCell === 'time' ? (
                           <input
                             type="text"
@@ -3121,15 +3289,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       </div>
 
                       {/* Col 4-6: Empty */}
-                      <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-2.5')} />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-2.5')} />
                       <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-2.5')} />
                       <div className={cn(isSplit ? 'hidden' : 'hidden xl:block py-2.5')} />
 
                       {/* Col 7: No Duration */}
-                      <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-2.5')} />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-2.5')} />
 
                       {/* Col 8: Empty */}
-                      <div className={cn(isSplit ? 'hidden' : 'hidden md:block py-2.5')} />
+                      <div className={cn(isSplit ? 'hidden' : 'hidden lg:block py-2.5')} />
                     </div>
                   )}
                 </div>
@@ -3391,7 +3559,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         if (!isSplit) return listViewContent;
 
         return (
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(380px,1fr)] gap-3 md:flex-1 md:min-h-0 md:overflow-y-auto xl:overflow-hidden custom-scrollbar items-stretch">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] gap-3 md:flex-1 md:min-h-0 md:overflow-y-auto xl:overflow-hidden custom-scrollbar items-stretch">
             <div className="min-w-0 flex flex-col xl:min-h-0">
               <Suspense fallback={<div className="flex-1 rounded-xl bg-slate-900 border border-slate-800 min-h-[420px]" aria-hidden="true" />}>
                 <LedgerCalendarView

@@ -19,6 +19,7 @@ import {
   formatIsoToHHMM,
   formatMinutesCompact,
   getEntryDurationMinutes,
+  getSettlementDayStartHour,
   LEDGER_CAT_IDS,
   sortLedgerEntries,
 } from '../../lib/ledgerUtils';
@@ -78,7 +79,7 @@ function getIsoWeekKey(dateStr: string): string {
 const LedgerChartTooltip: React.FC<any> = ({ active, payload, label }) => {
   if (!active || !payload || payload.length === 0) return null;
   return (
-    <div className="rounded-2xl bg-slate-900 border border-slate-700/80 shadow-xl px-3.5 py-2.5 text-xs space-y-1">
+    <div className="rounded-xl bg-slate-900 border border-slate-700/80 shadow-xl px-3.5 py-2.5 text-xs space-y-1">
       <div className="font-bold text-slate-100 font-mono">{label}</div>
       {payload.map((entry: any) => (
         <div key={entry.dataKey} className="flex items-center justify-between gap-4 tabular-nums">
@@ -295,34 +296,54 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
       .slice(0, 14);
   }, [perDayStats]);
 
+  const dayStartHour = useMemo(
+    () => getSettlementDayStartHour(timeSettings),
+    [timeSettings]
+  );
+
+  const ribbonTicks = useMemo(() => {
+    return [0, 6, 12, 18, 24].map((offset) => {
+      if (offset === 24 && dayStartHour === 0) return '24:00';
+      const total = dayStartHour + offset;
+      const h = total % 24;
+      const suffix = total >= 24 && dayStartHour > 0 ? '+1' : '';
+      return `${String(h).padStart(2, '0')}:00${suffix}`;
+    });
+  }, [dayStartHour]);
+
+  const midnightPct = dayStartHour > 0 ? ((24 - dayStartHour) / 24) * 100 : null;
+
   const ribbonsByDay = useMemo(() => {
     const daysDesc = [...activeDates].reverse().slice(0, 14);
+    const nowMs = Date.now();
     return daysDesc.map((dateStr) => {
-      const dayEntries = sortLedgerEntries(
-        filteredEntries.filter((e) => e.settlementDate === dateStr)
-      );
       const [y, m, d] = dateStr.split('-').map(Number);
-      const midnightMs = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+      const windowStartMs = new Date(y, m - 1, d, dayStartHour, 0, 0, 0).getTime();
+      const windowEndMs = windowStartMs + 1440 * 60_000;
 
-      const segments = dayEntries
+      const segments = entries
         .map((e) => {
           const sMs = new Date(e.startedAt).getTime();
-          const mins = getEntryDurationMinutes(e, Date.now(), timeSettings);
-          if (mins <= 0) return null;
-          let offsetMin = (sMs - midnightMs) / 60_000;
-          while (offsetMin < 0) offsetMin += 1440;
-          if (offsetMin >= 1440) offsetMin = offsetMin % 1440;
-          const clampedWidth = Math.min(mins, 1440 - offsetMin);
+          if (!Number.isFinite(sMs)) return null;
+          const totalMins = getEntryDurationMinutes(e, nowMs, timeSettings);
+          if (totalMins <= 0) return null;
+          const eMs = e.endedAt ? new Date(e.endedAt).getTime() : sMs + totalMins * 60_000;
+          if (!Number.isFinite(eMs) || eMs <= windowStartMs || sMs >= windowEndMs) return null;
+          const clampedStartMs = Math.max(sMs, windowStartMs);
+          const clampedEndMs = Math.min(eMs, windowEndMs);
+          const offsetMin = (clampedStartMs - windowStartMs) / 60_000;
+          const spanMin = (clampedEndMs - clampedStartMs) / 60_000;
+          if (spanMin <= 0) return null;
           const cat = e.categoryId ? catMap.get(e.categoryId) : undefined;
           return {
-            id: e.id,
+            id: `${e.id}__${dateStr}`,
             categoryId: e.categoryId,
             leftPct: (offsetMin / 1440) * 100,
-            widthPct: Math.max(0.4, (clampedWidth / 1440) * 100),
+            widthPct: Math.max(0.4, (spanMin / 1440) * 100),
             colorHex: getCatHex(cat ? cat.color : 'slate'),
             event: e.event,
             span: `${formatIsoToHHMM(e.startedAt)}–${formatIsoToHHMM(e.endedAt)}`,
-            mins,
+            mins: Math.max(1, Math.round(spanMin)),
             catName: cat ? cat.name : 'Uncategorized',
           };
         })
@@ -330,7 +351,7 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
 
       return { dateStr, segments };
     });
-  }, [activeDates, filteredEntries, catMap, timeSettings]);
+  }, [activeDates, entries, catMap, dayStartHour, timeSettings]);
 
   if (entries.length === 0) {
     return (
@@ -681,11 +702,9 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
 
         <div className="space-y-1.5" onMouseLeave={() => setHoveredSegment(null)}>
           <div className="pl-[86px] pr-0.5 flex justify-between text-[10px] font-mono text-slate-500">
-            <span>00:00</span>
-            <span>06:00</span>
-            <span>12:00</span>
-            <span>18:00</span>
-            <span>24:00</span>
+            {ribbonTicks.map((t) => (
+              <span key={t}>{t}</span>
+            ))}
           </div>
 
           {ribbonsByDay.map(({ dateStr, segments }) => (
@@ -710,6 +729,13 @@ export const LedgerAnalyticsPanel: React.FC<LedgerAnalyticsPanelProps> = ({
                     className="absolute top-0 bottom-0 w-px bg-slate-700/35 pointer-events-none z-10"
                   />
                 ))}
+                {midnightPct !== null && (
+                  <div
+                    style={{ left: `${midnightPct}%` }}
+                    className="absolute top-0 bottom-0 border-l border-dashed border-slate-500/60 pointer-events-none z-10"
+                    title="00:00 midnight"
+                  />
+                )}
                 {segments.map((seg) => {
                   const dimmed = Boolean(ribbonFilterCatId && seg.categoryId !== ribbonFilterCatId);
                   return (

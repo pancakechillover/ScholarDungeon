@@ -15,7 +15,9 @@ interface TimePickerProps {
 }
 
 function normalizeHHMM(raw: string | undefined, fallback = '09:00'): string {
-  const mins = parseTime24(raw || '');
+  const s = (raw || '').trim().replace('.', ':');
+  const candidate = /^\d{1,2}$/.test(s) ? `${s.padStart(2, '0')}:00` : s;
+  const mins = parseTime24(candidate);
   if (mins === null) return fallback;
   const clamped = Math.min(23 * 60 + 59, Math.max(0, mins));
   return formatMinutesHHMM(clamped);
@@ -67,6 +69,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
   }, [value, isEditingText]);
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (
         triggerRef.current &&
@@ -77,17 +80,25 @@ export const TimePicker: React.FC<TimePickerProps> = ({
         setIsOpen(false);
       }
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
   }, [isOpen]);
 
   const updatePosition = () => {
     if (triggerRef.current && isOpen) {
       const rect = triggerRef.current.getBoundingClientRect();
-      const popoverWidth = 250;
-      const popoverHeight = 390;
+      const popoverWidth = 256;
+      const popoverHeight = Math.min(430, popoverRef.current?.offsetHeight || 420);
 
       let top = rect.bottom + 8;
       let left = rect.left;
@@ -98,7 +109,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
       if (left < 16) {
         left = 16;
       }
-      if (top + popoverHeight > document.documentElement.clientHeight) {
+      if (top + popoverHeight > document.documentElement.clientHeight - 8) {
         top = rect.top - popoverHeight - 8;
       }
       if (top < 16) {
@@ -110,7 +121,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
         top: `${top}px`,
         left: `${left}px`,
         width: `${popoverWidth}px`,
-        height: `${popoverHeight}px`,
+        maxHeight: 'calc(100dvh - 32px)',
       });
     }
   };
@@ -177,7 +188,9 @@ export const TimePicker: React.FC<TimePickerProps> = ({
 
   const commitDraftText = () => {
     setIsEditingText(false);
-    const parsed = parseTime24(draftText);
+    const cleaned = draftText.trim().replace('.', ':');
+    const candidate = /^\d{1,2}$/.test(cleaned) ? `${cleaned.padStart(2, '0')}:00` : cleaned;
+    const parsed = parseTime24(candidate);
     if (parsed !== null) {
       const clamped = Math.min(23 * 60 + 59, Math.max(0, parsed));
       const formatted = formatMinutesHHMM(clamped);
@@ -320,6 +333,16 @@ export const TimePicker: React.FC<TimePickerProps> = ({
     const formatted = String(next).padStart(2, '0');
     emitTime(hours, formatted);
     scrollToActive(hours, formatted, false);
+  };
+
+  const nudgeByMinutes = (e: React.MouseEvent, deltaMin: number) => {
+    e.stopPropagation();
+    const total = (parseInt(hours, 10) || 0) * 60 + (parseInt(minutes, 10) || 0);
+    const nextTotal = ((total + deltaMin) % 1440 + 1440) % 1440;
+    const formattedH = String(Math.floor(nextTotal / 60)).padStart(2, '0');
+    const formattedM = String(nextTotal % 60).padStart(2, '0');
+    emitTime(formattedH, formattedM);
+    scrollToActive(formattedH, formattedM, false);
   };
 
   const useCurrentTime = (e: React.MouseEvent) => {
@@ -546,8 +569,22 @@ export const TimePicker: React.FC<TimePickerProps> = ({
               </button>
             </div>
 
+            {/* Section 4b: Quick Minute Nudges */}
+            <div className="grid grid-cols-4 gap-1 mt-1 pt-1.5 border-t border-slate-800/80 font-mono tabular-nums">
+              {[-15, -5, 5, 15].map((delta) => (
+                <button
+                  key={delta}
+                  type="button"
+                  onClick={(e) => nudgeByMinutes(e, delta)}
+                  className="h-6 rounded-md bg-slate-950/60 border border-slate-800 hover:border-slate-700 hover:bg-slate-800/70 text-[10.5px] font-semibold text-slate-300 hover:text-slate-100 transition-colors cursor-pointer"
+                >
+                  {delta > 0 ? `+${delta}m` : `${delta}m`}
+                </button>
+              ))}
+            </div>
+
             {/* Section 5: Direct Now & Favorite Actions */}
-            <div className="grid grid-cols-2 gap-1.5 mt-1.5 pt-2 border-t border-slate-800">
+            <div className="grid grid-cols-2 gap-1.5 mt-1.5 pt-1.5 border-t border-slate-800">
               <button
                 type="button"
                 onClick={useCurrentTime}

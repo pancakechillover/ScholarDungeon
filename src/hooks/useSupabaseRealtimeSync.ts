@@ -14,9 +14,12 @@ import {
   applyTableRowsToLocalBundle,
   buildCanonicalSyncState,
   chunkArray,
+  computePullSinceIso,
   diffSyncSnapshots,
   getOutboxKeyForRow,
+  isSupabaseAuthError,
   mergeRemoteProfileIntoState,
+  pickNewestIso,
   shouldApplyRemoteRow,
   upsertArrayItemById,
   type CanonicalSyncState,
@@ -64,9 +67,31 @@ export interface SupabaseRealtimeStatus {
 
 const LOCAL_DIFF_DEBOUNCE_MS = 180;
 const MIGRATION_FLAG_PREFIX = 'sd_rt_migrated_';
+const PULL_PAGE_SIZE = 1000;
+const PULL_MAX_PAGES = 50;
+const RECONCILE_INTERVAL_MS = 45_000;
+const FOCUS_PULL_MIN_GAP_MS = 3_000;
+
+function getLegacyCursorStorageKey(userId: string): string {
+  return `sd_rt_cursor_${userId}`;
+}
 
 function getCursorStorageKey(userId: string): string {
-  return `sd_rt_cursor_${userId}`;
+  return `sd_rt_cursor_v2_${userId}`;
+}
+
+function readLegacyCursor(userId: string): string | null {
+  try {
+    return localStorage.getItem(getLegacyCursorStorageKey(userId));
+  } catch {
+    return null;
+  }
+}
+
+function clearLegacyCursor(userId: string): void {
+  try {
+    localStorage.removeItem(getLegacyCursorStorageKey(userId));
+  } catch {}
 }
 
 function readStoredCursor(userId: string): string | null {
@@ -81,6 +106,48 @@ function writeStoredCursor(userId: string, iso: string): void {
   try {
     localStorage.setItem(getCursorStorageKey(userId), iso);
   } catch {}
+}
+
+function hasLocalMigrationFlag(userId: string): boolean {
+  try {
+    return localStorage.getItem(`${MIGRATION_FLAG_PREFIX}${userId}`) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+async function fetchAllRowsForTable(params: {
+  client: SupabaseClient;
+  table: SupabaseSyncTable;
+  userId: string;
+  sinceIso: string | null;
+}): Promise<{ data: Array<Record<string, any>>; error: { message: string } | null }> {
+  const { client, table, userId, sinceIso } = params;
+  const allRows: Array<Record<string, any>> = [];
+  for (let page = 0; page < PULL_MAX_PAGES; page++) {
+    const from = page * PULL_PAGE_SIZE;
+    const to = from + PULL_PAGE_SIZE - 1;
+    let query = client.from(table).select('*').eq('user_id', userId);
+    if (sinceIso) {
+      query = query.gte('updated_at', sinceIso);
+    }
+    if (table === 'sd_profiles') {
+      query = query.order('user_id', { ascending: true });
+    } else if (table === 'sd_records') {
+      query = query
+        .order('updated_at', { ascending: true })
+        .order('collection', { ascending: true })
+        .order('id', { ascending: true });
+    } else {
+      query = query.order('updated_at', { ascending: true }).order('id', { ascending: true });
+    }
+    const { data, error } = await query.range(from, to);
+    if (error) return { data: allRows, error: { message: error.message } };
+    const chunk = (data as Array<Record<string, any>> | null) || [];
+    allRows.push(...chunk);
+    if (chunk.length < PULL_PAGE_SIZE) break;
+  }
+  return { data: allRows, error: null };
 }
 
 export function useSupabaseRealtimeSync(params: {
@@ -120,6 +187,8 @@ export function useSupabaseRealtimeSync(params: {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const baselineRef = useRef<CanonicalSyncState | null>(null);
   const flushInFlightRef = useRef(false);
+  const pullInFlightRef = useRef(false);
+  const lastFocusPullAtRef = useRef(0);
   const diffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectNonceRef = useRef(0);
   const hasSubscribedOnceRef = useRef(false);
@@ -183,8 +252,23 @@ export function useSupabaseRealtimeSync(params: {
     return items;
   }, []);
 
+  const refreshSupabaseToken = useCallback(
+    async (client: SupabaseClient | null) => {
+      clearCachedSupabaseJwt();
+      const cur = latestRef.current;
+      const res = await getOrRefreshSupabaseJwt(cur.sessionToken, cur.userId, true);
+      if (res.kind === 'ok' && client) {
+        try {
+          client.realtime.setAuth(res.token);
+        } catch {}
+      }
+      return res;
+    },
+    []
+  );
+
   const flushOutbox = useCallback(
-    async (keepalive = false) => {
+    async (keepalive = false, allowAuthRetry = true) => {
       if (!envConfig || !userId || !sessionToken) return;
       if (keepalive) {
         const jwt = getCachedSupabaseJwtValue();
@@ -213,6 +297,7 @@ export function useSupabaseRealtimeSync(params: {
       if (!client) return;
 
       flushInFlightRef.current = true;
+      let shouldRetryAfterAuth = false;
       try {
         const grouped = new Map<
           string,
@@ -251,13 +336,22 @@ export function useSupabaseRealtimeSync(params: {
           await removeOutboxKeys(sentKeys);
           const nowIso = new Date().toISOString();
           setLastRealtimeAt(nowIso);
-          writeStoredCursor(userId, nowIso);
+          // Do NOT advance the remote pull cursor (`sd_rt_cursor_v2_*`) here:
+          // uploading with the local client clock would skip concurrent or
+          // earlier server rows written by other devices.
         }
 
         const remaining = await listOutboxMutations();
         setQueuedCount(remaining.length);
 
         if (firstError) {
+          if (allowAuthRetry && isSupabaseAuthError(firstError)) {
+            const refreshed = await refreshSupabaseToken(client);
+            if (refreshed.kind === 'ok') {
+              shouldRetryAfterAuth = true;
+              return;
+            }
+          }
           setLastError(firstError);
           if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             setMode('offline');
@@ -272,6 +366,13 @@ export function useSupabaseRealtimeSync(params: {
           } catch {}
         }
       } catch (err: any) {
+        if (allowAuthRetry && isSupabaseAuthError(err?.message)) {
+          const refreshed = await refreshSupabaseToken(client);
+          if (refreshed.kind === 'ok') {
+            shouldRetryAfterAuth = true;
+            return;
+          }
+        }
         setLastError(err?.message || 'Supabase flush failed.');
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setMode('offline');
@@ -279,101 +380,142 @@ export function useSupabaseRealtimeSync(params: {
       } finally {
         flushInFlightRef.current = false;
       }
+
+      if (shouldRetryAfterAuth) {
+        await flushOutbox(false, false);
+      }
     },
-    [envConfig, userId, sessionToken]
+    [envConfig, userId, sessionToken, refreshSupabaseToken]
   );
 
   const runTablePull = useCallback(
-    async (client: SupabaseClient, targetUserId: string, sinceIso: string | null) => {
-      const pending = await listOutboxMutations();
-      const pendingMap = new Map<string, string>();
-      for (const rec of pending) {
-        pendingMap.set(rec.key, rec.clientUpdatedAt);
-      }
+    async (
+      client: SupabaseClient,
+      targetUserId: string,
+      cursorIso: string | null,
+      options?: { preserveLocalMissing?: boolean; allowAuthRetry?: boolean }
+    ) => {
+      if (pullInFlightRef.current) return false;
+      pullInFlightRef.current = true;
+      const allowAuthRetry = options?.allowAuthRetry !== false;
+      const pullSinceIso = computePullSinceIso(cursorIso);
+      let shouldRetryAfterAuth = false;
 
-      const rowsByTable: Partial<Record<SupabaseSyncTable, Array<Record<string, any>>>> = {};
-      let newestServerIso = sinceIso || '';
+      try {
+        const results = await Promise.all(
+          SUPABASE_SYNC_TABLES.map(async (table) => {
+            const res = await fetchAllRowsForTable({
+              client,
+              table,
+              userId: targetUserId,
+              sinceIso: pullSinceIso,
+            });
+            return { table, ...res };
+          })
+        );
 
-      const results = await Promise.all(
-        SUPABASE_SYNC_TABLES.map(async (table) => {
-          let query = client.from(table).select('*').eq('user_id', targetUserId);
-          if (sinceIso) {
-            query = query.gt('updated_at', sinceIso);
+        const authErr = results.find((r) => r.error && isSupabaseAuthError(r.error.message));
+        if (authErr && allowAuthRetry) {
+          const refreshed = await refreshSupabaseToken(client);
+          if (refreshed.kind === 'ok') {
+            shouldRetryAfterAuth = true;
+            return false;
           }
-          const { data, error } = await query;
-          migrateRef.current = migrateToSupabase;
+        }
 
-  return { table, data: data as Array<Record<string, any>> | null, error };
-        })
-      );
+        // Re-read the outbox AFTER the network pull finishes so any local edit
+        // made while the pull was in flight is never overwritten by an older row.
+        const pending = await listOutboxMutations();
+        const pendingMap = new Map<string, string>();
+        for (const rec of pending) {
+          pendingMap.set(rec.key, rec.clientUpdatedAt);
+        }
 
-      for (const res of results) {
-        if (res.error) throw new Error(`${res.table}: ${res.error.message}`);
-        const filtered: Array<Record<string, any>> = [];
-        for (const row of res.data || []) {
-          const updatedIso = String(row.updated_at || '');
-          if (updatedIso && (!newestServerIso || updatedIso > newestServerIso)) {
-            newestServerIso = updatedIso;
+        const rowsByTable: Partial<Record<SupabaseSyncTable, Array<Record<string, any>>>> = {};
+        let newestServerIso = cursorIso || '';
+
+        for (const res of results) {
+          if (res.error) throw new Error(`${res.table}: ${res.error.message}`);
+          const filtered: Array<Record<string, any>> = [];
+          for (const row of res.data || []) {
+            newestServerIso = pickNewestIso(newestServerIso, row.updated_at);
+            const key = getOutboxKeyForRow(res.table, row);
+            const allow = shouldApplyRemoteRow({
+              localDeviceCode: deviceCode,
+              remoteDeviceCode: row.updated_by_device,
+              remoteClientUpdatedAt: row.client_updated_at,
+              pendingClientUpdatedAt: pendingMap.get(key),
+              ignoreEcho: Boolean(pullSinceIso),
+            });
+            if (allow) filtered.push(row);
           }
-          const key = getOutboxKeyForRow(res.table, row);
-          const allow = shouldApplyRemoteRow({
-            localDeviceCode: deviceCode,
-            remoteDeviceCode: row.updated_by_device,
-            remoteClientUpdatedAt: row.client_updated_at,
-            pendingClientUpdatedAt: pendingMap.get(key),
-            ignoreEcho: Boolean(sinceIso),
+          if (filtered.length > 0) {
+            rowsByTable[res.table] = filtered;
+          }
+        }
+
+        const hasAnyChanges = Object.keys(rowsByTable).length > 0;
+        if (hasAnyChanges) {
+          const cur = latestRef.current;
+          const nextBundle = applyTableRowsToLocalBundle({
+            prevState: cur.state,
+            prevDungeons: cur.dungeons,
+            prevMajorDungeons: cur.majorDungeons,
+            rowsByTable,
+            replaceMissing:
+              !pullSinceIso && !options?.preserveLocalMissing && pending.length === 0,
           });
-          if (allow) filtered.push(row);
+
+          setState(nextBundle.state);
+          setDungeons(nextBundle.dungeons);
+          setMajorDungeons(nextBundle.majorDungeons);
+
+          if (nextBundle.liveTimer !== undefined) {
+            applyRemoteLiveTimer(nextBundle.liveTimer);
+          }
+
+          const effectiveLiveTimer =
+            nextBundle.liveTimer !== undefined
+              ? nextBundle.liveTimer
+              : extractLiveTimerSnapshot(useTimerStore.getState());
+          baselineRef.current = buildCanonicalSyncState({
+            state: nextBundle.state,
+            dungeons: nextBundle.dungeons,
+            majorDungeons: nextBundle.majorDungeons,
+            liveTimer: effectiveLiveTimer,
+          });
+          const nowIso = new Date().toISOString();
+          setLastRealtimeAt(nowIso);
+          try {
+            localStorage.setItem('scholars_dungeon_unsynced', pending.length > 0 ? 'true' : 'false');
+          } catch {}
+        } else if (!baselineRef.current) {
+          refreshBaselineFromLatest();
         }
-        if (filtered.length > 0) {
-          rowsByTable[res.table] = filtered;
+
+        if (newestServerIso) {
+          writeStoredCursor(targetUserId, newestServerIso);
+        }
+        return hasAnyChanges;
+      } finally {
+        pullInFlightRef.current = false;
+        if (shouldRetryAfterAuth) {
+          await runTablePull(client, targetUserId, cursorIso, {
+            preserveLocalMissing: options?.preserveLocalMissing,
+            allowAuthRetry: false,
+          });
         }
       }
-
-      const hasAnyChanges = Object.keys(rowsByTable).length > 0;
-      if (hasAnyChanges) {
-        const cur = latestRef.current;
-        const nextBundle = applyTableRowsToLocalBundle({
-          prevState: cur.state,
-          prevDungeons: cur.dungeons,
-          prevMajorDungeons: cur.majorDungeons,
-          rowsByTable,
-          replaceMissing: !sinceIso && pending.length === 0,
-        });
-
-        setState(nextBundle.state);
-        setDungeons(nextBundle.dungeons);
-        setMajorDungeons(nextBundle.majorDungeons);
-
-        if (nextBundle.liveTimer !== undefined) {
-          applyRemoteLiveTimer(nextBundle.liveTimer);
-        }
-
-        const effectiveLiveTimer =
-          nextBundle.liveTimer !== undefined
-            ? nextBundle.liveTimer
-            : extractLiveTimerSnapshot(useTimerStore.getState());
-        baselineRef.current = buildCanonicalSyncState({
-          state: nextBundle.state,
-          dungeons: nextBundle.dungeons,
-          majorDungeons: nextBundle.majorDungeons,
-          liveTimer: effectiveLiveTimer,
-        });
-        const nowIso = new Date().toISOString();
-        setLastRealtimeAt(nowIso);
-        try {
-          localStorage.setItem('scholars_dungeon_unsynced', pending.length > 0 ? 'true' : 'false');
-        } catch {}
-      } else if (!baselineRef.current) {
-        refreshBaselineFromLatest();
-      }
-
-      if (newestServerIso) {
-        writeStoredCursor(targetUserId, newestServerIso);
-      }
-      return hasAnyChanges;
     },
-    [deviceCode, setState, setDungeons, setMajorDungeons, applyRemoteLiveTimer, refreshBaselineFromLatest]
+    [
+      deviceCode,
+      setState,
+      setDungeons,
+      setMajorDungeons,
+      applyRemoteLiveTimer,
+      refreshBaselineFromLatest,
+      refreshSupabaseToken,
+    ]
   );
 
   const handleRealtimeChange = useCallback(
@@ -489,8 +631,8 @@ export function useSupabaseRealtimeSync(params: {
         majorDungeons: nextMajorDungeons,
         liveTimer: nextLiveTimer,
       });
-      const updatedIso = String(row.updated_at || new Date().toISOString());
-      writeStoredCursor(latestRef.current.userId, updatedIso);
+      // Do NOT advance `sd_rt_cursor_v2_*` on a single Realtime event: a missed
+      // earlier event from a drop/sleep would otherwise be skipped by future pulls.
       setLastRealtimeAt(new Date().toISOString());
     },
     [deviceCode, setState, setDungeons, setMajorDungeons, applyRemoteLiveTimer]
@@ -633,7 +775,17 @@ export function useSupabaseRealtimeSync(params: {
 
       // Flush offline edits queued on this device BEFORE adopting remote rows.
       await flushOutbox(false);
-      await runTablePull(client, userId, readStoredCursor(userId));
+      // One-time safe full merge when upgrading from the old client-clock cursor
+      // (`sd_rt_cursor_*`) to `sd_rt_cursor_v2_*` so previously skipped rows from
+      // other devices (e.g. iOS Ledger entries) are immediately recovered.
+      const v2Cursor = readStoredCursor(userId);
+      const hadLegacyCursor = Boolean(readLegacyCursor(userId));
+      await runTablePull(client, userId, v2Cursor, {
+        preserveLocalMissing: !v2Cursor && hadLegacyCursor,
+      });
+      if (!v2Cursor && hadLegacyCursor) {
+        clearLegacyCursor(userId);
+      }
       if (nonce !== connectNonceRef.current) return;
       subscribeChannel(client, userId);
       await updateQueuedCount();
@@ -665,7 +817,11 @@ export function useSupabaseRealtimeSync(params: {
 
   const enqueueCurrentState = useCallback(() => {
     if (!userId || !sessionToken) return;
-    if (activeModeRef.current !== 'live' && activeModeRef.current !== 'offline') return;
+    const isKnownMigrated =
+      activeModeRef.current === 'live' ||
+      activeModeRef.current === 'offline' ||
+      hasLocalMigrationFlag(userId);
+    if (!isKnownMigrated) return;
     if (!baselineRef.current) {
       refreshBaselineFromLatest();
       return;
@@ -689,14 +845,20 @@ export function useSupabaseRealtimeSync(params: {
     try {
       localStorage.setItem('scholars_dungeon_unsynced', 'true');
     } catch {}
+    const canFlushNow =
+      activeModeRef.current === 'live' || activeModeRef.current === 'offline';
     void putOutboxMutations(muts)
       .then(() => updateQueuedCount())
-      .then(() => flushOutbox(false));
+      .then(() => {
+        if (canFlushNow) return flushOutbox(false);
+      });
   }, [userId, sessionToken, deviceCode, refreshBaselineFromLatest, updateQueuedCount, flushOutbox]);
 
-  // Watch local state/collections when Realtime is active
+  // Watch local state/collections whenever Realtime is active or temporarily disconnected/errored
+  // after initial migration, so offline/error edits queue safely in IndexedDB instead of being lost.
   useEffect(() => {
-    if (mode !== 'live' && mode !== 'offline') return;
+    const canTrack = mode === 'live' || mode === 'offline' || (mode === 'error' && hasLocalMigrationFlag(userId));
+    if (!canTrack) return;
     if (diffTimerRef.current) clearTimeout(diffTimerRef.current);
     diffTimerRef.current = setTimeout(() => {
       diffTimerRef.current = null;
@@ -708,7 +870,7 @@ export function useSupabaseRealtimeSync(params: {
         diffTimerRef.current = null;
       }
     };
-  }, [state, dungeons, majorDungeons, mode, enqueueCurrentState]);
+  }, [state, dungeons, majorDungeons, mode, userId, enqueueCurrentState]);
 
   // Watch live timer changes (start/pause/resume/stop/notes) while Realtime is active
   useEffect(() => {
@@ -723,11 +885,31 @@ export function useSupabaseRealtimeSync(params: {
     return () => unsub();
   }, [mode, enqueueCurrentState]);
 
-  // Flush queued rows on backgrounding / tab close (`keepalive`) and catch up on resume
+  // Flush queued rows on backgrounding / tab close (`keepalive`), catch up on resume/focus,
+  // and run a gentle reconciliation pull so devices never stay out of sync after silent drops.
   useEffect(() => {
     if (!configured || !userId || !sessionToken) return;
+    const triggerCatchUp = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (activeModeRef.current === 'error') {
+        void connect();
+        return;
+      }
+      if (
+        clientRef.current &&
+        (activeModeRef.current === 'live' || activeModeRef.current === 'offline')
+      ) {
+        void flushOutbox(false).then(() =>
+          runTablePull(clientRef.current!, userId, readStoredCursor(userId)).catch(() => {})
+        );
+      }
+    };
     const onHiddenOrExit = () => {
-      if (activeModeRef.current !== 'live' && activeModeRef.current !== 'offline') return;
+      const canQueue =
+        activeModeRef.current === 'live' ||
+        activeModeRef.current === 'offline' ||
+        (activeModeRef.current === 'error' && hasLocalMigrationFlag(userId));
+      if (!canQueue) return;
       if (diffTimerRef.current) {
         clearTimeout(diffTimerRef.current);
         diffTimerRef.current = null;
@@ -738,32 +920,42 @@ export function useSupabaseRealtimeSync(params: {
     const onVisibility = () => {
       if (document.hidden) {
         onHiddenOrExit();
-      } else if (clientRef.current && (activeModeRef.current === 'live' || activeModeRef.current === 'offline')) {
-        void flushOutbox(false).then(() =>
-          runTablePull(clientRef.current!, userId, readStoredCursor(userId)).catch(() => {})
-        );
+      } else {
+        triggerCatchUp();
       }
+    };
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusPullAtRef.current < FOCUS_PULL_MIN_GAP_MS) return;
+      lastFocusPullAtRef.current = now;
+      triggerCatchUp();
     };
     const onOnline = () => {
       if (activeModeRef.current === 'offline' || activeModeRef.current === 'error') {
         void connect();
-      } else if (clientRef.current) {
-        void flushOutbox(false).then(() =>
-          runTablePull(clientRef.current!, userId, readStoredCursor(userId)).catch(() => {})
-        );
+      } else {
+        triggerCatchUp();
       }
     };
     const onOffline = () => {
       if (activeModeRef.current === 'live') setMode('offline');
     };
 
+    const reconcileTimer = window.setInterval(() => {
+      if (document.hidden) return;
+      triggerCatchUp();
+    }, RECONCILE_INTERVAL_MS);
+
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
     window.addEventListener('pagehide', onHiddenOrExit);
     window.addEventListener('beforeunload', onHiddenOrExit);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
+      window.clearInterval(reconcileTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('pagehide', onHiddenOrExit);
       window.removeEventListener('beforeunload', onHiddenOrExit);
       window.removeEventListener('online', onOnline);
