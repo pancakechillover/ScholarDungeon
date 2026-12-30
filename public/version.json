@@ -1,17 +1,21 @@
 {
-  "version": "v2.1.19",
-  "date": "2026-12-29",
+  "version": "v2.2.0",
+  "date": "2026-12-30",
   "latestRelease": {
-    "version": "v2.1.19",
-    "date": "2026-12-29",
-    "time": "21:41:39",
-    "title": "Version 2.1.19 - Swipe & Arrow-Key Date Navigation in Ledger",
+    "version": "v2.2.0",
+    "date": "2026-12-30",
+    "time": "16:48:32",
+    "title": "Version 2.2.0 - Windows Desktop Shell Polish & Frameless PiP Fix",
     "items": [
       {
-        "category": "Feature",
-        "description": "Added left/right touch swipe date navigation across all Ledger views (respecting horizontal calendar panning) and unified ArrowLeft/ArrowRight shortcuts on desktop."
+        "category": "Desktop",
+        "description": "Added theme-matched native startup splash, live Windows title bar color syncing, and first-close dialog (Ask / Minimize to Tray / Quit)."
+      },
+      {
+        "category": "Bug Fix",
+        "description": "Fixed desktop PiP opening with a browser header and taskbar entry by reliably attaching window.open to a tool-window frameless always-on-top surface."
       }
     ]
   },
-  "timestamp": 1798551807949
+  "timestamp": 1798620719639
 }

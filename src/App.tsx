@@ -43,6 +43,11 @@ import {
   applySyncedPrefsToLocalStorage,
 } from './lib/syncedPrefs';
 import { useAuth } from './hooks/useAuth';
+import {
+  getDesktopBridge,
+  installDesktopPipChrome,
+  isDesktopApp,
+} from './lib/desktopBridge';
 import { useWorkstation } from './hooks/useWorkstation';
 import { triggerSimpleConfetti } from './lib/effects';
 import { cn, getDeviceCode, getXPForLevel, getSettlementDay, getTitleForLevel, getDungeonProgress, recomputeDungeonCompletion, getSessionUnitMinutes, shouldRoutineReset, isDungeonRoutinePaused, getDescendantDungeonIds, getSessionEffectiveMinutes } from './lib/utils';
@@ -297,7 +302,7 @@ function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const canPip = 'documentPictureInPicture' in window && window.self === window.top;
+  const canPip = isDesktopApp() || ('documentPictureInPicture' in window && window.self === window.top);
   const isPWA = window.matchMedia('(display-mode: standalone)').matches;
   const isDesktop = !('ontouchstart' in window);
 
@@ -424,9 +429,76 @@ function App() {
   };
 
   const togglePip = async () => {
-    if (pipWindow) {
+    if (pipWindow && !pipWindow.closed) {
       pipWindow.close();
       setPipWindow(null);
+      return;
+    }
+    if (pipWindow && pipWindow.closed) {
+      setPipWindow(null);
+    }
+
+    const desktopBridge = getDesktopBridge();
+
+    const setupPipWindow = (pip: Window, isFramelessDesktop: boolean) => {
+      const copyStyles = () => {
+        [...document.styleSheets].forEach((styleSheet) => {
+          try {
+            const cssRules = [...styleSheet.cssRules].map((rule) => rule.cssText).join("");
+            const style = document.createElement("style");
+            style.textContent = cssRules;
+            pip.document.head.appendChild(style);
+          } catch (e) {
+            const link = document.createElement("link");
+            if (styleSheet.href) {
+              link.rel = "stylesheet";
+              link.href = styleSheet.href;
+              pip.document.head.appendChild(link);
+            }
+          }
+        });
+      };
+
+      copyStyles();
+      pip.document.title = "Scholar's Dungeon PiP";
+      pip.document.body.style.backgroundColor = 'var(--color-slate-950, #020617)';
+      pip.document.body.style.margin = '0';
+      pip.document.body.style.overflow = 'hidden';
+      if (document.documentElement.hasAttribute('data-theme')) {
+        pip.document.documentElement.setAttribute(
+          'data-theme',
+          document.documentElement.getAttribute('data-theme')!
+        );
+      }
+
+      let cleanupChrome: (() => void) | null = null;
+      if (isFramelessDesktop && desktopBridge) {
+        cleanupChrome = installDesktopPipChrome(pip.document, desktopBridge);
+      }
+
+      const handleClose = () => {
+        cleanupChrome?.();
+        cleanupChrome = null;
+        setPipWindow((cur) => (cur === pip ? null : cur));
+      };
+
+      pip.addEventListener("pagehide", handleClose);
+      pip.addEventListener("beforeunload", handleClose);
+      setPipWindow(pip);
+    };
+
+    if (desktopBridge) {
+      try {
+        desktopBridge.preparePipWindow?.();
+        const pip = window.open('about:blank', 'sd-pip', 'width=260,height=320');
+        if (!pip) {
+          console.error('Desktop PiP window failed to open.');
+          return;
+        }
+        setupPipWindow(pip, true);
+      } catch (err) {
+        console.error('Failed to enter desktop PiP mode:', err);
+      }
       return;
     }
 
@@ -437,42 +509,35 @@ function App() {
           width: 220,
           height: 300,
         });
-
-        const copyStyles = () => {
-          [...document.styleSheets].forEach((styleSheet) => {
-            try {
-              const cssRules = [...styleSheet.cssRules].map((rule) => rule.cssText).join("");
-              const style = document.createElement("style");
-              style.textContent = cssRules;
-              pip.document.head.appendChild(style);
-            } catch (e) {
-              const link = document.createElement("link");
-              if (styleSheet.href) {
-                link.rel = "stylesheet";
-                link.href = styleSheet.href;
-                pip.document.head.appendChild(link);
-              }
-            }
-          });
-        };
-
-        copyStyles();
-        pip.document.body.style.backgroundColor = 'var(--color-slate-950, #020617)';
-        pip.document.body.style.margin = '0';
-        pip.document.body.style.overflow = 'hidden';
-        if (document.documentElement.hasAttribute('data-theme')) {
-          pip.document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme')!);
-        }
-
-        pip.addEventListener("pagehide", () => {
-             setPipWindow(null);
-        });
-        setPipWindow(pip);
+        setupPipWindow(pip, false);
       } catch (err) {
         console.error('Failed to enter PiP mode:', err);
       }
     }
   };
+
+  const togglePipRef = useRef(togglePip);
+  togglePipRef.current = togglePip;
+
+  useEffect(() => {
+    window.__sdTogglePip = () => {
+      void togglePipRef.current();
+    };
+    window.__sdOnPipClosed = () => {
+      setPipWindow(null);
+    };
+    return () => {
+      delete window.__sdTogglePip;
+      delete window.__sdOnPipClosed;
+    };
+  }, []);
+
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.notifyReady) return;
+    const raf = requestAnimationFrame(() => bridge.notifyReady?.());
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   const handleTimerCustomChange = (focus: number, rest: number) => {
     const safeFocus = Math.max(1, focus);
@@ -1604,18 +1669,25 @@ function App() {
       pipWindow.document.documentElement.setAttribute('data-theme', activeTheme);
     }
     
-    // Dynamically update theme-color meta tag for PWA status bar with raw HEX colors (iOS parses rgb poorly)
+    // Dynamically update theme-color meta tag & desktop native title bar with raw HEX colors
     setTimeout(() => {
-      const themeColors: Record<string, string> = {
-        night: '#020617',
-        forest: '#022c22',
-        ocean: '#083344',
-        daylight: '#f8fafc',
-        warm: '#fffbeb',
-        candy: '#fdf2f8',
+      const themeColors: Record<string, { bg: string; border: string; isDark: boolean }> = {
+        night: { bg: '#020617', border: '#1e293b', isDark: true },
+        forest: { bg: '#022c22', border: '#115e59', isDark: true },
+        ocean: { bg: '#082f49', border: '#0e7490', isDark: true },
+        daylight: { bg: '#f8fafc', border: '#e2e8f0', isDark: false },
+        warm: { bg: '#fffbeb', border: '#fde68a', isDark: false },
+        candy: { bg: '#fdf2f8', border: '#fbcfe8', isDark: false },
       };
-      const hexColor = themeColors[activeTheme] || '#020617';
-      
+      const meta = themeColors[activeTheme] || themeColors.night;
+      const hexColor = meta.bg;
+
+      getDesktopBridge()?.setWindowTheme?.({
+        bgColor: meta.bg,
+        borderColor: meta.border,
+        isDark: meta.isDark,
+      });
+
       let metaThemeColor = document.querySelector('meta[name="theme-color"]');
       if (!metaThemeColor) {
         metaThemeColor = document.createElement('meta');

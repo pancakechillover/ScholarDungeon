@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { MOOD_OPTIONS, DEFAULT_ENABLED_MOODS } from '../../constants';
-import { Trash2, Volume2, VolumeX, Sun, Moon, Monitor, Smile, Trees, Waves, Target, Eye, Palette, Check, Bell, BellOff, RefreshCw, Sunrise, CloudSun, Lollipop, History, Globe, CalendarCheck, Clock, MapPin, Settings2 } from 'lucide-react';
+import { Trash2, Volume2, VolumeX, Sun, Moon, Monitor, Smile, Trees, Waves, Target, Eye, Palette, Check, Bell, BellOff, RefreshCw, Sunrise, CloudSun, Lollipop, History, Globe, CalendarCheck, Clock, MapPin, Settings2, Keyboard, PictureInPicture2, RotateCcw } from 'lucide-react';
+import {
+  formatHotkeyFromKeyboardEvent,
+  getDesktopBridge,
+  type DesktopConfigSnapshot,
+} from '../../lib/desktopBridge';
 import { isScheduleNightNow } from '../../hooks/useGameState';
 import { cn } from '../../lib/utils';
 import { playSound } from '../../lib/sound';
@@ -82,6 +87,35 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
   };
 
   const [isSubscribing, setIsSubscribing] = useState(false);
+  const desktopBridge = getDesktopBridge();
+  const [desktopConfig, setDesktopConfig] = useState<DesktopConfigSnapshot | null>(() =>
+    desktopBridge ? desktopBridge.getConfig() : null
+  );
+  const [recordingHotkey, setRecordingHotkey] = useState(false);
+
+  useEffect(() => {
+    if (!desktopBridge) return;
+    setDesktopConfig(desktopBridge.getConfig());
+    return desktopBridge.subscribe((cfg) => setDesktopConfig(cfg));
+  }, [desktopBridge]);
+
+  useEffect(() => {
+    if (!recordingHotkey || !desktopBridge) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        setRecordingHotkey(false);
+        return;
+      }
+      const combo = formatHotkeyFromKeyboardEvent(e);
+      if (!combo) return;
+      desktopBridge.setPipHotkey(combo);
+      setRecordingHotkey(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [desktopBridge, recordingHotkey]);
 
   const handleNotificationToggle = async () => {
     if (state.pushEnabled) {
@@ -1035,6 +1069,141 @@ export const GeneralSettings = ({ state, setState }: { state: any, setState: (fn
           </div>
         </div>
       </div>
+
+      {desktopBridge && desktopConfig && (
+        <div className="space-y-6 pt-6 border-t border-slate-800">
+          <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">
+            <Monitor size={20} />
+            <h4 className="text-lg font-bold uppercase tracking-widest pr-1">Desktop App</h4>
+          </div>
+
+          <div id="setting-desktop" className="divide-y divide-slate-800/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+              <div>
+                <div className="text-[13px] font-semibold text-slate-100">Close button action</div>
+                <div className="text-[11px] text-slate-500">
+                  Choose whether closing the window hides it to the system tray or quits completely
+                </div>
+              </div>
+              <div className="inline-flex rounded-xl bg-slate-900 border border-slate-800 p-1 gap-1">
+                {(
+                  [
+                    ['ask', 'Ask Every Time'],
+                    ['tray', 'Minimize to Tray'],
+                    ['exit', 'Quit Completely'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => desktopBridge.setCloseBehavior(mode)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                      desktopConfig.closeBehavior === mode
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <Keyboard size={14} className="text-indigo-400 shrink-0" />
+                  <span className="text-[13px] font-semibold text-slate-100">Global PiP shortcut</span>
+                  {desktopConfig.pipHotkey && (
+                    <span
+                      className={cn(
+                        'px-1.5 py-0.5 rounded text-[10px] font-bold',
+                        desktopConfig.pipHotkeyRegistered
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-400'
+                      )}
+                    >
+                      {desktopConfig.pipHotkeyRegistered ? 'Active' : 'Unavailable'}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  {recordingHotkey
+                    ? 'Press a modifier + key combination (Esc to cancel)'
+                    : desktopConfig.pipHotkeyError || 'Toggle the frameless always-on-top PiP timer from any app'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRecordingHotkey((v) => !v)}
+                  className={cn(
+                    'px-3 py-1.5 rounded-lg border text-xs font-mono font-bold transition-colors cursor-pointer min-w-[120px] text-center',
+                    recordingHotkey
+                      ? 'bg-indigo-600/20 border-indigo-400 text-indigo-300 animate-pulse'
+                      : 'bg-slate-900 border-slate-700 text-slate-100 hover:border-indigo-500/70'
+                  )}
+                >
+                  {recordingHotkey
+                    ? 'Press keys...'
+                    : desktopConfig.pipHotkey || 'Disabled'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecordingHotkey(false);
+                    desktopBridge.setPipHotkey('');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 text-xs font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Disable global shortcut"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecordingHotkey(false);
+                    desktopBridge.setPipHotkey('Ctrl+Alt+P');
+                  }}
+                  className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 text-slate-400 hover:text-indigo-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Reset to Ctrl+Alt+P"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <PictureInPicture2 size={14} className="text-indigo-400 shrink-0" />
+                  <span className="text-[13px] font-semibold text-slate-100">Frameless PiP window</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Drag empty space to move, drag edges or corners to resize; position &amp; size are saved
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => desktopBridge.togglePip()}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Toggle PiP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => desktopBridge.resetPipBounds()}
+                  className="px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Reset Position
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-6 pt-6 border-t border-slate-800">
         <div className="flex items-center gap-2.5 text-indigo-400 mb-6 pb-2">

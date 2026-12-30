@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.1.19';
-export const LAST_UPDATE_DATE = '2026-12-29';
-export const LAST_UPDATE_TIME = '21:41:39';
+export const APP_VERSION = 'v2.2.0';
+export const LAST_UPDATE_DATE = '2026-12-30';
+export const LAST_UPDATE_TIME = '16:48:32';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,25 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.2.0',
+    date: '2026-12-30',
+    time: '16:48:32',
+    title: 'Version 2.2.0 - Windows Desktop Shell Polish & Frameless PiP Fix',
+    items: [
+      { category: 'Desktop', description: 'Added theme-matched native startup splash, live Windows title bar color syncing, and first-close dialog (Ask / Minimize to Tray / Quit).' },
+      { category: 'Bug Fix', description: 'Fixed desktop PiP opening with a browser header and taskbar entry by reliably attaching window.open to a tool-window frameless always-on-top surface.' }
+    ]
+  },
+  {
+    version: 'v2.1.20',
+    date: '2026-12-29',
+    time: '21:57:35',
+    title: 'Version 2.1.20 - Windows Desktop Shell & Frameless PiP Bridge',
+    items: [
+      { category: 'Feature', description: 'Added optional window.sdDesktop bridge for frameless always-on-top resizable PiP, tray close behavior, and global PiP shortcut settings in Settings → General (hidden in normal browsers).' }
+    ]
+  },
   {
     version: 'v2.1.19',
     date: '2026-12-29',
