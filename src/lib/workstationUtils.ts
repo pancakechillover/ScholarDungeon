@@ -143,7 +143,9 @@ export function getEffectiveTargetFocusMinutes(
   // The daily goal is expressed directly in minutes now, so no unit conversion.
   const fallbackGoalMinutes = Math.max(1, dailyGoalCount);
 
-  const mode = state.efficiencyRatingConfig?.targetTimeMode || 'workstation';
+  const mode = state.hideWorkstationCheckIn
+    ? 'daily_goal'
+    : state.efficiencyRatingConfig?.targetTimeMode || 'workstation';
 
   if (mode === 'daily_goal') {
     const targetMins = Math.max(fallbackGoalMinutes, effectiveFocusMinutes, 1);
@@ -151,10 +153,10 @@ export function getEffectiveTargetFocusMinutes(
       targetMinutes: targetMins,
       targetHours: Number((targetMins / 60).toFixed(2)),
       source: 'goal',
-      workstationMinutes,
-      intervalCount,
+      workstationMinutes: state.hideWorkstationCheckIn ? 0 : workstationMinutes,
+      intervalCount: state.hideWorkstationCheckIn ? 0 : intervalCount,
       fallbackGoalMinutes,
-      conversionRate
+      conversionRate: state.hideWorkstationCheckIn ? 0 : conversionRate
     };
   }
 

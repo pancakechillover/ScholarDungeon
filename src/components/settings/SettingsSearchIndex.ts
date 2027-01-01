@@ -31,6 +31,12 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
   
   // General Push Notifications
   { id: 'setting-push', tab: 'general', title: 'Push Notifications', description: 'Receive browser notifications for events', keywords: ['alerts', 'mobile push', 'service worker'] },
+
+  // Desktop App (Windows Desktop Shell only)
+  { id: 'setting-desktop-window', tab: 'desktop', title: 'Desktop Window & Tray', description: 'Close button tray behavior and global PiP hotkey', keywords: ['desktop', 'tray', 'close', 'quit', 'hotkey', 'shortcut', 'windows'] },
+  { id: 'setting-desktop-shortcuts', tab: 'desktop', title: 'Windows Shortcuts', description: 'Create Desktop and Start Menu shortcuts for the desktop app', keywords: ['desktop', 'shortcut', 'start menu', 'pin', 'launcher', 'windows'] },
+  { id: 'setting-pip-hud', tab: 'desktop', title: 'Frameless PiP & Hover Toolbar', description: 'Customize desktop PiP presets, hover controls, placement, and opacity', keywords: ['pip', 'picture in picture', 'floating', 'toolbar', 'presets', 'desktop', 'edge pin'] },
+  { id: 'setting-desktop-import', tab: 'desktop', title: 'Import Browser Save', description: 'One-click import of complete Scholar\'s Dungeon saves from Chrome, Edge, and Chromium browsers', keywords: ['import', 'browser', 'chrome', 'edge', 'migrate', 'save', 'localstorage', 'desktop'] },
   
   // Data Management
   { id: 'setting-data-management', tab: 'cloud', title: 'Data Management', description: 'Export backup, import JSON file, reset local data', keywords: ['download data', 'upload data', 'wipe data', 'clear storage', 'reset'] },
@@ -41,6 +47,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchItem[] = [
   // Timer Settings
   { id: 'setting-banner', tab: 'timer', title: 'Compact Timer Banner', description: 'Display a minimalist floating countdown banner globally', keywords: ['floating timer', 'minimal', 'overlay', 'global'] },
   { id: 'setting-explore-header-timer', tab: 'timer', title: 'Explore Header Timer', description: 'Show the global timer bar in the top header while on the Explore page', keywords: ['explore', 'header', 'top bar', 'timer bar', 'toggle'] },
+  { id: 'setting-hide-workstation', tab: 'timer', title: 'Hide Check-in Components', description: 'Completely hide workstation check-in controls, PiP duty rail, location prompts, and desk tracking panels', keywords: ['workstation', 'check-in', 'check in', 'desk', 'hide', 'duty rail', 'location', 'punch in'] },
   { id: 'setting-manual-start', tab: 'timer', title: 'Manual Focus Start', description: 'Require explicit button click to begin next focus', keywords: ['auto start', 'continuous', 'pause', 'wait'] },
   { id: 'setting-auto-pause-limit', tab: 'timer', title: 'Auto-Pause Safety Limit', description: 'Automatically pause a forgotten timer after a custom duration and offer trim recovery', keywords: ['auto pause', 'forgot', 'safety limit', 'overtime', 'trim', 'reminder', 'max duration', 'long timer'] },
   { id: 'setting-skip-victory', tab: 'timer', title: 'Skip Victory Screen', description: 'Bypass the victory screen after focus finishes', keywords: ['auto resume', 'finish', 'end screen'] },

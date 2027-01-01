@@ -23,6 +23,7 @@ interface ViewSettingsModalProps {
   /** Heatmap colour saturation ceiling — lives on the main state, not in opts. */
   heatmapScaleMax?: number;
   onHeatmapScaleChange?: (value: number) => void;
+  hideWorkstationCheckIn?: boolean;
 }
 
 export const ViewSettingsModal: React.FC<ViewSettingsModalProps> = ({
@@ -32,6 +33,7 @@ export const ViewSettingsModal: React.FC<ViewSettingsModalProps> = ({
   onUpdate,
   heatmapScaleMax,
   onHeatmapScaleChange,
+  hideWorkstationCheckIn = false,
 }) => {
   if (!isOpen) return null;
 
@@ -107,6 +109,7 @@ export const ViewSettingsModal: React.FC<ViewSettingsModalProps> = ({
                 Modules
               </h3>
               <div className="space-y-3">
+                {!hideWorkstationCheckIn && (
                 <ToggleRow
                   label="Time Breakdown"
                   checked={opts.showTimeBreakdown ?? (opts.showTagTracker ?? opts.showWorkstationTracker ?? true)}
@@ -119,6 +122,7 @@ export const ViewSettingsModal: React.FC<ViewSettingsModalProps> = ({
                     });
                   }}
                 />
+                )}
                 <ToggleRow
                   label="Routine Tracker"
                   checked={opts.showRoutineTracker ?? true}

@@ -218,6 +218,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
     studyNote,
     setStudyNote,
     stopwatch,
+    pausedAt,
   } = useTimerStore(
     useShallow((s) => ({
       timeLeft: s.timeLeft,
@@ -230,6 +231,7 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
       studyNote: s.studyNote,
       setStudyNote: s.setStudyNote,
       stopwatch: s.stopwatch,
+      pausedAt: s.pausedAt,
     }))
   );
   const [displayTime, setDisplayTime] = React.useState(timeLeft);
@@ -238,6 +240,8 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
   const isStopwatchMode = isStopwatchTimer && !isResting;
   const isStopwatchResting = isStopwatchTimer && isResting;
   const stopwatchPaused = isStopwatchMode && stopwatch.isRunning && stopwatch.isPaused;
+  const countdownPaused = !isStopwatchMode && !isActive && !isResting && pausedAt !== null;
+  const isAnyPaused = stopwatchPaused || countdownPaused;
   const visuallyActive = isStopwatchMode ? (stopwatch.isRunning && !stopwatch.isPaused) : isActive;
   const [showTransientSummary, setShowTransientSummary] = React.useState(false);
   const [isEditingStandardNote, setIsEditingStandardNote] = React.useState(false);
@@ -364,11 +368,13 @@ export const CompactTimer: React.FC<CompactTimerProps> = ({
       : visuallyActive
       ? 'Exploring...'
       : 'Ready to Delve'
+    : countdownPaused
+    ? 'Paused'
     : isActive
     ? 'Exploring...'
     : 'Ready to Delve';
   const statusShortText = isRestOvertime && !isStopwatchResting ? 'Rest +' : statusLongText.replace('...', '');
-  const statusIcon = isResting ? 'coffee' : stopwatchPaused ? 'pause' : 'sword';
+  const statusIcon = isResting ? 'coffee' : isAnyPaused ? 'pause' : 'sword';
 
   const handleSelectRewardCard = (card: RewardCard) => {
     if (!activeRewardSession) return;

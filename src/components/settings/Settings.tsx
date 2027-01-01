@@ -3,8 +3,9 @@ import { rafThrottle } from '../../lib/timing';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { RewardCard, ShopItem, GachaPool } from '../../types';
-import { X, ChevronRight, Sparkles, Trophy, Timer as TimerIcon, Package, AlertTriangle, Scroll, Settings as SettingsIcon, ShoppingBag, Database, Target, Layers, Cloud, Wrench, Ticket, ArrowLeft, Search } from 'lucide-react';
+import { X, ChevronRight, Sparkles, Trophy, Timer as TimerIcon, Package, AlertTriangle, Scroll, Settings as SettingsIcon, ShoppingBag, Database, Target, Layers, Cloud, Wrench, Ticket, ArrowLeft, Search, Monitor } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { isDesktopApp } from '../../lib/desktopBridge';
 import { SettingsNav, type SettingsNavGroup } from './SettingsNav';
 import { SETTINGS_SEARCH_INDEX } from './SettingsSearchIndex';
 import { buildExportBackupPayload, downloadJsonBackup } from '../../utils/saveBackup';
@@ -20,6 +21,9 @@ const LevelRewardsSettings = React.lazy(() =>
 );
 const GeneralSettings = React.lazy(() =>
   import('./GeneralSettings').then((m) => ({ default: m.GeneralSettings }))
+);
+const DesktopSettings = React.lazy(() =>
+  import('./DesktopSettings').then((m) => ({ default: m.DesktopSettings }))
 );
 const ShopSettings = React.lazy(() =>
   import('./ShopSettings').then((m) => ({ default: m.ShopSettings }))
@@ -64,6 +68,15 @@ const SETTINGS_COMPARTMENTS = [
     borderColor: 'hover:border-indigo-500',
     iconColor: 'text-indigo-400',
     bgColor: 'bg-indigo-300/10 border-indigo-500/20'
+  },
+  {
+    id: 'desktop' as const,
+    title: 'Desktop App',
+    desc: 'Window tray, shortcuts, PiP toolbar, and browser import.',
+    icon: Monitor,
+    borderColor: 'hover:border-indigo-500',
+    iconColor: 'text-indigo-400',
+    bgColor: 'bg-indigo-500/10 border-indigo-500/20'
   },
   {
     id: 'cloud' as const,
@@ -321,22 +334,36 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
     };
   }, []);
 
-  // On desktop /settings lands on General; on mobile it is still the entry list.
-  const effectiveTab = activeTab === 'menu' ? 'general' : activeTab;
+  const desktopEnv = isDesktopApp();
 
-  const navGroups: SettingsNavGroup[] = SETTINGS_GROUP_LAYOUT.map((group) => ({
-    id: group.id,
-    label: group.label,
-    items: group.ids
-      .map((id) => SETTINGS_COMPARTMENTS.find((c) => c.id === id))
-      .filter(Boolean) as any,
-  }));
+  // On desktop /settings lands on General; on mobile it is still the entry list.
+  // Desktop App settings are hidden in normal browsers and fall back to General.
+  const effectiveTab =
+    activeTab === 'menu' || (activeTab === 'desktop' && !desktopEnv)
+      ? 'general'
+      : activeTab;
+
+  const navGroups: SettingsNavGroup[] = SETTINGS_GROUP_LAYOUT.map((group) => {
+    const ids =
+      group.id === 'personal' && desktopEnv
+        ? ['general', 'desktop', 'sage']
+        : group.ids;
+    return {
+      id: group.id,
+      label: group.label,
+      items: ids
+        .map((id) => SETTINGS_COMPARTMENTS.find((c) => c.id === id))
+        .filter(Boolean) as any,
+    };
+  });
 
   const currentCompartment = SETTINGS_COMPARTMENTS.find(c => c.id === effectiveTab);
   const CurrentIcon = currentCompartment?.icon;
 
 
   const filteredSettingsItems = searchQuery.trim() ? SETTINGS_SEARCH_INDEX.filter(item => {
+    if (item.tab === 'desktop' && !desktopEnv) return false;
+    if (item.id === 'setting-workstation' && state?.hideWorkstationCheckIn) return false;
     const term = searchQuery.toLowerCase();
     return item.title.toLowerCase().includes(term) || item.description.toLowerCase().includes(term) || item.keywords.some(k => k.includes(term));
   }) : [];
@@ -520,6 +547,9 @@ export const Settings = React.memo<SettingsProps & { onOpenAstralArchives?: () =
             <div>
               {effectiveTab === 'general' && (
                 <GeneralSettings state={state} setState={setState} />
+              )}
+              {effectiveTab === 'desktop' && desktopEnv && (
+                <DesktopSettings state={state} />
               )}
               {effectiveTab === 'timer' && (
                 <TimerSettingsSection 

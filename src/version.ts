@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.2.0';
-export const LAST_UPDATE_DATE = '2026-12-30';
-export const LAST_UPDATE_TIME = '16:48:32';
+export const APP_VERSION = 'v2.2.7';
+export const LAST_UPDATE_DATE = '2027-01-01';
+export const LAST_UPDATE_TIME = '22:32:00';
 
 export interface ReleaseLog {
   version: string;
@@ -11,6 +11,74 @@ export interface ReleaseLog {
 }
 
 export const RELEASE_HISTORY: ReleaseLog[] = [
+  {
+    version: 'v2.2.7',
+    date: '2027-01-01',
+    time: '22:32:00',
+    title: 'Version 2.2.7 - Activity Auto-Search Picker, Stopwatch Auto-PiP & Hide Check-in Toggle',
+    items: [
+      { category: 'UX', description: 'Typing in the Activity field (Explore Timer Settings and top Header Timer Bar) now automatically opens and filters the Expedition picker with the internal search box removed and ArrowUp/ArrowDown/Enter keyboard selection.' },
+      { category: 'Timer', description: 'Aligned Stopwatch start/resume auto-PiP and mobile auto-fullscreen behavior with Pomodoro across both Explore and the top Header Timer Bar, and synced Pomodoro paused state display in PiP.' },
+      { category: 'Settings', description: 'Added a "Hide Check-in Components" switch in Settings → Timer Settings to completely hide workstation check-in controls, PiP duty rail, location prompts, and desk tracking panels.' }
+    ]
+  },
+  {
+    version: 'v2.2.6',
+    date: '2027-01-01',
+    time: '22:08:00',
+    title: 'Version 2.2.6 - Dedicated Desktop App Settings, Shortcuts & Browser Save Import',
+    items: [
+      { category: 'Desktop', description: 'Added a dedicated Desktop App settings tab (hidden in normal browsers) grouping window/tray options, global PiP shortcut, frameless PiP toolbar presets, Windows Desktop/Start Menu shortcuts, and one-click Chromium browser save import with automatic disk backup and storage flush protection.' }
+    ]
+  },
+  {
+    version: 'v2.2.5',
+    date: '2026-12-30',
+    time: '18:44:00',
+    title: 'Version 2.2.5 - Unified 256px PiP Preset Widths',
+    items: [
+      { category: 'Desktop', description: 'Unified all 3 default PiP presets to 256px width (Standard 256×288, Compact 256×176, Strip 256×86).' }
+    ]
+  },
+  {
+    version: 'v2.2.4',
+    date: '2026-12-30',
+    time: '18:32:00',
+    title: 'Version 2.2.4 - Refined PiP Preset Proportions & Style Parity',
+    items: [
+      { category: 'Desktop', description: 'Tuned default PiP preset sizes (Standard 272×296, Compact 296×192, Strip 312×86) and injected base origin + documentElement attributes into PiP for exact font/style parity with the browser.' }
+    ]
+  },
+  {
+    version: 'v2.2.3',
+    date: '2026-12-30',
+    time: '18:22:33',
+    title: 'Version 2.2.3 - External Floating PiP Toolbar Window',
+    items: [
+      { category: 'Desktop', description: 'Moved the PiP hover controls out of the timer card into a separate native floating pill window hovering above (or below) the PiP window with zero pixel overlap.' }
+    ]
+  },
+  {
+    version: 'v2.2.2',
+    date: '2026-12-30',
+    time: '18:08:03',
+    title: 'Version 2.2.2 - PiP Timer-Top HUD, Rail-Free Presets & Customizer',
+    items: [
+      { category: 'Desktop', description: 'Adjusted Strip preset to 320×96 so it stays below the 340px check-in duty rail threshold.' },
+      { category: 'UI', description: 'Anchored the floating PiP hover controls to the top of the timer block and added a gear button opening full PiP HUD & preset customization in Settings → General.' }
+    ]
+  },
+  {
+    version: 'v2.2.1',
+    date: '2026-12-30',
+    time: '17:53:21',
+    title: 'Version 2.2.1 - Timer Pause Parity, PiP HUD Presets & Edge Auto-Hide',
+    items: [
+      { category: 'Bug Fix', description: 'Changing Pomodoro presets or custom minutes while started no longer resets the active or paused countdown.' },
+      { category: 'UX', description: 'Unified Pomodoro pause behavior in the top bar with Stopwatch (live break timer and pause reason input).' },
+      { category: 'Desktop', description: 'Redesigned PiP hover toolbar with 3 instant size presets, added screen-edge auto-hide minimal time pill, and fixed slow exit.' }
+    ]
+  },
   {
     version: 'v2.2.0',
     date: '2026-12-30',

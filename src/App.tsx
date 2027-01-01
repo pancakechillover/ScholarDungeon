@@ -178,7 +178,7 @@ const getNextTalentLevel = (currentLvl: number, levelRewards?: any[]) => {
 
 /** Settings sub-pages live in the URL as /settings/<id>. */
 const SETTINGS_SECTIONS = [
-  'menu', 'general', 'cloud', 'timer', 'rewards', 'shop', 'gacha', 'dev',
+  'menu', 'general', 'desktop', 'cloud', 'timer', 'rewards', 'shop', 'gacha', 'dev',
   'levelRewards', 'about', 'level', 'merchant', 'calculator', 'sage', 'vault',
 ] as const;
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -186,6 +186,7 @@ type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const readSettingsSectionFromUrl = (): SettingsSection => {
   const segments = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/');
   if (segments[0] !== 'settings' || !segments[1]) return 'menu';
+  if (segments[1] === 'desktop' && !isDesktopApp()) return 'general';
   return (SETTINGS_SECTIONS as readonly string[]).includes(segments[1])
     ? (segments[1] as SettingsSection)
     : 'menu';
@@ -271,8 +272,9 @@ function App() {
     useState<SettingsSection>(readSettingsSectionFromUrl);
 
   const setActiveSettingsSection = useCallback((section: string) => {
-    const next = (SETTINGS_SECTIONS as readonly string[]).includes(section)
-      ? (section as SettingsSection)
+    const resolved = section === 'desktop' && !isDesktopApp() ? 'general' : section;
+    const next = (SETTINGS_SECTIONS as readonly string[]).includes(resolved)
+      ? (resolved as SettingsSection)
       : 'menu';
     setActiveSettingsSectionState(next);
     const target = next === 'menu' ? '/settings' : `/settings/${next}`;
@@ -411,17 +413,29 @@ function App() {
   };
 
   const applyTimerPreset = (focus: number, rest: number) => {
-    setFocusDuration(focus);
-    setRestDuration(rest);
-    setIsResting(false);
+    const safeFocus = Math.max(1, focus);
+    const safeRest = Math.max(1, rest);
+    setFocusDuration(safeFocus);
+    setRestDuration(safeRest);
+
+    const store = useTimerStore.getState();
+    const isStarted =
+      countdownActiveRef.current ||
+      isTimerActive ||
+      isResting ||
+      isRestOvertime ||
+      store.pausedAt !== null ||
+      store.remainingMs !== null;
+    if (isStarted) {
+      return;
+    }
+
     flexibleRestActionLockRef.current = false;
-    setIsRestOvertime(false);
-    setRestOvertimeStartMs(null);
-    setDuration(focus);
-    useTimerStore.getState().setTimeLeft(focus * 60);
-    useTimerStore.getState().setRemainingMs(null);
-    useTimerStore.getState().setRunStartTime(null);
-    useTimerStore.getState().setPausedAt(null);
+    setDuration(safeFocus);
+    store.setTimeLeft(safeFocus * 60);
+    store.setRemainingMs(null);
+    store.setRunStartTime(null);
+    store.setPausedAt(null);
     countdownActiveRef.current = false;
     countdownEndTimeRef.current = null;
     setIsTimerActive(false);
@@ -441,6 +455,10 @@ function App() {
     const desktopBridge = getDesktopBridge();
 
     const setupPipWindow = (pip: Window, isFramelessDesktop: boolean) => {
+      const baseEl = pip.document.createElement('base');
+      baseEl.href = `${window.location.origin}/`;
+      pip.document.head.appendChild(baseEl);
+
       const copyStyles = () => {
         [...document.styleSheets].forEach((styleSheet) => {
           try {
@@ -461,19 +479,34 @@ function App() {
 
       copyStyles();
       pip.document.title = "Scholar's Dungeon PiP";
+      pip.document.documentElement.className = document.documentElement.className;
+      for (const attr of Array.from(document.documentElement.attributes)) {
+        if (attr.name.startsWith('data-')) {
+          pip.document.documentElement.setAttribute(attr.name, attr.value);
+        }
+      }
       pip.document.body.style.backgroundColor = 'var(--color-slate-950, #020617)';
       pip.document.body.style.margin = '0';
       pip.document.body.style.overflow = 'hidden';
-      if (document.documentElement.hasAttribute('data-theme')) {
-        pip.document.documentElement.setAttribute(
-          'data-theme',
-          document.documentElement.getAttribute('data-theme')!
-        );
-      }
 
       let cleanupChrome: (() => void) | null = null;
       if (isFramelessDesktop && desktopBridge) {
-        cleanupChrome = installDesktopPipChrome(pip.document, desktopBridge);
+        cleanupChrome = installDesktopPipChrome(pip.document, desktopBridge, () => {
+          prefetchView('settings');
+          setActiveTab('settings');
+          setActiveSettingsSection('desktop');
+          let attempts = 0;
+          const scrollToPipHud = () => {
+            const el = document.getElementById('setting-pip-hud');
+            if (el) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else if (attempts < 8) {
+              attempts += 1;
+              window.setTimeout(scrollToPipHud, 120);
+            }
+          };
+          window.setTimeout(scrollToPipHud, 160);
+        });
       }
 
       const handleClose = () => {
@@ -544,23 +577,25 @@ function App() {
     const safeRest = Math.max(1, rest);
     setFocusDuration(safeFocus);
     setRestDuration(safeRest);
-    if (useTimerStore.getState().timerMode === 'stopwatch') {
+    const store = useTimerStore.getState();
+    if (store.timerMode === 'stopwatch') {
       return;
     }
-    if (isRestOvertime) {
-      setDuration(safeRest);
-    } else if (!isTimerActive) {
-      useTimerStore.getState().setRemainingMs(null);
-      useTimerStore.getState().setRunStartTime(null);
-      useTimerStore.getState().setPausedAt(null);
-      if (isResting) {
-        setDuration(safeRest);
-        useTimerStore.getState().setTimeLeft(safeRest * 60);
-      } else {
-        setDuration(safeFocus);
-        useTimerStore.getState().setTimeLeft(safeFocus * 60);
-      }
+    const isStarted =
+      countdownActiveRef.current ||
+      isTimerActive ||
+      isResting ||
+      isRestOvertime ||
+      store.pausedAt !== null ||
+      store.remainingMs !== null;
+    if (isStarted) {
+      return;
     }
+    store.setRemainingMs(null);
+    store.setRunStartTime(null);
+    store.setPausedAt(null);
+    setDuration(safeFocus);
+    store.setTimeLeft(safeFocus * 60);
   };
   const [isAddingMajor, setIsAddingMajor] = useState(false);
   const [isDungeonEditMode, setIsDungeonEditMode] = useState(false);
@@ -1128,10 +1163,56 @@ function App() {
     syncToCloud,
   });
 
+  const hideWorkstationCheckIn = Boolean(state.hideWorkstationCheckIn);
+
+  const triggerTimerStartAutoAction = useCallback(() => {
+    if (isFullscreenExplore) return;
+    const isTouchOrMobile =
+      'ontouchstart' in window ||
+      (typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(max-width: 768px)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+    if (isTouchOrMobile) {
+      const autoFullscreen = state.timerMobileAutoFullscreen !== false;
+      if (autoFullscreen && !isFullscreenExplore) {
+        setIsFullscreenExplore(true);
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      }
+    } else {
+      const desktopAction = state.timerDesktopAutoAction || 'pip';
+      if (desktopAction === 'pip') {
+        if (!pipWindow && canPip) {
+          void togglePipRef.current();
+        }
+      } else if (desktopAction === 'fullscreen') {
+        if (!isFullscreenExplore) {
+          setIsFullscreenExplore(true);
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+        }
+      }
+    }
+  }, [
+    isFullscreenExplore,
+    state.timerMobileAutoFullscreen,
+    state.timerDesktopAutoAction,
+    pipWindow,
+    canPip,
+  ]);
+
   // When a brand-new focus timer starts:
   // - If the selected task (or its parent) has a bound defaultLocation, auto-start/switch top-bar check-in.
   // - Otherwise, if not checked in yet, pop open the top-bar Check-in Location prompt.
   useEffect(() => {
+    if (hideWorkstationCheckIn) {
+      setShowLocationCheckInPrompt(false);
+      return;
+    }
     if (timerRunStartTime === null) {
       prevTimerRunStartRef.current = null;
       setShowLocationCheckInPrompt(false);
@@ -1158,6 +1239,7 @@ function App() {
       setShowLocationCheckInPrompt(true);
     }
   }, [
+    hideWorkstationCheckIn,
     timerRunStartTime,
     isTimerActive,
     isStopwatchRunning,
@@ -1179,6 +1261,10 @@ function App() {
   }, [state.activeWorkstationSession, showLocationCheckInPrompt]);
 
   useEffect(() => {
+    if (hideWorkstationCheckIn) {
+      setWorkstationTimeoutInfo(null);
+      return;
+    }
     const active = state.activeWorkstationSession;
     if (!active || !active.startTime) return;
 
@@ -1231,6 +1317,7 @@ function App() {
     const interval = setInterval(checkWorkstationTimeout, 15_000);
     return () => clearInterval(interval);
   }, [
+    hideWorkstationCheckIn,
     state.activeWorkstationSession,
     state.history,
     state.timeSettings,
@@ -4055,83 +4142,91 @@ function App() {
 
       {pipWindow && createPortal(
         <Suspense fallback={null}>
-        <PipDutyRail
-          pipWindow={pipWindow}
-          state={state}
-          setState={setState}
-          syncToCloud={syncToCloud}
-        >
-        <CompactTimer
-          timerMode={pipTimerMode}
-          endTime={timerEndTime}
-          isActive={isTimerActive}
-          isResting={isResting}
-          isRestOvertime={isRestOvertime}
-          currentDungeon={pipTimerMode === 'stopwatch' ? pipStopwatchDungeon : (currentDungeon || null)}
-          _duration={duration}
-          toggleTimer={() => {
-            if (pipTimerMode === 'stopwatch') {
-              if (isResting) {
-                handleStopwatchRestEnd();
-                return;
-              }
-              const sw = useTimerStore.getState().stopwatch;
-              if (!sw.isRunning) handleStartStopwatch();
-              else if (sw.isPaused) handleResumeStopwatch();
-              else handlePauseStopwatch();
-              return;
-            }
-            toggleTimerPip();
-          }}
-          resetTimer={() => {
-            if (pipTimerMode === 'stopwatch') {
-              handleResetStopwatch();
-              return;
-            }
-            resetTimerPip();
-          }}
-          skipSession={() => {
-            if (pipTimerMode === 'stopwatch') {
-              if (isResting) handleStopwatchRestEnd();
-              else handleStopStopwatch();
-              return;
-            }
-            skipSessionPip();
-          }}
-          timerSkipVictoryMode={state.timerSkipVictoryMode}
-          _requireFocusConfirmation={state.requireFocusConfirmation}
-          lastCompletionRewards={state.lastCompletionRewards}
-          pipVictorySummary={pipVictorySummary}
-          dungeonProgress={pipTimerMode === 'stopwatch' ? (pipStopwatchExpedition?.progress || null) : currentDungeonProgress}
-          history={state.history}
-          onSaveNote={handleSaveNotePip}
-          onRewardSelect={(reward, sessionId) => {
-            useTimerStore.getState().setActiveRewardSession(null);
-            selectReward(reward, sessionId);
-            if (state.account?.token || state.secretCode) {
-              syncToCloud(false, undefined, 'Manual');
-            }
-          }}
-          onInventoryAdd={(id) => setState(prev => ({ ...prev, inventory: [...(prev.inventory || []), id] }))}
-          onDeferReward={(session, choices) => {
-            useTimerStore.getState().setActiveRewardSession(null);
-            setState(prev => ({
-              ...prev,
-              pendingRewardChest: [...(prev.pendingRewardChest || []), { session, choices }]
-            }));
-          }}
-          onStartFocus={() => {
-            setIsResting(false);
-            setDuration(focusDuration);
-            useTimerStore.getState().setTimeLeft(focusDuration * 60);
-            useTimerStore.getState().setRemainingMs(null);
-            useTimerStore.getState().setRunStartTime(Date.now());
-            useTimerStore.getState().setPausedAt(null);
-            setIsTimerActive(true);
-            setTimerEndTime(Date.now() + focusDuration * 60 * 1000);
-          }}
-        />
-        </PipDutyRail>
+        {(() => {
+          const compactTimerNode = (
+            <CompactTimer
+              timerMode={pipTimerMode}
+              endTime={timerEndTime}
+              isActive={isTimerActive}
+              isResting={isResting}
+              isRestOvertime={isRestOvertime}
+              currentDungeon={pipTimerMode === 'stopwatch' ? pipStopwatchDungeon : (currentDungeon || null)}
+              _duration={duration}
+              toggleTimer={() => {
+                if (pipTimerMode === 'stopwatch') {
+                  if (isResting) {
+                    handleStopwatchRestEnd();
+                    return;
+                  }
+                  const sw = useTimerStore.getState().stopwatch;
+                  if (!sw.isRunning) handleStartStopwatch();
+                  else if (sw.isPaused) handleResumeStopwatch();
+                  else handlePauseStopwatch();
+                  return;
+                }
+                toggleTimerPip();
+              }}
+              resetTimer={() => {
+                if (pipTimerMode === 'stopwatch') {
+                  handleResetStopwatch();
+                  return;
+                }
+                resetTimerPip();
+              }}
+              skipSession={() => {
+                if (pipTimerMode === 'stopwatch') {
+                  if (isResting) handleStopwatchRestEnd();
+                  else handleStopStopwatch();
+                  return;
+                }
+                skipSessionPip();
+              }}
+              timerSkipVictoryMode={state.timerSkipVictoryMode}
+              _requireFocusConfirmation={state.requireFocusConfirmation}
+              lastCompletionRewards={state.lastCompletionRewards}
+              pipVictorySummary={pipVictorySummary}
+              dungeonProgress={pipTimerMode === 'stopwatch' ? (pipStopwatchExpedition?.progress || null) : currentDungeonProgress}
+              history={state.history}
+              onSaveNote={handleSaveNotePip}
+              onRewardSelect={(reward, sessionId) => {
+                useTimerStore.getState().setActiveRewardSession(null);
+                selectReward(reward, sessionId);
+                if (state.account?.token || state.secretCode) {
+                  syncToCloud(false, undefined, 'Manual');
+                }
+              }}
+              onInventoryAdd={(id) => setState(prev => ({ ...prev, inventory: [...(prev.inventory || []), id] }))}
+              onDeferReward={(session, choices) => {
+                useTimerStore.getState().setActiveRewardSession(null);
+                setState(prev => ({
+                  ...prev,
+                  pendingRewardChest: [...(prev.pendingRewardChest || []), { session, choices }]
+                }));
+              }}
+              onStartFocus={() => {
+                setIsResting(false);
+                setDuration(focusDuration);
+                useTimerStore.getState().setTimeLeft(focusDuration * 60);
+                useTimerStore.getState().setRemainingMs(null);
+                useTimerStore.getState().setRunStartTime(Date.now());
+                useTimerStore.getState().setPausedAt(null);
+                setIsTimerActive(true);
+                setTimerEndTime(Date.now() + focusDuration * 60 * 1000);
+              }}
+            />
+          );
+          if (hideWorkstationCheckIn) return compactTimerNode;
+          return (
+            <PipDutyRail
+              pipWindow={pipWindow}
+              state={state}
+              setState={setState}
+              syncToCloud={syncToCloud}
+            >
+              {compactTimerNode}
+            </PipDutyRail>
+          );
+        })()}
         </Suspense>,
         pipWindow.document.body
       )}
@@ -4264,65 +4359,69 @@ function App() {
           >
           {/* Left Group: Workstation Check-In + Global Toggl-Style Timer Bar */}
           <div className="flex items-center gap-1 flex-1 min-w-0">
-            <div className="shrink-0">
-              <WorkstationStatusChip
-                state={state}
-                setState={setState}
-                syncToCloud={syncToCloud}
-                promptOpen={showLocationCheckInPrompt && canShowTimerReminders}
-                onDismissPrompt={() => setShowLocationCheckInPrompt(false)}
-                isTimerRunning={(isTimerActive || (isStopwatchRunning && !isStopwatchPaused)) && !isResting}
-                onLocationChanged={handleSyncDungeonLocationChange}
-                onOpenDeskLog={() => {
-                  try {
-                    localStorage.setItem('record_showJournalView', 'false');
-                  } catch {}
-                  const tbVisible =
-                    state.statsViewOpts?.showTimeBreakdown ??
-                    (state.statsViewOpts?.showTagTracker ?? state.statsViewOpts?.showWorkstationTracker ?? true);
-                  if (!tbVisible) {
-                    setState((prev) => ({
-                      ...prev,
-                      statsViewOpts: {
-                        ...(prev.statsViewOpts || {}),
-                        showTimeBreakdown: true,
-                        showWorkstationTracker: true,
-                        showTagTracker: true,
-                      },
-                    }));
-                  }
-                  setActiveTab('stats');
-                  setTimeout(() => {
-                    const el = document.getElementById('time-breakdown-section');
-                    if (el) {
-                      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      el.classList.add(
-                        'ring-2',
-                        'ring-indigo-500',
-                        'ring-offset-2',
-                        'ring-offset-slate-950',
-                        'transition-all',
-                        'duration-500'
-                      );
-                      setTimeout(
-                        () =>
-                          el.classList.remove(
-                            'ring-2',
-                            'ring-indigo-500',
-                            'ring-offset-2',
-                            'ring-offset-slate-950'
-                          ),
-                        1600
-                      );
+            {!hideWorkstationCheckIn && (
+              <div className="shrink-0">
+                <WorkstationStatusChip
+                  state={state}
+                  setState={setState}
+                  syncToCloud={syncToCloud}
+                  promptOpen={showLocationCheckInPrompt && canShowTimerReminders}
+                  onDismissPrompt={() => setShowLocationCheckInPrompt(false)}
+                  isTimerRunning={(isTimerActive || (isStopwatchRunning && !isStopwatchPaused)) && !isResting}
+                  onLocationChanged={handleSyncDungeonLocationChange}
+                  onOpenDeskLog={() => {
+                    try {
+                      localStorage.setItem('record_showJournalView', 'false');
+                    } catch {}
+                    const tbVisible =
+                      state.statsViewOpts?.showTimeBreakdown ??
+                      (state.statsViewOpts?.showTagTracker ?? state.statsViewOpts?.showWorkstationTracker ?? true);
+                    if (!tbVisible) {
+                      setState((prev) => ({
+                        ...prev,
+                        statsViewOpts: {
+                          ...(prev.statsViewOpts || {}),
+                          showTimeBreakdown: true,
+                          showWorkstationTracker: true,
+                          showTagTracker: true,
+                        },
+                      }));
                     }
-                  }, 220);
-                }}
-              />
-            </div>
+                    setActiveTab('stats');
+                    setTimeout(() => {
+                      const el = document.getElementById('time-breakdown-section');
+                      if (el) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        el.classList.add(
+                          'ring-2',
+                          'ring-indigo-500',
+                          'ring-offset-2',
+                          'ring-offset-slate-950',
+                          'transition-all',
+                          'duration-500'
+                        );
+                        setTimeout(
+                          () =>
+                            el.classList.remove(
+                              'ring-2',
+                              'ring-indigo-500',
+                              'ring-offset-2',
+                              'ring-offset-slate-950'
+                            ),
+                          1600
+                        );
+                      }
+                    }, 220);
+                  }}
+                />
+              </div>
+            )}
 
             {(activeTab !== 'explore' || state.exploreHeaderTimerEnabled !== false) && (
               <>
-                <div className="hidden sm:block h-3.5 w-px bg-slate-800/80 shrink-0" aria-hidden="true" />
+                {!hideWorkstationCheckIn && (
+                  <div className="hidden sm:block h-3.5 w-px bg-slate-800/80 shrink-0" aria-hidden="true" />
+                )}
 
                 <HeaderTimerBar
                   categories={ledgerCategories}
@@ -4335,16 +4434,27 @@ function App() {
                   focusDuration={focusDuration}
                   timePerRoom={getSessionUnitMinutes()}
                   currentDungeon={currentDungeon || null}
-                  onStartStopwatch={handleStartStopwatch}
+                  onStartStopwatch={() => {
+                    handleStartStopwatch();
+                    triggerTimerStartAutoAction();
+                  }}
                   onPauseStopwatch={handlePauseStopwatch}
-                  onResumeStopwatch={handleResumeStopwatch}
+                  onResumeStopwatch={() => {
+                    handleResumeStopwatch();
+                    triggerTimerStartAutoAction();
+                  }}
                   onStopStopwatch={handleStopStopwatch}
                   onStopwatchRestEnd={handleStopwatchRestEnd}
                   willStopwatchRestContinue={
                     planStopwatchRestEnd({ isLooping, loopTarget, loopCount })
                       .shouldStartNextStopwatch
                   }
-                  onToggleCountdown={toggleTimerPip}
+                  onToggleCountdown={() => {
+                    const started = toggleTimerPip();
+                    if (started) {
+                      triggerTimerStartAutoAction();
+                    }
+                  }}
                   onResetCountdown={resetTimerPip}
                   onSwitchTimerMode={handleSwitchTimerMode}
                   onSelectExpedition={(dungeonId) =>
@@ -5143,7 +5253,7 @@ function App() {
       )}
 
       {/* Workstation Auto-Cutoff Timeout Prompt Modal */}
-      {!!workstationTimeoutInfo && canShowTimerReminders && (
+      {!hideWorkstationCheckIn && !!workstationTimeoutInfo && canShowTimerReminders && (
       <WorkstationTimeoutModal 
         isOpen={!!workstationTimeoutInfo}
         info={workstationTimeoutInfo}

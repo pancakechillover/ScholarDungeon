@@ -18,6 +18,7 @@ import type { Dungeon, LedgerCategory, MajorDungeon, Tag, TagColor } from '../..
 import { TimerLoopSettings } from './TimerLoopSettings';
 import { SpinnerInput } from '../common/SpinnerInput';
 import { ExpeditionSelect, type ExpeditionSelection } from '../common/ExpeditionSelect';
+import type { ExpeditionTreePickerHandle } from '../common/ExpeditionTreePicker';
 import { CategoryTagCascaderPopover } from '../common/CategoryTagCascaderPopover';
 import { DurationText } from '../common/DurationText';
 
@@ -110,6 +111,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
   const [isActivityFocused, setIsActivityFocused] = useState(false);
   const tagBtnRef = useRef<HTMLButtonElement | null>(null);
   const activityInputRef = useRef<HTMLInputElement | null>(null);
+  const expPickerRef = useRef<ExpeditionTreePickerHandle | null>(null);
   const isActivityComposingRef = useRef(false);
 
   const isCountdown = timerMode === 'countdown';
@@ -168,6 +170,10 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
   const displayedActivityValue = boundName || manualActivityValue;
 
   const handleActivityChange = (val: string, skipAutoTag = false) => {
+    if (val.trim().length > 0) {
+      setExpOpen(true);
+      setTagOpen(false);
+    }
     if (boundId) {
       onSelectExpedition(null);
       setStudyNote(val);
@@ -229,6 +235,12 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
     }
     const dungeonId = selection.id;
     onSelectExpedition(dungeonId);
+    const typedQuery = manualActivityValue.trim();
+    const isSearchQueryMatch =
+      typedQuery.length > 0 && selection.name.toLowerCase().includes(typedQuery.toLowerCase());
+    if (isSearchQueryMatch) {
+      setStudyNote('');
+    }
     const resolved = resolveTagAndCategoryFromDungeon(
       dungeonId,
       dungeons,
@@ -238,6 +250,7 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
     );
     patchStopwatch({
       expeditionId: dungeonId,
+      ...(isSearchQueryMatch ? { event: '' } : {}),
       categoryId: resolved.categoryId,
       tagId: resolved.tagId,
       tagAutoAssigned: false,
@@ -303,112 +316,146 @@ export const TimerSettings: React.FC<TimerSettingsProps> = ({
               )}
             </div>
 
-            <div
-              className={cn(
-                'relative overflow-hidden w-full h-8 flex items-center rounded-lg border transition-colors',
-                boundName
-                  ? 'bg-indigo-500/10 border-indigo-500/40 focus-within:border-indigo-400'
-                  : 'bg-slate-950 border-slate-800 focus-within:border-indigo-500/60'
-              )}
-            >
-              <input
-                ref={activityInputRef}
-                id="timer-settings-activity"
-                type="text"
-                value={displayedActivityValue}
-                onFocus={() => {
-                  setExpOpen(false);
-                  setTagOpen(false);
-                  setIsActivityFocused(true);
-                }}
-                onBlur={() => setIsActivityFocused(false)}
-                onCompositionStart={() => {
-                  isActivityComposingRef.current = true;
-                }}
-                onCompositionEnd={(e) => {
-                  isActivityComposingRef.current = false;
-                  handleActivityChange(e.currentTarget.value);
-                }}
-                onChange={(e) => {
-                  const composing =
-                    isActivityComposingRef.current ||
-                    (e.nativeEvent as InputEvent).isComposing;
-                  handleActivityChange(e.target.value, composing);
-                }}
-                placeholder="Type activity or pick Expedition..."
-                className={cn(
-                  'flex-1 min-w-0 h-full bg-transparent pl-2.5 pr-2 text-xs leading-normal text-slate-100 placeholder:text-slate-500 placeholder:font-normal outline-none theme-caret',
-                  boundName ? 'font-semibold' : 'font-medium'
-                )}
-              />
-
-              {isActivityFocused ? (
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleClearActivity}
+            <ExpeditionSelect
+              dungeons={dungeons}
+              majorDungeons={majorDungeons}
+              selectedId={boundId}
+              clearOptionLabel="Misc / No Expedition"
+              timePerRoom={timePerRoom}
+              open={expOpen}
+              onOpenChange={(next) => {
+                setExpOpen(next);
+                if (next) setTagOpen(false);
+              }}
+              onSelect={handleSelectExpeditionItem}
+              externalSearchTerm={boundName ? '' : manualActivityValue}
+              hideSearch
+              pickerRef={expPickerRef}
+              preferPlacement="below"
+              matchTriggerWidth
+              renderTrigger={({ open, toggle, triggerRef }) => (
+                <div
+                  ref={triggerRef}
                   className={cn(
-                    'w-8 h-full shrink-0 flex items-center justify-center border-l transition-colors cursor-pointer',
+                    'relative overflow-hidden w-full h-8 flex items-center rounded-lg border transition-colors',
                     boundName
-                      ? 'border-indigo-500/25 text-slate-400 hover:text-slate-100 hover:bg-indigo-500/15'
-                      : 'border-slate-800/80 text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+                      ? 'bg-indigo-500/10 border-indigo-500/40 focus-within:border-indigo-400'
+                      : 'bg-slate-950 border-slate-800 focus-within:border-indigo-500/60'
                   )}
-                  aria-label="Clear activity"
-                  title="Clear activity"
                 >
-                  <X size={13} />
-                </button>
-              ) : (
-                <ExpeditionSelect
-                  dungeons={dungeons}
-                  majorDungeons={majorDungeons}
-                  selectedId={boundId}
-                  clearOptionLabel="Misc / No Expedition"
-                  timePerRoom={timePerRoom}
-                  open={expOpen}
-                  onOpenChange={(next) => {
-                    setExpOpen(next);
-                    if (next) setTagOpen(false);
-                  }}
-                  onSelect={handleSelectExpeditionItem}
-                  renderTrigger={({ open, toggle, triggerRef }) => (
+                  <input
+                    ref={activityInputRef}
+                    id="timer-settings-activity"
+                    type="text"
+                    value={displayedActivityValue}
+                    onFocus={() => {
+                      setTagOpen(false);
+                      setIsActivityFocused(true);
+                    }}
+                    onBlur={() => setIsActivityFocused(false)}
+                    onCompositionStart={() => {
+                      isActivityComposingRef.current = true;
+                    }}
+                    onCompositionEnd={(e) => {
+                      isActivityComposingRef.current = false;
+                      handleActivityChange(e.currentTarget.value);
+                    }}
+                    onChange={(e) => {
+                      const composing =
+                        isActivityComposingRef.current ||
+                        (e.nativeEvent as InputEvent).isComposing;
+                      handleActivityChange(e.target.value, composing);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        if (!expOpen) {
+                          setExpOpen(true);
+                          setTagOpen(false);
+                          window.requestAnimationFrame(() => {
+                            expPickerRef.current?.moveHighlight(1);
+                          });
+                        } else {
+                          expPickerRef.current?.moveHighlight(1);
+                        }
+                      } else if (e.key === 'ArrowUp') {
+                        if (expOpen) {
+                          e.preventDefault();
+                          expPickerRef.current?.moveHighlight(-1);
+                        }
+                      } else if (e.key === 'Enter') {
+                        if (expOpen && expPickerRef.current?.selectHighlighted()) {
+                          e.preventDefault();
+                        }
+                      } else if (e.key === 'Escape') {
+                        if (expOpen) {
+                          e.preventDefault();
+                          setExpOpen(false);
+                        }
+                      }
+                    }}
+                    placeholder="Type activity or pick Expedition..."
+                    className={cn(
+                      'flex-1 min-w-0 h-full bg-transparent pl-2.5 pr-2 text-xs leading-normal text-slate-100 placeholder:text-slate-500 placeholder:font-normal outline-none theme-caret',
+                      boundName ? 'font-semibold' : 'font-medium'
+                    )}
+                  />
+
+                  {(isActivityFocused || displayedActivityValue.length > 0) && (
                     <button
-                      ref={triggerRef}
                       type="button"
-                      onClick={toggle}
-                      className={cn(
-                        'w-8 h-full shrink-0 flex items-center justify-center border-l transition-colors cursor-pointer',
-                        boundName
-                          ? cn(
-                              'border-indigo-500/25 text-indigo-500 hover:bg-indigo-500/15',
-                              open && 'bg-indigo-500/20'
-                            )
-                          : cn(
-                              'border-slate-800/80 text-slate-400 hover:text-indigo-500 hover:bg-slate-800/50',
-                              open && 'text-indigo-500 bg-slate-800/60'
-                            )
-                      )}
-                      aria-label={boundName ? 'Change Expedition' : 'Select Expedition'}
-                      title={boundName ? `Expedition: ${boundName}` : 'Select Expedition'}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleClearActivity}
+                      className="w-6 h-full shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
+                      aria-label="Clear activity"
+                      title="Clear activity"
                     >
-                      <Sword size={13} />
+                      <X size={12} />
                     </button>
                   )}
-                />
-              )}
 
-              {boundProgress && !boundProgress.isOpenEnded && (
-                <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-slate-800/60">
-                  <span
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const willOpen = !open;
+                      toggle();
+                      if (willOpen) {
+                        activityInputRef.current?.focus();
+                      }
+                    }}
                     className={cn(
-                      'block h-full transition-all duration-300',
-                      boundProgress.isComplete ? 'bg-emerald-500' : 'bg-indigo-500'
+                      'w-8 h-full shrink-0 flex items-center justify-center border-l transition-colors cursor-pointer',
+                      boundName
+                        ? cn(
+                            'border-indigo-500/25 text-indigo-500 hover:bg-indigo-500/15',
+                            open && 'bg-indigo-500/20'
+                          )
+                        : cn(
+                            'border-slate-800/80 text-slate-400 hover:text-indigo-500 hover:bg-slate-800/50',
+                            open && 'text-indigo-500 bg-slate-800/60'
+                          )
                     )}
-                    style={{ width: `${Math.min(100, boundProgress.percent)}%` }}
-                  />
-                </span>
+                    aria-label={boundName ? 'Change Expedition' : 'Select Expedition'}
+                    title={boundName ? `Expedition: ${boundName}` : 'Select Expedition'}
+                  >
+                    <Sword size={13} />
+                  </button>
+
+                  {boundProgress && !boundProgress.isOpenEnded && (
+                    <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-slate-800/60">
+                      <span
+                        className={cn(
+                          'block h-full transition-all duration-300',
+                          boundProgress.isComplete ? 'bg-emerald-500' : 'bg-indigo-500'
+                        )}
+                        style={{ width: `${Math.min(100, boundProgress.percent)}%` }}
+                      />
+                    </span>
+                  )}
+                </div>
               )}
-            </div>
+            />
           </div>
 
           {/* Category & Tag */}

@@ -915,6 +915,7 @@ export function useSupabaseRealtimeSync(params: {
       }
     };
     const onHiddenOrExit = () => {
+      if (typeof window !== 'undefined' && window.__sdSuspendStorageFlush) return;
       const canQueue =
         activeModeRef.current === 'live' ||
         activeModeRef.current === 'offline' ||

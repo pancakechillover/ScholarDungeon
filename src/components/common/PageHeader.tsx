@@ -27,7 +27,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       className={cn(
         "flex flex-col gap-2",
         sticky &&
-          "sticky top-[var(--sd-topbar-h,0px)] z-30 -mx-[var(--sd-page-px)] px-[var(--sd-page-px)] -mt-[var(--sd-page-pt)] pt-[var(--sd-page-pt)] pb-2.5 bg-slate-950 border-b border-slate-800/80",
+          "sd-page-banner z-30 -mx-[var(--sd-page-px)] px-[var(--sd-page-px)] -mt-[var(--sd-page-pt)] pt-[var(--sd-page-pt)] pb-2.5 bg-slate-950 border-b border-slate-800/80",
         className
       )}
     >

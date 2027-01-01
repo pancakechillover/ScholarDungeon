@@ -1237,7 +1237,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
         )}
       </div>
 
-      {showTimeBreakdown && (
+      {showTimeBreakdown && !state.hideWorkstationCheckIn && (
         <StatsTimeBreakdownSection
           state={recordState}
           setState={
@@ -1419,6 +1419,7 @@ export const Stats = React.memo<StatsProps>(({ state, setState, syncToCloud, sav
             onUpdate={(updates) => onUpdateState?.({ statsViewOpts: { ...viewOpts, ...updates } })}
             heatmapScaleMax={state.heatmapScaleMax}
             onHeatmapScaleChange={(value) => onUpdateState?.({ heatmapScaleMax: value })}
+            hideWorkstationCheckIn={Boolean(state.hideWorkstationCheckIn)}
           />
         </Suspense>
       )}

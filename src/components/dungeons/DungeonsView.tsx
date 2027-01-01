@@ -515,6 +515,7 @@ export const DungeonsView: React.FC<DungeonsViewProps> = ({
           timeSettings={state.timeSettings}
           locations={getWorkstationLocations(state)}
           locationIcons={state.workstationLocationIcons}
+          hideWorkstationCheckIn={Boolean(state.hideWorkstationCheckIn)}
       />
 
       <ImportExportModal 

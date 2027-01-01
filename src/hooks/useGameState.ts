@@ -880,6 +880,7 @@ export function useGameState() {
   latestStateRef.current = state;
 
   const writeStateNow = useCallback((next: AppState) => {
+    if (typeof window !== 'undefined' && (window as any).__sdSuspendStorageFlush) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch (err) {
@@ -900,6 +901,10 @@ export function useGameState() {
   // A debounced write can still be pending when the tab goes away; flush it.
   useEffect(() => {
     const flush = () => {
+      if (typeof window !== 'undefined' && (window as any).__sdSuspendStorageFlush) {
+        persistState.cancel();
+        return;
+      }
       persistState.cancel();
       if (latestStateRef.current) writeStateNow(latestStateRef.current);
     };
@@ -913,10 +918,12 @@ export function useGameState() {
   }, [persistState, writeStateNow]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && (window as any).__sdSuspendStorageFlush) return;
     localStorage.setItem(STORAGE_KEY + '_dungeons', JSON.stringify(dungeons));
   }, [dungeons]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && (window as any).__sdSuspendStorageFlush) return;
     localStorage.setItem(STORAGE_KEY + '_major_dungeons', JSON.stringify(majorDungeons));
   }, [majorDungeons]);
 

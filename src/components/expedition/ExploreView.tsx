@@ -614,7 +614,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         triggerStartAutoAction();
       }}
       onPause={() => onPauseStopwatch?.()}
-      onResume={() => onResumeStopwatch?.()}
+      onResume={() => {
+        onResumeStopwatch?.();
+        triggerStartAutoAction();
+      }}
       onStop={() => onStopStopwatch?.()}
     />
   );
@@ -727,7 +730,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       )}
 
       {/* Workstation Log Subview or Standard Explore View */}
-      {showWorkstationLogView ? (
+      {showWorkstationLogView && !state.hideWorkstationCheckIn ? (
         <div className="w-full flex-1 min-h-0 flex flex-col sd-page-pad">
           <WorkstationView
             state={state}
@@ -749,7 +752,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           />
 
         <div className="w-full shrink-0 flex flex-col @container">
-          <div className="w-full grid grid-cols-1 md:grid-cols-2 @[920px]:grid-cols-[minmax(0,4.6fr)_minmax(244px,2.7fr)_minmax(244px,2.7fr)] gap-4 pb-2 @[920px]:pb-0 @[920px]:h-[calc(100dvh-7.85rem)] @[920px]:min-h-[468px] @[920px]:max-h-[860px]">
+          <div className="w-full grid grid-cols-1 md:grid-cols-2 @[920px]:grid-cols-[minmax(0,4.6fr)_minmax(244px,2.7fr)_minmax(244px,2.7fr)] gap-4 pb-2 @[920px]:pb-0 @[920px]:h-[calc(100dvh-var(--sd-topbar-h,45px)-91px)] @[920px]:min-h-[468px] @[920px]:max-h-[860px]">
             {/* Left Column: Main Timer Stage Card */}
             <div className="w-full h-full flex flex-col min-h-0 md:col-span-2 @[920px]:col-span-1">
               <div className="flex flex-col flex-1 min-h-0 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">

@@ -463,6 +463,8 @@ export interface AppState {
   workstationLocations?: string[];
   workstationLocationIcons?: Record<string, string>;
   workstationMaxSessionMinutes?: number;
+  /** When true, completely hides all workstation check-in UI components and prompts. */
+  hideWorkstationCheckIn?: boolean;
   /** Last location explicitly chosen on the Timer pill or workstation check-in. */
   lastSessionLocation?: string;
   /** ISO timestamp when `lastSessionLocation` was last set (used to expire across settlement days). */

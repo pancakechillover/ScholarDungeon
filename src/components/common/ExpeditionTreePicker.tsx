@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { 
   Target, 
   ChevronRight, 
@@ -62,6 +62,12 @@ function recordRecentId(id: string): string[] {
   return next;
 }
 
+export interface ExpeditionTreePickerHandle {
+  moveHighlight: (delta: 1 | -1) => void;
+  selectHighlighted: () => boolean;
+  resetHighlight: () => void;
+}
+
 interface ExpeditionTreePickerProps {
   dungeons: Dungeon[];
   majorDungeons?: MajorDungeon[];
@@ -77,9 +83,13 @@ interface ExpeditionTreePickerProps {
   timePerRoom?: number;
   /** Render inline inside an existing popover/card without floating shadow or duplicate header. */
   embedded?: boolean;
+  /** External search string controlled by an outside Activity input. */
+  externalSearchTerm?: string;
+  /** Hide the internal search input when driven by an outside Activity input. */
+  hideSearch?: boolean;
 }
 
-export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
+export const ExpeditionTreePicker = forwardRef<ExpeditionTreePickerHandle, ExpeditionTreePickerProps>(({
   dungeons,
   majorDungeons = [],
   onSelect,
@@ -90,9 +100,12 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   allowFreeStudy = false,
   clearOptionLabel,
   timePerRoom = 25,
-  embedded = false
-}) => {
-  const [searchTerm, setSearchTerm] = useState('');
+  embedded = false,
+  externalSearchTerm,
+  hideSearch = false,
+}, ref) => {
+  const [internalSearchTerm, setInternalSearchTerm] = useState('');
+  const searchTerm = externalSearchTerm !== undefined ? externalSearchTerm : internalSearchTerm;
   const [expandedMajors, setExpandedMajors] = useState<string[]>(() =>
     readExpandedIds(EXPANDED_MAJORS_KEY)
   );
@@ -101,6 +114,8 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   );
   const [filterMode, setFilterMode] = useState<PickerFilterMode>(() => readPickerMode());
   const [recentIds, setRecentIds] = useState<string[]>(() => readRecentIds());
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const handleSetFilterMode = (mode: PickerFilterMode) => {
     setFilterMode(mode);
@@ -244,14 +259,19 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
     }
 
     const isSelected = selectedId === tier.id;
+    const isHighlighted = !hasChildren && highlightedKey === tier.id;
     const isCompleted = tier.status === 'completed';
 
     return (
       <div key={tier.id} className="space-y-1">
-        <div 
+        <div
+          data-picker-key={hasChildren ? undefined : tier.id}
+          onMouseDown={hideSearch ? (e) => e.preventDefault() : undefined}
           className={cn(
             "group flex items-center justify-between gap-1.5 py-1.5 px-2 rounded-xl transition-all cursor-pointer select-none border",
-            isSelected 
+            isHighlighted
+              ? "bg-indigo-500/20 border-indigo-400/75 text-slate-100 ring-1 ring-indigo-500/35"
+              : isSelected 
               ? "bg-indigo-500/12 border-indigo-500/55 text-slate-100 shadow-xs" 
               : "hover:bg-slate-800/70 hover:border-slate-700/70 border-transparent text-slate-200 hover:text-slate-100"
           )}
@@ -393,6 +413,133 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
   // Find standalone sub-dungeons that don't belong to any major
   const standaloneDungeons = activeDungeons.filter(d => !d.parentId || !majorDungeons.some(m => m.id === d.parentId) && !dungeons.some(p => p.id === d.parentId));
 
+  // Flat ordered list of currently visible selectable entries for ArrowUp/ArrowDown/Enter navigation.
+  const selectableItems = useMemo(() => {
+    const out: Array<{
+      key: string;
+      selection: { id: string; name: string; parentName?: string; depth?: number };
+    }> = [];
+    const q = searchTerm.trim().toLowerCase();
+
+    if (clearOptionLabel && (!q || clearOptionLabel.toLowerCase().includes(q))) {
+      out.push({ key: '__clear__', selection: { id: '', name: '', depth: 0 } });
+    }
+    if (allowFreeStudy && (!q || 'free study'.includes(q))) {
+      out.push({ key: 'free_study', selection: { id: 'free_study', name: 'Free Study', depth: 0 } });
+    }
+
+    if (filterMode === 'recent') {
+      for (const it of recentItems) {
+        out.push({
+          key: it.id,
+          selection: { id: it.id, name: it.name, parentName: it.parentName, depth: it.depth },
+        });
+      }
+      return out;
+    }
+
+    const collectTier = (tier: Dungeon, parentName: string) => {
+      if (q && !matchesSearch(tier)) return;
+      const children = getSubTiers(tier.id);
+      if (children.length > 0) {
+        const isExpanded = expandedSubDungeons.includes(tier.id) || q.length > 0;
+        if (isExpanded) {
+          for (const c of children) collectTier(c, tier.name);
+        }
+      } else {
+        out.push({
+          key: tier.id,
+          selection: { id: tier.id, name: tier.name, parentName, depth: getDepth(tier.id) },
+        });
+      }
+    };
+
+    for (const major of activeMajors) {
+      if (q && !matchesSearch(major)) continue;
+      const rootTiers = activeDungeons.filter((d) => d.parentId === major.id);
+      if (rootTiers.length === 0) {
+        out.push({ key: major.id, selection: { id: major.id, name: major.name, depth: 0 } });
+      } else if (expandedMajors.includes(major.id) || q.length > 0) {
+        for (const tier of rootTiers) collectTier(tier, major.name);
+      }
+    }
+
+    for (const d of standaloneDungeons) {
+      collectTier(d, 'General');
+    }
+
+    return out;
+  }, [
+    searchTerm,
+    clearOptionLabel,
+    allowFreeStudy,
+    filterMode,
+    recentItems,
+    activeMajors,
+    activeDungeons,
+    standaloneDungeons,
+    expandedMajors,
+    expandedSubDungeons,
+  ]);
+
+  useEffect(() => {
+    setHighlightedIndex(-1);
+  }, [searchTerm, filterMode]);
+
+  useEffect(() => {
+    if (highlightedIndex >= selectableItems.length) {
+      setHighlightedIndex(selectableItems.length > 0 ? selectableItems.length - 1 : -1);
+    }
+  }, [highlightedIndex, selectableItems.length]);
+
+  const highlightedKey =
+    highlightedIndex >= 0 && highlightedIndex < selectableItems.length
+      ? selectableItems[highlightedIndex].key
+      : null;
+
+  useEffect(() => {
+    if (!highlightedKey || !listRef.current) return;
+    const nodes = listRef.current.querySelectorAll<HTMLElement>('[data-picker-key]');
+    for (const el of Array.from(nodes)) {
+      if (el.getAttribute('data-picker-key') === highlightedKey) {
+        el.scrollIntoView({ block: 'nearest' });
+        break;
+      }
+    }
+  }, [highlightedKey]);
+
+  const selectEntry = (entry: {
+    key: string;
+    selection: { id: string; name: string; parentName?: string; depth?: number };
+  }) => {
+    if (entry.key === '__clear__' || entry.key === 'free_study') {
+      onSelect(entry.selection);
+      if (onClose) onClose();
+    } else {
+      handlePick(entry.selection);
+    }
+  };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      moveHighlight: (delta: 1 | -1) => {
+        if (selectableItems.length === 0) return;
+        setHighlightedIndex((prev) => {
+          if (prev < 0) return delta > 0 ? 0 : selectableItems.length - 1;
+          return (prev + delta + selectableItems.length) % selectableItems.length;
+        });
+      },
+      selectHighlighted: () => {
+        if (highlightedIndex < 0 || highlightedIndex >= selectableItems.length) return false;
+        selectEntry(selectableItems[highlightedIndex]);
+        return true;
+      },
+      resetHighlight: () => setHighlightedIndex(-1),
+    }),
+    [selectableItems, highlightedIndex]
+  );
+
   const totalItemCount =
     activeMajors.length +
     activeDungeons.length +
@@ -446,6 +593,7 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
             <button
               key={key}
               type="button"
+              onMouseDown={hideSearch ? (e) => e.preventDefault() : undefined}
               onClick={() => handleSetFilterMode(key)}
               className={cn(
                 "px-2 py-1 rounded-md font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap",
@@ -465,30 +613,52 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
           ))}
         </div>
 
-        {/* Search Bar */}
-        <div className="relative">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search expedition or tier..."
-            className="w-full bg-slate-950/70 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors theme-caret"
-            autoFocus={!embedded}
-          />
-        </div>
+        {/* Search Bar (omitted when driven externally by an Activity input) */}
+        {!hideSearch && (
+          <div className="relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setInternalSearchTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  if (selectableItems.length > 0) {
+                    setHighlightedIndex((prev) => (prev < 0 ? 0 : (prev + 1) % selectableItems.length));
+                  }
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  if (selectableItems.length > 0) {
+                    setHighlightedIndex((prev) => (prev < 0 ? selectableItems.length - 1 : (prev - 1 + selectableItems.length) % selectableItems.length));
+                  }
+                } else if (e.key === 'Enter' && highlightedIndex >= 0 && highlightedIndex < selectableItems.length) {
+                  e.preventDefault();
+                  selectEntry(selectableItems[highlightedIndex]);
+                }
+              }}
+              placeholder="Search expedition or tier..."
+              className="w-full bg-slate-950/70 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors theme-caret"
+              autoFocus={!embedded}
+            />
+          </div>
+        )}
       </div>
 
       {/* Content List */}
-      <div className={cn("p-2 overflow-y-auto custom-scrollbar space-y-2", embedded ? "max-h-48" : "max-h-72")}>
+      <div ref={listRef} className={cn("p-2 overflow-y-auto custom-scrollbar space-y-2", embedded ? "max-h-48" : "max-h-72")}>
         {/* Optional Clear / Misc Option */}
         {clearOptionLabel && (!searchTerm.trim() || clearOptionLabel.toLowerCase().includes(searchTerm.toLowerCase())) && (
           <div
+            data-picker-key="__clear__"
             role="button"
             tabIndex={0}
+            onMouseDown={hideSearch ? (e) => e.preventDefault() : undefined}
             className={cn(
               "group flex items-center justify-between gap-1.5 py-1.5 px-2 rounded-xl transition-all cursor-pointer select-none border",
-              !selectedId
+              highlightedKey === '__clear__'
+                ? "bg-indigo-500/20 border-indigo-400/75 text-slate-100 ring-1 ring-indigo-500/35"
+                : !selectedId
                 ? "bg-indigo-500/12 border-indigo-500/55 text-slate-100"
                 : "hover:bg-slate-800/70 hover:border-slate-700/70 border-transparent text-slate-200 hover:text-slate-100"
             )}
@@ -517,10 +687,14 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
 
         {/* Free Study Option */}
         {allowFreeStudy && (!searchTerm.trim() || 'free study'.includes(searchTerm.toLowerCase())) && (
-          <div 
+          <div
+            data-picker-key="free_study"
+            onMouseDown={hideSearch ? (e) => e.preventDefault() : undefined}
             className={cn(
               "group flex items-center justify-between gap-1.5 py-1.5 px-2 rounded-xl transition-all cursor-pointer select-none border",
-              selectedId === 'free_study'
+              highlightedKey === 'free_study'
+                ? "bg-indigo-500/20 border-indigo-400/75 text-slate-100 ring-1 ring-indigo-500/35"
+                : selectedId === 'free_study'
                 ? "bg-amber-500/15 border-amber-500/50 text-slate-100"
                 : "hover:bg-amber-500/10 hover:border-amber-500/30 border-transparent text-slate-200 hover:text-slate-100"
             )}
@@ -558,12 +732,17 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
             <div className="space-y-1">
               {recentItems.map((it) => {
                 const isSelected = selectedId === it.id;
+                const isHighlighted = highlightedKey === it.id;
                 return (
                   <div
                     key={it.id}
+                    data-picker-key={it.id}
+                    onMouseDown={hideSearch ? (e) => e.preventDefault() : undefined}
                     className={cn(
                       "group flex items-center justify-between gap-2 py-1.5 px-2 rounded-lg transition-colors cursor-pointer select-none border",
-                      isSelected
+                      isHighlighted
+                        ? "bg-indigo-500/20 border-indigo-400/75 text-slate-100 ring-1 ring-indigo-500/35"
+                        : isSelected
                         ? "bg-indigo-500/12 border-indigo-500/55 text-slate-100"
                         : "hover:bg-slate-800/70 hover:border-slate-700/70 border-transparent text-slate-200"
                     )}
@@ -625,10 +804,16 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
                   "border rounded-xl p-1.5 space-y-1 transition-colors",
                   isSelected ? "border-indigo-500/50 bg-indigo-500/8" : "border-slate-800/80 bg-slate-950/30"
                 )}>
-                  <div 
+                  <div
+                    data-picker-key={hasTiers ? undefined : major.id}
+                    onMouseDown={hideSearch ? (e) => e.preventDefault() : undefined}
                     className={cn(
-                      "group flex items-center justify-between gap-1.5 py-1 px-2 rounded-lg transition-colors cursor-pointer select-none",
-                      isSelected ? "bg-indigo-500/15 text-slate-100" : "hover:bg-slate-800/70 text-slate-100"
+                      "group flex items-center justify-between gap-1.5 py-1 px-2 rounded-lg transition-colors cursor-pointer select-none border",
+                      !hasTiers && highlightedKey === major.id
+                        ? "bg-indigo-500/20 border-indigo-400/75 text-slate-100 ring-1 ring-indigo-500/35"
+                        : isSelected
+                        ? "bg-indigo-500/15 border-transparent text-slate-100"
+                        : "border-transparent hover:bg-slate-800/70 text-slate-100"
                     )}
                     onClick={(e) => {
                       if (hasTiers) {
@@ -696,4 +881,6 @@ export const ExpeditionTreePicker: React.FC<ExpeditionTreePickerProps> = ({
       </div>
     </div>
   );
-};
+});
+
+ExpeditionTreePicker.displayName = 'ExpeditionTreePicker';

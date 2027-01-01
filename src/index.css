@@ -551,6 +551,18 @@ html, body, #root {
   padding-top: var(--sd-page-pt);
 }
 
+/* Sticky page banner: dock directly beneath the global top bar.
+   Overlap the bar by 1px (bar is z-40, banner is z-30) so rounding of
+   --sd-topbar-h never leaves a hairline gap or causes a snap/jitter when
+   sticky first engages at the top of the scroll. `will-change` keeps the
+   banner on its own compositor layer to avoid subpixel repaints. */
+.sd-page-banner {
+  position: sticky;
+  top: calc(var(--sd-topbar-h, 0px) - 1px);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
 /* Theme Overrides */
 [data-theme="daylight"] {
   --color-slate-950: #f8fafc;

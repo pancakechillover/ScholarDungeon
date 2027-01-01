@@ -1,32 +1,40 @@
-# AGENTS.md — Scholar's Dungeon (Rougue2 / Google AI Studio Workspace)
+# AGENTS.md — Scholar's Dungeon
 
 Read this first. Chat with the user in **Chinese**; the app UI is **pure English**.
 
-## Current Phase (3.0 Active UI Iteration)
+This file lives inside **`ScholarDungeon`** (primary repo, Vercel deployment) and is also copied into **`Rougue2`** when synced.
+- **WorkBuddy / Qoder CN / spawned agents** working inside a `ScholarDungeon` git worktree follow the **Worktree Worker** rules below.
+- **Google AI Studio** does **not** participate in live multi-agent orchestration — it only reads this file after `ScholarDungeon` is synced/packed into **`Rougue2`**. When working directly in `Rougue2`, follow the **Direct Main / Release** rules below.
 
-- **Version**: **`v1.1.3`** (2026-12-16).
-- **Primary Goals & Handoff**:
-  - Architecture & 3.0 Lyubishev Ledger design: see [`docs/PLAN.md`](./docs/PLAN.md)
-  - Active 4-part UI polish checklist (**Item 1 Done in `v1.1.3`; proceed one item at a time on Items 2–4: Top Header Bar -> Explore -> Ledger**): see [`docs/PLAN-3.0-HANDOFF.md`](./docs/PLAN-3.0-HANDOFF.md)
-  - Legacy `v1.0.0` economy & migration notes (Talents/Quests removed, `1 focus min = 1 coin`): see [`docs/CHANGELOG-1.0.0.md`](./docs/CHANGELOG-1.0.0.md)
-- **Workflow Rule**: Work **one problem area at a time** as directed by the user (`Item 2` Top Header Bar next, then `Item 3` Explore, then `Item 4` Ledger). Do not re-introduce retired systems (`TalentsView`, `QuestManager`, session multipliers).
+## Project & Docs
 
-## Multi-Agent & Repo Hygiene
+- **Stack**: React 19 + Vite + TypeScript + Tailwind 4 + Zustand + Recharts; Vercel serverless API (`api/`) + Redis / Supabase Realtime cloud sync / WebDAV / Web Push; PWA.
+- **Product**: Gamified study & Lyubishev-style time-ledger PWA (Stopwatch / Countdown / Rest timer, Expeditions, Ledger Calendar/List/Split/Analytics, Journal, Stats, Shop/Gacha, Guilds, Sage AI).
+- **Design & History Docs**:
+  - Architecture & 3.0 Lyubishev Ledger design: [`docs/PLAN.md`](./docs/PLAN.md)
+  - 3.0 UI handoff notes: [`docs/PLAN-3.0-HANDOFF.md`](./docs/PLAN-3.0-HANDOFF.md)
+  - Legacy `v1.0.0` economy notes (Talents/Quests removed, `1 focus min = 1 coin`): [`docs/CHANGELOG-1.0.0.md`](./docs/CHANGELOG-1.0.0.md)
+- Do not re-introduce retired systems (`TalentsView`, `QuestManager`, session multipliers).
 
-- Commit directly to `main` on `Rougue2`. Keep unrelated local notes untouched (never commit untracked `.canvas` / personal `.md` notes or `.obsidian*`). Never force-push.
-- Every push runs CI (`.github/workflows/ci.yml`: `typecheck` / `lint` / `test` / `build`). Keep all checks green.
-- `api/` serverless rules: max 12 `.ts` route files, shared helpers under `api/_shared/`, and explicit `.js` extensions on relative imports (`"type": "module"`). Any change to `api/sync` or `api/teams` must match `server.ts` dev shim behavior.
+## Multi-Agent & Branch Workflow
 
-## Update Flow (Every Code Change)
+### 1. Worktree Worker (WorkBuddy / Qoder CN / helper agents on `ScholarDungeon`)
+- Work **only** inside your assigned git worktree branch (cut from latest `main`) and stay within the assigned task scope.
+- Avoid unrelated edits to hot files (`src/App.tsx`, `src/components/ledger/LedgerView.tsx`, etc.) unless the task requires them.
+- **Do NOT bump versions** (`package.json`, `src/version.ts`, `public/version.json`) and **do NOT push** or edit `main`. Commit your scoped fix on the worktree branch; the Antigravity coordinator reviews, merges into `main`, bumps the version once, and runs final verification.
+- Never force-push or delete user files.
 
-- Always bump version across **`package.json`** (`"version"`) and **`src/version.ts`** (`APP_VERSION`, `LAST_UPDATE_DATE`, `LAST_UPDATE_TIME`, plus prepend one entry to `RELEASE_HISTORY`).
+### 2. Direct Main / Release (Antigravity `main` session, or Google AI Studio on `Rougue2`)
+- Commit cleanly to `main`. Keep unrelated local notes untouched (never commit untracked `.canvas` / personal `.md` notes, `.workbuddy/`, or `.obsidian*`). Never force-push.
+- On every code change, bump version in **`package.json`** (`"version"`) and **`src/version.ts`** (`APP_VERSION`, `LAST_UPDATE_DATE`, `LAST_UPDATE_TIME`, plus prepend one entry to `RELEASE_HISTORY`).
 - `public/version.json` is auto-generated during `pnpm build` (`scripts/generate-version.ts`). Never edit it manually alone.
-- Run `npm run typecheck`, `npm run lint` (0 errors), `npm test` (or targeted `tsx --test` when testing offline), and `npm run build` to verify changes.
+- Keep `api/` serverless rules green: max 12 `.ts` route files, shared helpers under `api/_shared/`, explicit `.js` extensions on relative imports (`"type": "module"`), Bearer session auth via `_shared/identity.ts` `resolveSyncIdentity()`, and match `server.ts` dev shim behavior when editing `api/sync` or `api/teams`.
+- Verify with `pnpm typecheck`, `pnpm test` (note: Clash fake-ip may cause a single `dav.example.com` false positive locally), and `pnpm build` (CI runs `.github/workflows/ci.yml`: `typecheck` / `lint` / `test` / `build`).
 
 ## Hard UI Rules (Must Not Violate)
 
 - **Pure English UI**: Every label, button, tooltip, and placeholder in `src/` must be English.
-- **All 6 Themes (Dark: `indigo`/`night`/`forest`/`ocean`; Light: `daylight`/`warm`/`candy`)**:
+- **All Themes (Dark: `indigo`/`night`/`forest`/`ocean`; Light: `daylight`/`warm`/`candy`)**:
   - `src/index.css` inverts `--color-slate-*` and remaps `--color-indigo-*` in `warm`/`candy`, and forces `#ffffff !important` on solid `.bg-*-500/600` buttons.
   - Never use bare pale `text-*-200/300` on tinted/light backgrounds. Keep Gold `<Coins>` icons consistent bright gold (`text-amber-500`, adjusted to `#d97706` in `warm`) rather than muddy brown `#b45309`.
 - **No Native `<select>` or `<input type="date">`**: Always reuse `<PopoverPortal>`, `<DatePicker>`, `<DateTime24Picker>`, `<TagBadge>`, and `<DurationText>`.

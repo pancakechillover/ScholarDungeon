@@ -20,7 +20,7 @@ import { getFreeActivityAutoTagPatch, resolveTagAndCategoryFromDungeon } from '.
 import { getStopwatchElapsedMs, getStopwatchPauseMs } from '../../lib/timerMath';
 import { PopoverPortal } from '../common/PopoverPortal';
 import { ExpeditionSelect, type ExpeditionSelection } from '../common/ExpeditionSelect';
-import { ExpeditionTreePicker } from '../common/ExpeditionTreePicker';
+import { ExpeditionTreePicker, type ExpeditionTreePickerHandle } from '../common/ExpeditionTreePicker';
 import {
   CategoryTagCascaderPanel,
   CategoryTagCascaderPopover,
@@ -135,21 +135,29 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
 
   const tagBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileBtnRef = useRef<HTMLButtonElement | null>(null);
+  const headerInputRef = useRef<HTMLInputElement | null>(null);
+  const headerInputWrapperRef = useRef<HTMLDivElement | null>(null);
+  const expPickerRef = useRef<ExpeditionTreePickerHandle | null>(null);
   const isHeaderComposingRef = useRef(false);
 
   const isCountdown = timerMode === 'countdown';
   const isStopwatchResting = !isCountdown && isCountdownResting;
+  const isCountdownPausedOnly = isCountdown && !isCountdownActive && !isCountdownResting && pausedAt !== null;
 
   useEffect(() => {
-    if (!stopwatch.isRunning) return;
+    if (!stopwatch.isRunning && !isCountdownPausedOnly) return;
     const now0 = Date.now();
     setTickNow(now0);
-    let lastDisplayedSec = stopwatch.isPaused
+    let lastDisplayedSec = isCountdownPausedOnly
+      ? Math.max(0, Math.floor((now0 - (pausedAt ?? now0)) / 1000))
+      : stopwatch.isPaused
       ? Math.floor(getStopwatchPauseMs(stopwatch, now0) / 1000)
       : Math.floor(getStopwatchElapsedMs(stopwatch, now0) / 1000);
     const id = window.setInterval(() => {
       const now = Date.now();
-      const currentSec = stopwatch.isPaused
+      const currentSec = isCountdownPausedOnly
+        ? Math.max(0, Math.floor((now - (pausedAt ?? now)) / 1000))
+        : stopwatch.isPaused
         ? Math.floor(getStopwatchPauseMs(stopwatch, now) / 1000)
         : Math.floor(getStopwatchElapsedMs(stopwatch, now) / 1000);
       if (currentSec !== lastDisplayedSec) {
@@ -159,6 +167,8 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     }, 250);
     return () => window.clearInterval(id);
   }, [
+    isCountdownPausedOnly,
+    pausedAt,
     stopwatch.isRunning,
     stopwatch.isPaused,
     stopwatch.segmentStartMs,
@@ -216,8 +226,11 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
   );
 
   const pauseElapsedSec = useMemo(
-    () => Math.floor(getStopwatchPauseMs(stopwatch, tickNow) / 1000),
-    [stopwatch, tickNow]
+    () =>
+      isCountdownPausedOnly
+        ? Math.max(0, Math.floor((tickNow - (pausedAt ?? tickNow)) / 1000))
+        : Math.floor(getStopwatchPauseMs(stopwatch, tickNow) / 1000),
+    [isCountdownPausedOnly, pausedAt, stopwatch, tickNow]
   );
 
   const catStyle = selectedCategory ? TAG_COLOR_STYLES[selectedCategory.color] : null;
@@ -271,9 +284,12 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     ? studyNote || stopwatch.event
     : stopwatch.event || studyNote;
   const isStopwatchPausedInput = !isCountdown && stopwatch.isPaused;
+  const isAnyPausedInput = isStopwatchPausedInput || isCountdownPausedOnly;
   const isRestInput = isCountdownResting;
   const headerInputValue = isRestInput
     ? sessionNotes.output
+    : isCountdownPausedOnly
+    ? pauseReason
     : isStopwatchPausedInput
     ? pauseReason || stopwatch.pauseEvent
     : hasExpedition
@@ -281,7 +297,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     : manualActivityName;
 
   const handleSelectExpeditionItem = (selection: ExpeditionSelection) => {
-    const canCarryInput = !isRestInput && !isStopwatchPausedInput;
+    const canCarryInput = !isRestInput && !isAnyPausedInput;
     const currentInputText = hasExpedition ? sessionNotes.goal : manualActivityName;
 
     if (!selection.id) {
@@ -316,7 +332,15 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
 
     const dungeonId = selection.id;
     onSelectExpedition(dungeonId);
-    if (canCarryInput && !hasExpedition && currentInputText.length > 0) {
+    const trimmedInput = currentInputText.trim();
+    const isSearchQueryMatch =
+      canCarryInput &&
+      !hasExpedition &&
+      trimmedInput.length > 0 &&
+      selection.name.toLowerCase().includes(trimmedInput.toLowerCase());
+    if (isSearchQueryMatch) {
+      setStudyNote('');
+    } else if (canCarryInput && !hasExpedition && currentInputText.length > 0) {
       patchSessionNotes({ goal: currentInputText });
     }
     const resolved = resolveTagAndCategoryFromDungeon(
@@ -328,6 +352,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
     );
     patchStopwatch({
       expeditionId: dungeonId,
+      ...(isSearchQueryMatch ? { event: '' } : {}),
       categoryId: resolved.categoryId,
       tagId: resolved.tagId,
       tagAutoAssigned: false,
@@ -354,7 +379,9 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
       patchSessionNotes({ output: val });
       return;
     }
-    if (isStopwatchPausedInput) {
+    if (isCountdownPausedOnly) {
+      setPauseReason(val);
+    } else if (isStopwatchPausedInput) {
       setPauseReason(val);
       patchStopwatch({ pauseEvent: val });
     } else if (hasExpedition) {
@@ -365,6 +392,10 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
         ? null
         : getFreeActivityAutoTagPatch(val, categories, tags, stopwatch);
       patchStopwatch({ event: val, ...(autoPatch ?? {}) });
+      if (val.trim().length > 0) {
+        setExpOpen(true);
+        setOpenPicker('none');
+      }
     }
   };
 
@@ -469,6 +500,8 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
                   ? isCountdownOvertime
                     ? 'Overtime'
                     : 'Resting'
+                  : isCountdownPausedOnly
+                  ? pauseReason.trim() || 'Paused'
                   : boundName || manualActivityName.trim() || 'Pomodoro'
                 : stopwatch.isPaused
                 ? pauseReason.trim() || stopwatch.pauseEvent.trim() || 'Paused'
@@ -546,13 +579,14 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
       <div className="hidden lg:flex items-center gap-1.5 xl:gap-2 min-w-0 flex-1">
         {/* Borderless Activity Input (absorbs remaining flexible space) */}
         <div
+          ref={headerInputWrapperRef}
           className={cn(
             'flex items-center gap-1.5 pl-1 pr-1.5 h-7 rounded-lg flex-1 min-w-[96px] transition-colors',
             'bg-transparent hover:bg-slate-950/60 focus-within:bg-slate-950',
             isActiveModePaused && 'bg-slate-950/60'
           )}
         >
-          {!isCountdown && stopwatch.isPaused && (
+          {isAnyPausedInput && !isCountdownResting && (
             <span
               className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 tabular-nums"
               title="Break duration (logged to Ledger if >= 1m)"
@@ -560,22 +594,18 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
               Paused{pauseElapsedSec > 0 ? ` ${formatCountdownClock(pauseElapsedSec)}` : ''}
             </span>
           )}
-          {isCountdown && isCountdownPaused && !isCountdownResting && (
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
-              Paused
-            </span>
-          )}
           {isCountdownResting && (
             <span className="text-[10px] font-bold uppercase tracking-wider ld-emerald shrink-0">
               {isCountdownOvertime ? 'Overtime' : 'Rest'}
             </span>
           )}
-          {!isStopwatchPausedInput && !(isCountdownLike && !isCountdownActive && !isCountdownResting) && !isCountdownResting && hasExpedition && (
+          {!isAnyPausedInput && !(isCountdownLike && !isCountdownActive && !isCountdownResting) && !isCountdownResting && hasExpedition && (
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
               Goal
             </span>
           )}
           <input
+            ref={headerInputRef}
             type="text"
             value={headerInputValue}
             onFocus={() => setIsHeaderInputFocused(true)}
@@ -584,6 +614,36 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
             onCompositionEnd={handleHeaderCompositionEnd}
             onChange={handleHeaderInputChangeEvent}
             onKeyDown={(e) => {
+              const isActivitySearchMode = !isRestInput && !isAnyPausedInput && !hasExpedition;
+              if (isActivitySearchMode) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  if (!expOpen) {
+                    setExpOpen(true);
+                    setOpenPicker('none');
+                    window.requestAnimationFrame(() => {
+                      expPickerRef.current?.moveHighlight(1);
+                    });
+                  } else {
+                    expPickerRef.current?.moveHighlight(1);
+                  }
+                  return;
+                }
+                if (e.key === 'ArrowUp' && expOpen) {
+                  e.preventDefault();
+                  expPickerRef.current?.moveHighlight(-1);
+                  return;
+                }
+                if (e.key === 'Enter' && expOpen && expPickerRef.current?.selectHighlighted()) {
+                  e.preventDefault();
+                  return;
+                }
+                if (e.key === 'Escape' && expOpen) {
+                  e.preventDefault();
+                  setExpOpen(false);
+                  return;
+                }
+              }
               if (e.key === 'Enter' && !isActiveModeRunning) {
                 handleTogglePlayPause();
               }
@@ -591,7 +651,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
             placeholder={
               isRestInput
                 ? 'Output...'
-                : isStopwatchPausedInput
+                : isAnyPausedInput
                 ? 'Pause reason...'
                 : hasExpedition
                 ? 'Session goal...'
@@ -626,11 +686,23 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
             if (next) setOpenPicker('none');
           }}
           onSelect={handleSelectExpeditionItem}
+          externalSearchTerm={!hasExpedition && !isRestInput && !isAnyPausedInput ? manualActivityName : ''}
+          hideSearch
+          pickerRef={expPickerRef}
+          preferPlacement="below"
+          extraInsideElements={[headerInputWrapperRef.current]}
           renderTrigger={({ open, toggle, triggerRef }) => (
             <button
               ref={triggerRef}
               type="button"
-              onClick={toggle}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const willOpen = !open;
+                toggle();
+                if (willOpen && !hasExpedition && !isRestInput && !isAnyPausedInput) {
+                  headerInputRef.current?.focus();
+                }
+              }}
               className={cn(
                 'relative overflow-hidden inline-flex items-center gap-1.5 px-2 h-7 w-[124px] xl:w-[152px] 2xl:w-[180px] shrink-0 rounded-lg text-xs leading-normal transition-colors cursor-pointer whitespace-nowrap',
                 boundName
@@ -988,7 +1060,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   {isRestInput
                     ? 'Output'
-                    : isStopwatchPausedInput
+                    : isAnyPausedInput
                     ? 'Pause Reason'
                     : hasExpedition
                     ? 'Session Goal'
@@ -1004,7 +1076,7 @@ export const HeaderTimerBar: React.FC<HeaderTimerBarProps> = ({
                     placeholder={
                       isRestInput
                         ? 'Output...'
-                        : isStopwatchPausedInput
+                        : isAnyPausedInput
                         ? 'Pause reason...'
                         : hasExpedition
                         ? 'Session goal...'

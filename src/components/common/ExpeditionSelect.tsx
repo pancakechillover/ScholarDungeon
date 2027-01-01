@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Dungeon, MajorDungeon } from '../../types';
 import { PopoverPortal } from './PopoverPortal';
-import { ExpeditionTreePicker } from './ExpeditionTreePicker';
+import { ExpeditionTreePicker, type ExpeditionTreePickerHandle } from './ExpeditionTreePicker';
 
 export interface ExpeditionSelection {
   id: string;
@@ -46,6 +46,16 @@ interface ExpeditionSelectProps {
   matchTriggerWidth?: boolean;
   /** Raise above a modal that also sits at z-[9999]. */
   zIndexClassName?: string;
+  /** External search term controlled by an outside input. */
+  externalSearchTerm?: string;
+  /** Hide the internal search input inside ExpeditionTreePicker. */
+  hideSearch?: boolean;
+  /** Imperative ref to drive ArrowUp/ArrowDown/Enter selection from an outside input. */
+  pickerRef?: React.Ref<ExpeditionTreePickerHandle>;
+  /** Preferred popover placement relative to anchor. */
+  preferPlacement?: 'above' | 'below';
+  /** Extra DOM elements treated as inside so clicking them will not dismiss the popover. */
+  extraInsideElements?: Array<Element | null | undefined>;
 }
 
 export const ExpeditionSelect: React.FC<ExpeditionSelectProps> = ({
@@ -63,6 +73,11 @@ export const ExpeditionSelect: React.FC<ExpeditionSelectProps> = ({
   panelWidth = 400,
   matchTriggerWidth = false,
   zIndexClassName = 'z-[9999]',
+  externalSearchTerm,
+  hideSearch = false,
+  pickerRef,
+  preferPlacement = 'above',
+  extraInsideElements,
 }) => {
   const [internalOpen, setInternalOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -113,6 +128,8 @@ export const ExpeditionSelect: React.FC<ExpeditionSelectProps> = ({
           anchorElement={anchor}
           onRequestClose={close}
           zIndexClassName={zIndexClassName}
+          preferPlacement={preferPlacement}
+          extraInsideElements={extraInsideElements}
           showArrow={false}
         >
           <div
@@ -121,6 +138,7 @@ export const ExpeditionSelect: React.FC<ExpeditionSelectProps> = ({
             style={{ width: resolvedWidth, maxWidth: '100%' }}
           >
             <ExpeditionTreePicker
+              ref={pickerRef}
               dungeons={dungeons}
               majorDungeons={majorDungeons}
               selectedId={selectedId}
@@ -128,6 +146,8 @@ export const ExpeditionSelect: React.FC<ExpeditionSelectProps> = ({
               allowFreeStudy={allowFreeStudy}
               clearOptionLabel={clearOptionLabel}
               timePerRoom={timePerRoom}
+              externalSearchTerm={externalSearchTerm}
+              hideSearch={hideSearch}
               onSelect={handleSelect}
               onClose={close}
               className="w-full"

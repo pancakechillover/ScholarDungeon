@@ -329,6 +329,7 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
 
 if (typeof window !== 'undefined') {
   const flushTimeLeft = () => {
+    if ((window as any).__sdSuspendStorageFlush) return;
     try {
       localStorage.setItem('timer_timeLeft', useTimerStore.getState().timeLeft.toString());
     } catch {}

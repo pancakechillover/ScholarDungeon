@@ -289,6 +289,7 @@ interface DungeonManagerProps {
   defaultOpenEndedDungeon?: boolean;
   locations?: string[];
   locationIcons?: Record<string, string>;
+  hideWorkstationCheckIn?: boolean;
 }
 
 export const DungeonManager = React.memo<DungeonManagerProps>(({
@@ -326,7 +327,8 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
   activeTab,
   timeSettings,
   locations = [...DEFAULT_WORKSTATION_LOCATIONS],
-  locationIcons
+  locationIcons,
+  hideWorkstationCheckIn = false
 }) => {
   const [isAddingSub, setIsAddingSub] = useState<{ parentId: string } | null>(null);
   // Device-local view preferences set from the gear menu on the Expedition page.
@@ -1640,7 +1642,7 @@ export const DungeonManager = React.memo<DungeonManagerProps>(({
                 />
 
                 {/* Default Location Binding */}
-                {(() => {
+                {!hideWorkstationCheckIn && (() => {
                   const selectedLoc = isAddingMajor
                     ? newMajor.defaultLocation
                     : isAddingSub

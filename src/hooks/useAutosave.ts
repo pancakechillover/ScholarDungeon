@@ -32,6 +32,10 @@ export function useAutosave(
   }, []);
 
   const flush = useCallback(() => {
+    if (typeof window !== 'undefined' && (window as any).__sdSuspendStorageFlush) {
+      dirtyRef.current = false;
+      return;
+    }
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
     saveRef.current();

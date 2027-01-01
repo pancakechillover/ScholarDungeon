@@ -1,6 +1,6 @@
 import { RewardCard } from '../../types';
 import { INITIAL_REWARD_POOL } from '../../constants';
-import { Sparkles, Timer as TimerIcon, Package, Gift, Target, Sword, Eye, History, PictureInPicture, Maximize, Smartphone, Monitor, MinusCircle, Play, PanelTop, ShieldAlert, Bell } from 'lucide-react';
+import { Sparkles, Timer as TimerIcon, Package, Gift, Target, Sword, Eye, History, PictureInPicture, Maximize, Smartphone, Monitor, MinusCircle, Play, PanelTop, ShieldAlert, Bell, MapPinOff } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { DEFAULT_CHEST_INTERVAL_MINUTES, MIN_CHEST_INTERVAL_MINUTES, getChestDrawCount } from '../../lib/rewardLogic';
 import {
@@ -138,6 +138,36 @@ export const TimerSettingsSection = ({
                 className={cn(
                   "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
                   state.exploreHeaderTimerEnabled !== false ? "translate-x-6" : "translate-x-1"
+                )}
+              />
+            </button>
+          </div>
+
+          <div id="setting-hide-workstation" className="flex items-center justify-between pt-4 border-t border-slate-800/50">
+            <div className="flex items-center gap-3">
+              <div className={cn("p-2 rounded-xl", state.hideWorkstationCheckIn ? "bg-indigo-500/10 text-indigo-400" : "bg-slate-800 text-slate-500")}>
+                <MapPinOff size={20} />
+              </div>
+              <div>
+                <div className="font-bold text-white">Hide Check-in Components</div>
+                <div className="text-xs text-slate-500">Completely hide workstation check-in controls, PiP duty rail, location prompts, and desk tracking panels</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(state.hideWorkstationCheckIn)}
+              aria-label="Hide Check-in Components"
+              onClick={() => setState(prev => ({ ...prev, hideWorkstationCheckIn: !prev.hideWorkstationCheckIn }))}
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer",
+                state.hideWorkstationCheckIn ? "bg-indigo-500" : "bg-slate-700"
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
+                  state.hideWorkstationCheckIn ? "translate-x-6" : "translate-x-1"
                 )}
               />
             </button>

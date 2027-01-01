@@ -37,6 +37,8 @@ interface PopoverPortalProps {
   /** Tailwind z-index class for the panel. Raise it when the anchor lives inside a modal. */
   zIndexClassName?: string;
   showArrow?: boolean;
+  /** Additional elements considered "inside" so clicking them does not dismiss the popover. */
+  extraInsideElements?: Array<Element | null | undefined>;
 }
 
 /**
@@ -65,6 +67,7 @@ export const PopoverPortal: React.FC<PopoverPortalProps> = ({
   preferPlacement = 'above',
   zIndexClassName = 'z-[9999]',
   showArrow = true,
+  extraInsideElements,
 }) => {
   const [rect, setRect] = useState<DOMRect | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -178,11 +181,12 @@ export const PopoverPortal: React.FC<PopoverPortalProps> = ({
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
       if (anchorElement?.contains(target)) return;
+      if (extraInsideElements?.some((el) => el?.contains(target))) return;
       if (target instanceof Element && target.closest('[data-floating-picker="true"]')) return;
       onRequestClose();
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onRequestClose();
+      if (event.key === 'Escape' && !event.defaultPrevented) onRequestClose();
     };
 
     document.addEventListener('mousedown', handleOutside);
@@ -193,7 +197,7 @@ export const PopoverPortal: React.FC<PopoverPortalProps> = ({
       document.removeEventListener('touchstart', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [onRequestClose, size, anchorElement]);
+  }, [onRequestClose, size, anchorElement, extraInsideElements]);
 
   if (!anchorElement && !anchorPoint) return null;
 
